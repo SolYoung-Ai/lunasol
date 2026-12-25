@@ -93,6 +93,7 @@ export async function handleRequest(request, env) {
 
     if (path === "/api/auth/email-code" && method === "POST") return json(await handleSendCode(request, env, "login"));
     if (path === "/api/auth/verify" && method === "POST") return json(await handleVerify(request, env));
+    if (path === "/api/auth/register" && method === "POST") return json(await handleRegister(request, env));
     if (path === "/api/auth/login" && method === "POST") return json(await handlePasswordLogin(request, env));
     if (path === "/api/auth/password/code" && method === "POST") return json(await handleSendCode(request, env, "password"));
     if (path === "/api/auth/password/reset" && method === "POST") return json(await handleResetPassword(request, env));
@@ -467,15 +468,56 @@ async function handleVerify(request, env) {
   if (!isValidEmail(email)) throw new HttpError(400, "请输入正确的邮箱地址");
   if (!/^\d{6}$/.test(code)) throw new HttpError(400, "请输入 6 位验证码");
 
+  // 验证码登录仅限已注册账号，新用户必须走「注册」并设置密码（不消耗验证码，便于直接转到注册页复用）
+  const existing = await env.DB.prepare("SELECT id FROM users WHERE email = ?").bind(email).first();
+  if (!existing) throw new HttpError(404, "该邮箱尚未注册，请先注册并设置密码");
+
   const now = await consumeEmailCode(env, email, code);
-  await env.DB.prepare(
-    "INSERT INTO users (email, points, forever, created_at, updated_at) VALUES (?, 0, 0, ?, ?) ON CONFLICT(email) DO NOTHING",
-  )
-    .bind(email, now, now)
-    .run();
-  const user = await env.DB.prepare("SELECT id FROM users WHERE email = ?").bind(email).first();
-  const token = await createSession(env, user.id);
-  return { token, user: await loadMe(env, user.id) };
+  const token = await createSession(env, existing.id);
+  return { token, user: await loadMe(env, existing.id) };
+}
+
+/** 注册：必须验证邮箱并同时设置登录密码；已存在但未设密码的老账号借此补设密码 */
+async function handleRegister(request, env) {
+  if (!env.AUTH_SECRET) throw new HttpError(503, "登录服务尚未配置");
+  const body = await readJson(request);
+  const email = normalizeEmail(body.email);
+  const code = String(body.code == null ? "" : body.code).trim();
+  const password = typeof body.password === "string" ? body.password : "";
+  if (!isValidEmail(email)) throw new HttpError(400, "请输入正确的邮箱地址");
+  if (!/^\d{6}$/.test(code)) throw new HttpError(400, "请输入 6 位验证码");
+  const weak = validatePassword(password);
+  if (weak) throw new HttpError(400, weak);
+
+  const existing = await env.DB.prepare("SELECT id, password_hash FROM users WHERE email = ?").bind(email).first();
+  if (existing && existing.password_hash) {
+    throw new HttpError(409, "该邮箱已注册，请直接登录；忘记密码可通过「忘记密码」重置");
+  }
+
+  // 先验证邮箱归属（验证码通过后即失效），再写入账号与密码
+  const now = await consumeEmailCode(env, email, code);
+  const passwordHash = await hashPassword(password);
+  let userId;
+  if (existing) {
+    userId = existing.id;
+    await env.DB.prepare("UPDATE users SET password_hash = ?, updated_at = ? WHERE id = ?").bind(passwordHash, now, userId).run();
+  } else {
+    await env.DB.prepare(
+      "INSERT INTO users (email, points, forever, password_hash, created_at, updated_at) VALUES (?, 0, 0, ?, ?, ?) ON CONFLICT(email) DO NOTHING",
+    )
+      .bind(email, passwordHash, now, now)
+      .run();
+    const user = await env.DB.prepare("SELECT id, password_hash FROM users WHERE email = ?").bind(email).first();
+    if (!user || user.password_hash !== passwordHash) {
+      throw new HttpError(409, "该邮箱已注册，请直接登录；忘记密码可通过「忘记密码」重置");
+    }
+    userId = user.id;
+  }
+  await env.DB.prepare("DELETE FROM auth_attempts WHERE email = ? AND ok = 0").bind(email).run();
+
+  // 新注册直接签发会话；老账号补设密码后吊销其全部旧会话
+  const token = await createSession(env, userId, { revokeAll: !!existing });
+  return { token, user: await loadMe(env, userId) };
 }
 
 async function checkPasswordThrottle(env, email, ip, now) {
@@ -550,23 +592,20 @@ async function handleResetPassword(request, env) {
   const weak = validatePassword(password);
   if (weak) throw new HttpError(400, weak);
 
+  const row = await env.DB.prepare("SELECT id FROM users WHERE email = ?").bind(email).first();
+  if (!row) throw new HttpError(404, "该邮箱尚未注册，请先注册并设置密码");
+
   // 先验证邮箱归属（验证码通过后即失效），再写入新密码
   const now = await consumeEmailCode(env, email, code);
   const passwordHash = await hashPassword(password);
-  await env.DB.prepare(
-    "INSERT INTO users (email, points, forever, created_at, updated_at) VALUES (?, 0, 0, ?, ?) ON CONFLICT(email) DO NOTHING",
-  )
-    .bind(email, now, now)
-    .run();
-  const user = await env.DB.prepare("SELECT id FROM users WHERE email = ?").bind(email).first();
   await env.DB.batch([
-    env.DB.prepare("UPDATE users SET password_hash = ?, updated_at = ? WHERE id = ?").bind(passwordHash, now, user.id),
+    env.DB.prepare("UPDATE users SET password_hash = ?, updated_at = ? WHERE id = ?").bind(passwordHash, now, row.id),
     env.DB.prepare("DELETE FROM auth_attempts WHERE email = ? AND ok = 0").bind(email),
   ]);
 
   // 重置密码后吊销所有旧会话，并给当前设备签发新会话
-  const token = await createSession(env, user.id, { revokeAll: true });
-  return { token, user: await loadMe(env, user.id) };
+  const token = await createSession(env, row.id, { revokeAll: true });
+  return { token, user: await loadMe(env, row.id) };
 }
 
 async function handleLogout(request, env) {
