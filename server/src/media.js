@@ -28,9 +28,9 @@ export function sniffImageType(input) {
   return null;
 }
 
-/** 校验存储 key，避免路径穿越或非法字符 */
+/** 校验存储 key，避免路径穿越或非法字符（模板封面 covers/、用户头像 avatars/） */
 export function isValidMediaKey(key) {
-  return /^covers\/\d{4}\/\d{2}\/[A-Za-z0-9_-]{12,48}\.(jpg|png|webp|gif|avif)$/.test(String(key || ""));
+  return /^(covers|avatars)\/\d{4}\/\d{2}\/[A-Za-z0-9_-]{12,48}\.(jpg|png|webp|gif|avif)$/.test(String(key || ""));
 }
 
 export function buildMediaKey(ext, now = new Date()) {
@@ -38,4 +38,11 @@ export function buildMediaKey(ext, now = new Date()) {
   const month = String(now.getUTCMonth() + 1).padStart(2, "0");
   const id = randomToken(18).replace(/[^A-Za-z0-9_-]/g, "").slice(0, 24);
   return `covers/${year}/${month}/${id}.${ext}`;
+}
+
+export function buildAvatarKey(ext, now = new Date()) {
+  const year = now.getUTCFullYear();
+  const month = String(now.getUTCMonth() + 1).padStart(2, "0");
+  const id = randomToken(18).replace(/[^A-Za-z0-9_-]/g, "").slice(0, 24);
+  return `avatars/${year}/${month}/${id}.${ext}`;
 }

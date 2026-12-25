@@ -1,0 +1,3 @@
+-- 账户信息：用户名（昵称）与头像
+ALTER TABLE users ADD COLUMN nickname TEXT NOT NULL DEFAULT '';
+ALTER TABLE users ADD COLUMN avatar TEXT NOT NULL DEFAULT '';

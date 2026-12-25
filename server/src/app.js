@@ -13,7 +13,7 @@ import {
 } from "./util.js";
 import { sendVerificationEmail, mailConfigured } from "./aliyun.js";
 import { verifyAlipayNotifySign, buildAlipayPayUrl, alipayConfigured } from "./alipay.js";
-import { MAX_MEDIA_BYTES, sniffImageType, isValidMediaKey, buildMediaKey } from "./media.js";
+import { MAX_MEDIA_BYTES, sniffImageType, isValidMediaKey, buildMediaKey, buildAvatarKey } from "./media.js";
 import { parseTags, normalizeTags, tagsToDb } from "./tags.js";
 import { hashPassword, verifyPassword, validatePassword, DUMMY_PASSWORD_HASH } from "./password.js";
 
@@ -124,6 +124,8 @@ export async function handleRequest(request, env) {
       const { user } = await requireAuth(request, env);
       return json({ user: await loadMe(env, user.id) });
     }
+    if (path === "/api/me/profile" && method === "PUT") return json(await updateProfile(request, env));
+    if (path === "/api/me/avatar" && method === "POST") return json(await uploadAvatar(request, env), 201);
 
     // ---- 模板 ----
     if (parts[1] === "templates" && parts.length === 3 && method === "GET") {
@@ -383,7 +385,11 @@ async function requireAdmin(request, env) {
 }
 
 async function loadMe(env, userId) {
-  const u = await env.DB.prepare("SELECT id, email, points, forever, password_hash FROM users WHERE id = ?").bind(userId).first();
+  const u = await env.DB.prepare(
+    "SELECT id, email, nickname, avatar, points, forever, password_hash FROM users WHERE id = ?",
+  )
+    .bind(userId)
+    .first();
   if (!u) return null;
   const [unlocks, favs, orders] = await Promise.all([
     env.DB.prepare("SELECT template_id FROM unlocks WHERE user_id = ? ORDER BY created_at DESC").bind(userId).all(),
@@ -392,6 +398,8 @@ async function loadMe(env, userId) {
   ]);
   return {
     email: u.email,
+    nickname: u.nickname || "",
+    avatar: u.avatar || "",
     points: u.points,
     forever: !!u.forever,
     isAdmin: isAdminEmail(env, u.email),
@@ -1160,8 +1168,9 @@ async function handleGetMedia(request, env, key, cors, headOnly = false) {
   return res;
 }
 
-async function adminUploadMedia(request, env) {
-  if (!env.MEDIA) throw new HttpError(503, "图片存储尚未配置，请联系管理员");
+/** 读取并校验上传的图片（模板封面与用户头像共用）：仅真实位图、≤5MB、按文件头识别类型 */
+async function readUploadedImage(request, env) {
+  if (!env.MEDIA) throw new HttpError(503, "图片存储尚未配置，请稍后重试");
   const contentType = String(request.headers.get("Content-Type") || "").toLowerCase();
   if (!contentType.includes("multipart/form-data")) throw new HttpError(400, "请以表单方式上传图片");
   let form;
@@ -1179,7 +1188,10 @@ async function adminUploadMedia(request, env) {
   const bytes = new Uint8Array(await file.arrayBuffer());
   const kind = sniffImageType(bytes);
   if (!kind) throw new HttpError(400, "仅支持 JPG / PNG / WebP / GIF / AVIF 图片");
-  const key = buildMediaKey(kind.ext);
+  return { bytes, kind };
+}
+
+async function putMedia(env, key, bytes, kind) {
   try {
     await env.MEDIA.put(key, bytes.buffer, {
       metadata: { contentType: kind.mime, size: bytes.byteLength },
@@ -1188,7 +1200,47 @@ async function adminUploadMedia(request, env) {
     console.error("[lunasol] media put failed", e);
     throw new HttpError(503, "图片上传失败，请稍后重试");
   }
+}
+
+async function adminUploadMedia(request, env) {
+  const { bytes, kind } = await readUploadedImage(request, env);
+  const key = buildMediaKey(kind.ext);
+  await putMedia(env, key, bytes, kind);
   return { url: `/api/media/${key}`, key, size: bytes.byteLength, type: kind.mime };
+}
+
+/* ---------------- 账户信息 ---------------- */
+
+/** 更新用户名（昵称）或清空头像：仅允许修改当前登录用户自己的资料 */
+async function updateProfile(request, env) {
+  const { user } = await requireAuth(request, env);
+  const body = await readJson(request);
+  const nickname = String(body.nickname == null ? "" : body.nickname)
+    .replace(/[\u0000-\u001f\u007f<>]/g, "")
+    .trim();
+  if ([...nickname].length > 24) throw new HttpError(400, "用户名最多 24 个字符");
+  const now = Date.now();
+  if (body.clearAvatar === true) {
+    await env.DB.prepare("UPDATE users SET nickname = ?, avatar = '', updated_at = ? WHERE id = ?")
+      .bind(nickname, now, user.id)
+      .run();
+  } else {
+    await env.DB.prepare("UPDATE users SET nickname = ?, updated_at = ? WHERE id = ?")
+      .bind(nickname, now, user.id)
+      .run();
+  }
+  return { user: await loadMe(env, user.id) };
+}
+
+/** 上传并设置当前用户的头像（走同一图床，key 前缀 avatars/） */
+async function uploadAvatar(request, env) {
+  const { user } = await requireAuth(request, env);
+  const { bytes, kind } = await readUploadedImage(request, env);
+  const key = buildAvatarKey(kind.ext);
+  await putMedia(env, key, bytes, kind);
+  const url = `/api/media/${key}`;
+  await env.DB.prepare("UPDATE users SET avatar = ?, updated_at = ? WHERE id = ?").bind(url, Date.now(), user.id).run();
+  return { avatar: url, url, size: bytes.byteLength, type: kind.mime, user: await loadMe(env, user.id) };
 }
 
 export const __test = { PLANS, allowedOrigin, adminUploadMedia };

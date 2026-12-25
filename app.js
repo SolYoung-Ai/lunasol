@@ -122,13 +122,23 @@ function unlocked(t) {
   const u = state.user;
   return !!(u && (u.forever || u.isAdmin || (u.unlocked || []).includes(t.id)));
 }
+// 用户名：设置了昵称优先显示昵称，否则回退为邮箱
+function displayName(u) {
+  return (u && (u.nickname || u.email)) || "";
+}
+// 头像内容：上传过头像则显示图片，否则显示邮箱首字母
+function avatarInner(u) {
+  const src = mediaUrl(u && u.avatar);
+  if (src) return `<img src="${esc(src)}" alt="">`;
+  return esc(((u && u.email) || "?").slice(0, 1).toUpperCase());
+}
 function updateNav() {
   const h = location.hash.slice(2) || "";
   const seg = h.split("?")[0].split("/");
   let key = "home";
   if (seg[0] === "category" || seg[0] === "template") key = "templates";
   else if (seg[0] === "pricing") key = "pricing";
-  else if (seg[0] === "me") key = "me";
+  else if (seg[0] === "me" || seg[0] === "account") key = "me";
   else if (seg[0] === "admin") key = "admin";
   document.querySelectorAll(".nav a[data-nav]").forEach((a) => {
     a.classList.toggle("active", a.dataset.nav === key);
@@ -141,8 +151,8 @@ function authbar() {
   const bar = $("#authbar");
   if (bar) {
     bar.innerHTML = u
-      ? `<a class="user-chip" href="#/me" title="${esc(u.email)}"><span class="avatar">${esc((u.email || "?").slice(0, 1).toUpperCase())}</span><span class="user-meta"><span class="user-email">${esc(
-          u.email,
+      ? `<a class="user-chip" href="#/me" title="${esc(u.email)}"><span class="avatar">${avatarInner(u)}</span><span class="user-meta"><span class="user-email">${esc(
+          displayName(u),
         )}</span><span class="user-sub">${u.forever ? "永久会员" : u.points + " 积分"}</span></span></a>`
       : `<a class="btn btn-dark btn-sm" href="${esc(loginHref())}">登录</a>`;
   }
@@ -1191,7 +1201,6 @@ async function me(orderId) {
   const unlockedTs = ts.filter((t) => unlocked(t));
   const favTs = ts.filter((t) => (u.favs || []).includes(t.id));
   const orders = u.orders || [];
-  const initial = (u.email || "?").slice(0, 1).toUpperCase();
   const orderRows = orders
     .map(
       (o) =>
@@ -1203,9 +1212,10 @@ async function me(orderId) {
   $("#app").innerHTML = `
   <div class="profile-card">
     <div class="profile-main">
-      <div class="avatar avatar-lg">${esc(initial)}</div>
+      <div class="avatar avatar-lg">${avatarInner(u)}</div>
       <div>
-        <div class="profile-email">${esc(u.email)}</div>
+        <div class="profile-email">${esc(displayName(u))}</div>
+        ${u.nickname ? `<div class="profile-email-sub">${esc(u.email)}</div>` : ""}
         <div class="profile-tags">
           ${u.forever ? '<span class="tag tag-dark">永久会员</span>' : '<span class="tag">普通用户</span>'}
           ${u.isAdmin ? '<span class="tag tag-success">管理员</span>' : ""}
@@ -1219,6 +1229,7 @@ async function me(orderId) {
     </div>
     <div class="profile-actions">
       <a class="btn btn-primary" href="#/pricing">${u.forever ? "查看方案" : "充值 / 订阅"}</a>
+      <a class="btn btn-ghost" href="#/account">${ico("user")} 账户信息</a>
       <button class="btn btn-ghost" onclick="logout()">${ico("logout")} 退出登录</button>
     </div>
   </div>
@@ -1279,6 +1290,157 @@ async function me(orderId) {
     else notice.textContent = "支付结果以实际到账为准，请稍后刷新";
   }
 }
+/* ---------------- 账户信息 ---------------- */
+
+async function accountPage() {
+  const seq = ++state.routeSeq;
+  setTitle("账户信息");
+  clearInterval(state.pollTimer);
+  if (!state.user) return goLogin("#/account");
+  $("#app").innerHTML = loadingBlock("加载账户信息…");
+  try {
+    const r = await api("/api/me");
+    state.user = r.user;
+  } catch (e) {
+    if (seq !== state.routeSeq) return;
+    if (e.status === 401 || !state.user) return goLogin("#/account");
+    toast(e.message);
+  }
+  if (seq !== state.routeSeq) return;
+  authbar();
+  const u = state.user;
+  if (!u) return goLogin("#/account");
+  renderAccountPage(u);
+}
+
+function renderAccountPage(u) {
+  const email = u.email || "";
+  $("#app").innerHTML = `
+  <section class="section account-section">
+    <div class="section-head">
+      <div><h2>账户信息</h2><p>头像、用户名与账号安全设置</p></div>
+      <a class="btn btn-ghost btn-sm" href="#/me">返回个人中心</a>
+    </div>
+    <div class="account-card">
+      <div class="account-row">
+        <div class="avatar avatar-xl" id="acc-avatar">${avatarInner(u)}</div>
+        <div class="account-row-main">
+          <strong>头像</strong>
+          <p>支持 JPG / PNG / WebP / GIF / AVIF，最大 5MB，建议使用 1:1 方形图片</p>
+          <div class="account-avatar-actions">
+            <input type="file" id="acc-avatar-file" accept="image/jpeg,image/png,image/webp,image/gif,image/avif" hidden onchange="uploadAvatar(this)">
+            <button class="btn btn-ghost btn-sm" type="button" onclick="document.querySelector('#acc-avatar-file').click()">${ico("upload")} 更换头像</button>
+            ${u.avatar ? `<button class="btn btn-ghost btn-sm" type="button" onclick="clearAvatar()">恢复默认头像</button>` : ""}
+          </div>
+        </div>
+      </div>
+      <div class="account-divider"></div>
+      <form class="account-form" onsubmit="return saveAccountProfile(event)" novalidate>
+        <label class="field"><span>用户名</span>
+          <div class="input-wrap">${ico("user")}<input id="acc-nickname" maxlength="24" autocomplete="nickname" placeholder="设置后显示在个人中心与右上角，留空显示邮箱" value="${esc(u.nickname || "")}"></div>
+        </label>
+        <label class="field"><span>邮箱（登录账号，不可修改）</span>
+          <div class="input-wrap">${ico("mail")}<input id="acc-email" type="email" value="${esc(email)}" readonly></div>
+        </label>
+        <div class="account-form-actions">
+          <button id="acc-save" class="btn btn-primary" type="submit">保存修改</button>
+        </div>
+      </form>
+    </div>
+  </section>
+  <section class="section">
+    <div class="section-head"><div><h2>账号安全</h2><p>登录密码与邮箱验证</p></div></div>
+    <div class="security-card">
+      <div class="security-main">
+        <span class="security-ico">${ico("shield")}</span>
+        <div>
+          <strong>${u.hasPassword ? "已设置登录密码" : "尚未设置登录密码"}</strong>
+          <p>${
+            u.hasPassword
+              ? "可直接用邮箱 + 密码登录；修改密码前需验证邮箱验证码"
+              : "当前仅支持邮箱验证码登录；验证邮箱后设置密码，以后登录无需再收验证码"
+          }</p>
+        </div>
+      </div>
+      <a class="btn ${u.hasPassword ? "btn-ghost" : "btn-primary"} btn-sm" href="#/reset-password?next=%23%2Faccount">${
+        u.hasPassword ? "修改密码" : "设置密码"
+      }</a>
+    </div>
+  </section>`;
+}
+
+async function uploadAvatar(input) {
+  const file = input.files && input.files[0];
+  if (!file) return;
+  if (file.size > 5 * 1024 * 1024) {
+    toast("图片不能超过 5MB");
+    input.value = "";
+    return;
+  }
+  const fd = new FormData();
+  fd.append("file", file);
+  const btn = input.closest(".account-avatar-actions")?.querySelector("button");
+  if (btn) btn.disabled = true;
+  try {
+    const r = await api("/api/me/avatar", { method: "POST", body: fd });
+    state.user = r.user || state.user;
+    authbar();
+    toast("头像已更新");
+    renderAccountPage(state.user);
+  } catch (e) {
+    toast(e.message);
+    if (btn) btn.disabled = false;
+    input.value = "";
+  }
+}
+
+async function clearAvatar() {
+  const nickEl = $("#acc-nickname");
+  const nickname = (nickEl && nickEl.value.trim()) || "";
+  try {
+    const r = await api("/api/me/profile", { method: "PUT", body: { nickname, clearAvatar: true } });
+    state.user = r.user;
+    authbar();
+    toast("已恢复默认头像");
+    renderAccountPage(state.user);
+  } catch (e) {
+    toast(e.message);
+  }
+}
+
+async function saveAccountProfile(e) {
+  e.preventDefault();
+  const el = $("#acc-nickname");
+  const nickname = (el && el.value.trim()) || "";
+  if ([...nickname].length > 24) {
+    toast("用户名最多 24 个字符");
+    return false;
+  }
+  if (/[<>]/.test(nickname)) {
+    toast("用户名不能包含 < 或 >");
+    return false;
+  }
+  const btn = $("#acc-save");
+  if (btn) {
+    btn.disabled = true;
+    btn.textContent = "保存中…";
+  }
+  try {
+    const r = await api("/api/me/profile", { method: "PUT", body: { nickname } });
+    state.user = r.user;
+    authbar();
+    toast("已保存");
+    renderAccountPage(state.user);
+  } catch (err) {
+    toast(err.message);
+    if (btn) {
+      btn.disabled = false;
+      btn.textContent = "保存修改";
+    }
+  }
+  return false;
+}
+
 function startOrderPoll(id) {
   let tries = 0;
   const tick = async () => {
@@ -2554,6 +2716,7 @@ async function route() {
   else if (seg[0] === "register") registerPage(q.get("next") || "");
   else if (seg[0] === "reset-password") resetPasswordPage(q.get("next") || "");
   else if (seg[0] === "me") me(q.get("order") || "");
+  else if (seg[0] === "account") accountPage();
   else if (seg[0] === "admin") admin();
   else if (seg[0] === "terms" || seg[0] === "privacy" || seg[0] === "refund") legalPage(seg[0]);
   else home();
