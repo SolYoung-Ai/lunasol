@@ -285,7 +285,7 @@ function home() {
   <section class="hero">
     <span class="eyebrow"><span class="dot"></span>设计师 AI 工作台 · ${totalCat} 个创作场景</span>
     <h1>把灵感变成<span class="grad">可复用的设计提示词</span></h1>
-    <p class="hero-sub">主图、详情页、海报、包装、人像与空间……精选 AI 提示词模板，解锁即用，一键复制中英文提示词。</p>
+    <p class="hero-sub">电商主图、商品详情页、海报、包装与品牌、社交媒体图……精选 AI 提示词模板，解锁即用，一键复制中英文提示词。</p>
     <form class="hero-search" onsubmit="return heroSearch(event)">
       <span class="search-ico">${ico("search")}</span>
       <input id="q" type="search" placeholder="搜索模板或标签，如：主图 / 国潮 / 极简" autocomplete="off">
@@ -763,7 +763,7 @@ function login(next, mode) {
       <div class="auth-side">
         <div class="auth-brand"><img class="logo-mark" src="logo.png?v=2" alt="" width="42" height="40"><span>Luna<b>Sol</b></span></div>
         <h2>设计师的 AI<br>提示词工作台</h2>
-        <p>解锁即用的中英文提示词模板，覆盖电商、海报、包装、人像等 12 个设计场景。</p>
+        <p>解锁即用的中英文提示词模板，覆盖电商主图、商品详情页、海报、包装、Logo 与品牌、社交媒体图等设计场景。</p>
         <ul class="auth-points">
           <li>${ico("check")} 支持邮箱密码登录，无需每次收验证码</li>
           <li>${ico("check")} 也可使用邮箱验证码快捷登录 / 注册</li>

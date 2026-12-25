@@ -4,7 +4,7 @@
 
 ## 当前状态
 
-- 极简响应式单页站，12 个分类各 1 条示例模板（内容与封面图仍为占位，待 SolYoung 提供真实内容后在后台替换）
+- 极简响应式单页站，6 个设计分类（电商主图 / 商品详情页 / 海报设计 / 产品包装 / Logo 与品牌 / 社交媒体图）各 1 条示例模板（内容与封面图仍为占位，待 SolYoung 提供真实内容后在后台替换）
 - 前端：GitHub Pages 静态站点（`index.html` / `style.css` / `app.js` / `config.js`）
 - 后端：Cloudflare Worker `lunasol-api`（`server/`）+ D1 数据库 `lunasol-db` + KV 命名空间 `lunasol-media`（模板封面图存储）
 - 已上线地址：
@@ -36,7 +36,7 @@ sitemap.xml / robots.txt                     搜索引擎收录文件（脚本�
 .github/workflows/seo-pages.yml              每日定时刷新落地页与 sitemap（也可手动触发）
 server/
   wrangler.toml      Worker 配置（D1、KV、路由、环境变量）
-  migrations/        0001_init.sql 建表 · 0002_seed.sql 初始分类与 12 条示例模板
+  migrations/        0001_init.sql 建表 · 0002_seed.sql 初始分类与示例模板 · 0005_trim_categories.sql 仅保留 6 个设计分类
   src/index.js       Worker 入口
   src/app.js         路由与业务接口
   src/media.js       封面图类型嗅探、key 校验与生成
@@ -144,6 +144,6 @@ npx wrangler deploy
 
 ## 模板真实内容
 
-当前 D1 中仍是 12 条占位示例模板（不编造真实内容）。SolYoung 提供真实提示词与封面图后，直接通过后台逐条编辑替换；封面图可在后台直接上传（存入 KV 图床 `lunasol-media`，通过 `/api/media/...` 访问），也支持外部 URL 或仓库内站内相对路径。
+当前 D1 中仍是 6 条占位示例模板（不编造真实内容）。SolYoung 提供真实提示词与封面图后，直接通过后台逐条编辑替换；封面图可在后台直接上传（存入 KV 图床 `lunasol-media`，通过 `/api/media/...` 访问），也支持外部 URL 或仓库内站内相对路径。
 
 示例模板已在 `0003_tags.sql` 中按分类预置默认标签（如 `电商,主图,高转化,产品展示`），替换真实内容时可在后台「检索标签」一并修改；`scripts/build-seo.mjs` 会将标签写入落地页的 keywords、描述、JSON-LD 与标签链接，后台改完后可手动运行脚本或等每日定时任务刷新。
