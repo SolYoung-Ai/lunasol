@@ -50,7 +50,7 @@ function pageHtml(t, apiBase) {
   const color = safeColor(t.color);
   const icon = String(t.icon || t.catIcon || "✦").trim();
   const cover = absoluteMedia(t.cover, apiBase);
-  const ogImage = cover || `${SITE}/og-image.png`;
+  const ogImage = cover || `${SITE}/og-image.png?v=2`;
   const pageUrl = `${SITE}/templates/${t.id}/`;
   const catLink = `${SITE}/#/category/${cat}`;
   const detailLink = `${SITE}/#/template/${t.id}`;
@@ -92,7 +92,7 @@ function pageHtml(t, apiBase) {
 <meta name="robots" content="index,follow">
 <meta name="theme-color" content="#0b0d12">
 <link rel="canonical" href="${esc(pageUrl)}">
-<link rel="icon" type="image/png" href="${SITE}/favicon.png">
+<link rel="icon" type="image/png" href="${SITE}/favicon.png?v=2">
 <meta property="og:type" content="article">
 <meta property="og:site_name" content="LunaSol">
 <meta property="og:locale" content="zh_CN">
@@ -112,7 +112,7 @@ body{margin:0;font-family:-apple-system,BlinkMacSystemFont,"PingFang SC","Harmon
 a{color:inherit;text-decoration:none}
 .nav{display:flex;align-items:center;justify-content:space-between;gap:16px;max-width:980px;margin:0 auto;padding:16px 20px}
 .brand{display:inline-flex;align-items:center;gap:8px;font-size:20px;font-weight:800;letter-spacing:-.02em}
-.brand img{width:30px;height:28px}
+.brand img{height:28px;width:auto}
 .brand b{color:var(--brand)}
 .nav-cta{font-size:13px;font-weight:600;color:var(--ink2);padding:7px 14px;border:1px solid #dcdee6;border-radius:999px;background:#fff}
 .nav-cta:hover{border-color:#c4c8d2}
@@ -155,7 +155,7 @@ footer a:hover{color:var(--ink)}
 </head>
 <body>
 <header class="nav">
-  <a class="brand" href="${SITE}/"><img src="${SITE}/logo.png" alt="LunaSol" width="30" height="28"><span>Luna<b>Sol</b></span></a>
+  <a class="brand" href="${SITE}/"><img src="${SITE}/logo.png?v=2" alt="LunaSol" width="29" height="28"><span>Luna<b>Sol</b></span></a>
   <a class="nav-cta" href="${SITE}/#/category/all">全部模板</a>
 </header>
 <main>

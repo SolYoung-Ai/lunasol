@@ -322,7 +322,7 @@ body.nav-open .menu-btn span:nth-child(3){transform:translateY(-5.8px) rotate(-4
 .auth-card{display:grid;grid-template-columns:minmax(0,.92fr) minmax(0,1.08fr);max-width:920px;margin:0 auto;background:#fff;border:1px solid var(--line);border-radius:28px;overflow:hidden;box-shadow:var(--shadow-sm)}
 .auth-side{padding:44px 38px;background:radial-gradient(480px 280px at 100% 0,rgba(249,115,22,.38),transparent 65%),radial-gradient(400px 260px at 0 100%,rgba(99,102,241,.22),transparent 62%),#0b0d12;color:#fff;display:flex;flex-direction:column;justify-content:center;gap:18px}
 .auth-brand{display:flex;align-items:center;gap:10px;font-size:20px;font-weight:800}
-.auth-brand .logo-mark{height:40px;padding:6px;background:#fff;border-radius:12px;box-sizing:border-box}
+.auth-brand .logo-mark{height:40px}
 .auth-brand b{color:var(--brand)}
 .auth-side h2{margin:6px 0 0;font-size:28px;line-height:1.28;letter-spacing:-.02em}
 .auth-side p{margin:0;color:rgba(255,255,255,.68);font-size:13.5px;line-height:1.75}

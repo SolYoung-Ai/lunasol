@@ -712,7 +712,7 @@ function login(next) {
   <div class="auth-wrap">
     <div class="auth-card">
       <div class="auth-side">
-        <div class="auth-brand"><img class="logo-mark" src="logo.png" alt="" width="43" height="40"><span>Luna<b>Sol</b></span></div>
+        <div class="auth-brand"><img class="logo-mark" src="logo.png?v=2" alt="" width="42" height="40"><span>Luna<b>Sol</b></span></div>
         <h2>设计师的 AI<br>提示词工作台</h2>
         <p>解锁即用的中英文提示词模板，覆盖电商、海报、包装、人像等 12 个设计场景。</p>
         <ul class="auth-points">
