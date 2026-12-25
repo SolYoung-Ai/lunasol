@@ -185,7 +185,7 @@ async function getCatalog(env) {
   const [cats, tpls] = await Promise.all([
     env.DB.prepare("SELECT id, name, icon, color FROM categories ORDER BY sort_order ASC, id ASC").all(),
     env.DB.prepare(
-      `SELECT t.id, t.cat, c.name AS catName, t.title, t.tool, t.tags, t.points, t.cover, t.icon, t.color, t.unlocks, t.favs, t.created
+      `SELECT t.id, t.cat, c.name AS catName, t.title, t.tool, t.ratio, t.tags, t.points, t.cover, t.icon, t.color, t.unlocks, t.favs, t.created
        FROM templates t LEFT JOIN categories c ON c.id = t.cat
        ORDER BY t.unlocks DESC, t.id DESC`,
     ).all(),
@@ -239,6 +239,7 @@ async function getTemplate(request, env, idParam) {
     color: t.color || t.catColor || "#111827",
     title: t.title,
     tool: t.tool,
+    ratio: t.ratio || "",
     tags: parseTags(t.tags),
     points: TEMPLATE_POINTS,
     cover: t.cover,
@@ -772,6 +773,7 @@ function adminTemplateView(t) {
     catName: t.catName || "",
     title: t.title,
     tool: t.tool,
+    ratio: t.ratio || "",
     tags: parseTags(t.tags),
     points: TEMPLATE_POINTS,
     cover: t.cover,
@@ -818,7 +820,14 @@ async function validateTemplateBody(env, body) {
   if (!catRow) throw new HttpError(400, "分类不存在");
   // 所有设计模板统一定价 20 积分，忽略请求里的价格
   const points = TEMPLATE_POINTS;
-  const tool = field(body, "tool", 40, { label: "适用工具" });
+  // 全站适配所有生图模型，不再要求后台选择适用工具；未传时新建为空、编辑时保留原值
+  const tool = body.tool === undefined || body.tool === null ? null : field(body, "tool", 40, { label: "适用工具" });
+  // 封面比例：可为空（按原图比例展示），否则为 W:H 形式（如 1:1、3:4、16:9）
+  let ratio = null;
+  if (body.ratio !== undefined && body.ratio !== null) {
+    ratio = field(body, "ratio", 8, { label: "封面比例" }).replace(/[／/]/g, ":");
+    if (ratio && !/^[1-9]\d?:[1-9]\d?$/.test(ratio)) throw new HttpError(400, "封面比例格式不正确，示例 1:1、3:4、16:9");
+  }
   let tags = [];
   try {
     tags = normalizeTags(body.tags);
@@ -836,7 +845,7 @@ async function validateTemplateBody(env, body) {
   const icon = field(body, "icon", 16, { label: "图标" }) || catRow.icon || "";
   const color = field(body, "color", 16, { label: "颜色" }) || catRow.color || "#111827";
   if (!/^#[0-9a-fA-F]{3,8}$/.test(color)) throw new HttpError(400, "颜色格式不正确，示例 #111827");
-  return { title, cat, points, tool, tags: tagsToDb(tags), cover, promptZh, promptEn, params, tips, icon, color };
+  return { title, cat, points, tool, ratio, tags: tagsToDb(tags), cover, promptZh, promptEn, params, tips, icon, color };
 }
 
 async function adminCreateTemplate(request, env) {
@@ -844,10 +853,27 @@ async function adminCreateTemplate(request, env) {
   const now = Date.now();
   const created = new Date(now).toISOString().slice(0, 10);
   const res = await env.DB.prepare(
-    `INSERT INTO templates (cat, title, tool, tags, points, cover, icon, color, prompt_zh, prompt_en, params, tips, unlocks, favs, created, created_at, updated_at)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, 0, ?, ?, ?)`,
+    `INSERT INTO templates (cat, title, tool, ratio, tags, points, cover, icon, color, prompt_zh, prompt_en, params, tips, unlocks, favs, created, created_at, updated_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, 0, ?, ?, ?)`,
   )
-    .bind(v.cat, v.title, v.tool, v.tags, v.points, v.cover, v.icon, v.color, v.promptZh, v.promptEn, v.params, v.tips, created, now, now)
+    .bind(
+      v.cat,
+      v.title,
+      v.tool || "",
+      v.ratio || "",
+      v.tags,
+      v.points,
+      v.cover,
+      v.icon,
+      v.color,
+      v.promptZh,
+      v.promptEn,
+      v.params,
+      v.tips,
+      created,
+      now,
+      now,
+    )
     .run();
   const id = res.meta && res.meta.last_row_id;
   return fetchAdminTemplate(env, id);
@@ -856,14 +882,32 @@ async function adminCreateTemplate(request, env) {
 async function adminUpdateTemplate(request, env, idParam) {
   const id = Number(idParam);
   if (!Number.isInteger(id) || id <= 0) throw new HttpError(404, "模板不存在");
-  const existing = await env.DB.prepare("SELECT id FROM templates WHERE id = ?").bind(id).first();
+  const existing = await env.DB.prepare("SELECT id, tool, ratio FROM templates WHERE id = ?").bind(id).first();
   if (!existing) throw new HttpError(404, "模板不存在");
   const v = await validateTemplateBody(env, await readJson(request));
+  const tool = v.tool === null ? existing.tool : v.tool;
+  const ratio = v.ratio === null ? existing.ratio || "" : v.ratio;
   await env.DB.prepare(
-    `UPDATE templates SET cat = ?, title = ?, tool = ?, tags = ?, points = ?, cover = ?, icon = ?, color = ?,
+    `UPDATE templates SET cat = ?, title = ?, tool = ?, ratio = ?, tags = ?, points = ?, cover = ?, icon = ?, color = ?,
        prompt_zh = ?, prompt_en = ?, params = ?, tips = ?, updated_at = ? WHERE id = ?`,
   )
-    .bind(v.cat, v.title, v.tool, v.tags, v.points, v.cover, v.icon, v.color, v.promptZh, v.promptEn, v.params, v.tips, Date.now(), id)
+    .bind(
+      v.cat,
+      v.title,
+      tool,
+      ratio,
+      v.tags,
+      v.points,
+      v.cover,
+      v.icon,
+      v.color,
+      v.promptZh,
+      v.promptEn,
+      v.params,
+      v.tips,
+      Date.now(),
+      id,
+    )
     .run();
   return fetchAdminTemplate(env, id);
 }

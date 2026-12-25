@@ -33,6 +33,10 @@ const esc = (s) =>
   String(s == null ? "" : s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
 
 const safeColor = (c) => (/^#[0-9a-fA-F]{3,8}$/.test(String(c || "")) ? c : "#111827");
+const normalizeRatio = (r) => {
+  const m = /^([1-9]\d?):([1-9]\d?)$/.exec(String(r || "").trim().replace(/[／/]/g, ":"));
+  return m ? `${m[1]}:${m[2]}` : "";
+};
 
 function absoluteMedia(cover, apiBase) {
   const s = String(cover || "").trim();
@@ -46,10 +50,12 @@ function absoluteMedia(cover, apiBase) {
 function pageHtml(t, apiBase) {
   const cat = encodeURIComponent(t.cat || "");
   const points = Number.isFinite(Number(t.points)) ? Number(t.points) : 20;
-  const tool = String(t.tool || "").trim();
   const color = safeColor(t.color);
   const icon = String(t.icon || t.catIcon || "✦").trim();
   const cover = absoluteMedia(t.cover, apiBase);
+  const ratio = normalizeRatio(t.ratio);
+  const ratioCss = ratio ? ratio.replace(":", " / ") : "";
+  const coverAuto = !ratio && !!cover;
   const ogImage = cover || `${SITE}/og-image.png?v=2`;
   const pageUrl = `${SITE}/templates/${t.id}/`;
   const catLink = `${SITE}/#/category/${cat}`;
@@ -62,9 +68,9 @@ function pageHtml(t, apiBase) {
     .slice(0, 10);
 
   const ogTitle = `${title} · ${catName} AI 提示词模板`;
-  const desc = `${title}：面向${catName}场景${tags.length ? `（${tags.join(" / ")}）` : ""}的 AI 设计提示词模板${tool ? `，适配 ${tool} 等主流生图工具` : "，适配主流生图 AI 工具"}，${points} 积分即可解锁完整中英文提示词、参数建议与使用技巧。`;
-  const keywords = [...tags, catName, tool, "AI设计提示词", "AI绘画提示词", "LunaSol"].filter(Boolean).join(",");
-  const lead = `${title} 是 LunaSol 收录的${catName}场景 AI 设计提示词模板${tool ? `，适配 ${tool} 等主流生图模型` : "，适配主流生图 AI 工具"}。解锁后可查看完整中文提示词、英文提示词、参数建议与使用技巧，一键复制到对应工具即可使用。`;
+  const desc = `${title}：面向${catName}场景${tags.length ? `（${tags.join(" / ")}）` : ""}的 AI 设计提示词模板，全模型通用、适配所有生图 AI 工具，${points} 积分即可解锁完整中英文提示词、参数建议与使用技巧。`;
+  const keywords = [...tags, catName, "AI设计提示词", "AI绘画提示词", "全模型通用", "LunaSol"].filter(Boolean).join(",");
+  const lead = `${title} 是 LunaSol 收录的${catName}场景 AI 设计提示词模板，全模型通用、适配所有生图 AI 工具（不限于 GPT / 即梦 / Midjourney / Stable Diffusion 等）。解锁后可查看完整中文提示词、英文提示词、参数建议与使用技巧，一键复制到任意生图工具即可使用。`;
 
   const ld = {
     "@context": "https://schema.org",
@@ -124,8 +130,10 @@ main{max-width:980px;margin:0 auto;padding:6px 20px 40px}
 .crumb a:hover{color:var(--ink)}
 .crumb em{font-style:normal;color:var(--ink2);max-width:340px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .card{display:grid;grid-template-columns:minmax(0,.86fr) minmax(0,1.14fr);gap:0;background:#fff;border:1px solid var(--line);border-radius:26px;overflow:hidden;box-shadow:0 14px 40px rgba(11,13,18,.07)}
-.cover{position:relative;aspect-ratio:3/4;display:flex;align-items:center;justify-content:center;background:linear-gradient(135deg,var(--c),var(--c));background:radial-gradient(520px 340px at 85% 8%,rgba(255,255,255,.24),transparent 62%),linear-gradient(135deg,var(--c),color-mix(in srgb,var(--c) 72%,#000))}
+.cover{position:relative;aspect-ratio:var(--ratio,3/4);display:flex;align-items:center;justify-content:center;background:linear-gradient(135deg,var(--c),var(--c));background:radial-gradient(520px 340px at 85% 8%,rgba(255,255,255,.24),transparent 62%),linear-gradient(135deg,var(--c),color-mix(in srgb,var(--c) 72%,#000))}
 .cover img{width:100%;height:100%;object-fit:cover;display:block}
+.cover.cover-auto{aspect-ratio:auto}
+.cover.cover-auto img{height:auto;object-fit:initial}
 .cover .emoji{font-size:92px;line-height:1;filter:drop-shadow(0 12px 26px rgba(0,0,0,.18))}
 .price{position:absolute;left:18px;bottom:18px;padding:6px 14px;border-radius:999px;background:rgba(11,13,18,.78);color:#fff;font-size:13px;font-weight:700;backdrop-filter:blur(6px)}
 .body{padding:34px 36px 32px;display:flex;flex-direction:column;align-items:flex-start}
@@ -151,7 +159,8 @@ footer a:hover{color:var(--ink)}
 @media(max-width:760px){
   .card{grid-template-columns:1fr}
   .body{padding:24px 20px 24px}
-  .cover{height:auto;min-height:0;aspect-ratio:3/4}
+  .cover{height:auto;min-height:0;aspect-ratio:var(--ratio,3/4)}
+  .cover.cover-auto{aspect-ratio:auto}
   .actions .btn{flex:1 1 auto}
 }
 </style>
@@ -164,13 +173,13 @@ footer a:hover{color:var(--ink)}
 <main>
   <nav class="crumb" aria-label="面包屑"><a href="${SITE}/">首页</a><span>/</span><a href="${catLink}">${esc(catName)}</a><span>/</span><em>${esc(title)}</em></nav>
   <article class="card">
-    <div class="cover">${
+    <div class="cover${coverAuto ? " cover-auto" : ""}"${ratioCss ? ` style="--ratio:${ratioCss}"` : ""}>${
       cover
         ? `<img src="${esc(cover)}" alt="${esc(title)} 封面" loading="eager">`
         : `<span class="emoji" aria-hidden="true">${esc(icon)}</span>`
     }<span class="price">${points} 积分</span></div>
     <div class="body">
-      <div class="tags"><a href="${catLink}">${esc(catName)}</a>${tool ? `<span>适配 ${esc(tool)}</span>` : ""}${tags
+      <div class="tags"><a href="${catLink}">${esc(catName)}</a><span>全模型通用</span>${tags
         .map((tag) => `<a class="tag-link" href="${SITE}/#/category/all?tag=${encodeURIComponent(tag)}">#${esc(tag)}</a>`)
         .join("")}<span>持续更新</span></div>
       <h1>${esc(title)}</h1>
@@ -178,7 +187,7 @@ footer a:hover{color:var(--ink)}
       <ul class="feats">
         <li>完整中文提示词 + 英文提示词，解锁后一键复制</li>
         <li>附带参数建议与使用技巧，开箱即用</li>
-        <li>解锁后永久可见，适配主流生图 AI 工具</li>
+        <li>解锁后永久可见，全模型通用，适配所有生图 AI 工具</li>
       </ul>
       <div class="actions">
         <a class="btn primary" href="${detailLink}">进入模板详情 →</a>

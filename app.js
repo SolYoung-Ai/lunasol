@@ -163,6 +163,71 @@ function coverBg(t) {
   const color = safeColor(t.color);
   return `background:linear-gradient(135deg,${color},${color}99)`;
 }
+// 封面比例：不同分类推荐不同比例（主图 1:1、海报 3:4 等），后台可自选任意比例或按原图展示
+const RATIO_PRESETS = [
+  ["1:1", "1:1 方图"],
+  ["3:4", "3:4 竖图"],
+  ["4:3", "4:3 横图"],
+  ["4:5", "4:5 竖图"],
+  ["5:4", "5:4 横图"],
+  ["2:3", "2:3 竖图"],
+  ["3:2", "3:2 横图"],
+  ["9:16", "9:16 竖屏"],
+  ["16:9", "16:9 横屏"],
+];
+const CATEGORY_RATIOS = {
+  ecommerce: "1:1",
+  detail: "3:4",
+  poster: "3:4",
+  packaging: "1:1",
+  logo: "1:1",
+  social: "3:4",
+  retouch: "1:1",
+};
+const DEFAULT_RATIO = "3:4";
+function normalizeRatio(r) {
+  const m = /^([1-9]\d?)[:／/]([1-9]\d?)$/.exec(String(r || "").trim());
+  return m ? `${m[1]}:${m[2]}` : "";
+}
+function ratioToCss(r) {
+  const m = /^([1-9]\d?):([1-9]\d?)$/.exec(normalizeRatio(r));
+  return m ? `${m[1]} / ${m[2]}` : "";
+}
+function ratioLabel(r) {
+  return normalizeRatio(r) || "原图";
+}
+function catRecommendedRatio(catId) {
+  return CATEGORY_RATIOS[catId] || DEFAULT_RATIO;
+}
+function ratioHintText(catId) {
+  const c = (state.catalog.categories || []).find((x) => x.id === catId);
+  return `${c ? c.name + " 建议 " : "建议 "}${catRecommendedRatio(catId)}`;
+}
+function gcd(a, b) {
+  a = Math.abs(a);
+  b = Math.abs(b);
+  while (b) {
+    const t = a % b;
+    a = b;
+    b = t;
+  }
+  return a || 1;
+}
+function detectRatio(w, h) {
+  const r = w / h;
+  let best = "";
+  let diff = Infinity;
+  RATIO_PRESETS.forEach(([label]) => {
+    const [a, b] = label.split(":").map(Number);
+    const base = a / b;
+    const d = Math.abs(r - base) / base;
+    if (d < diff) {
+      diff = d;
+      best = label;
+    }
+  });
+  return diff <= 0.02 ? best : "";
+}
 // 后台从图床接口上传的图片存为站内相对路径（/api/media/…），展示时拼上 API 域名
 function mediaUrl(u) {
   const s = String(u || "").trim();
@@ -170,8 +235,10 @@ function mediaUrl(u) {
 }
 function coverHtml(t, extra = "") {
   const src = mediaUrl(t.cover);
+  const css = ratioToCss(t.ratio);
+  const auto = !css && !!src;
   const inner = src ? `<img src="${esc(src)}" alt="${esc(t.title)}" loading="lazy">` : esc(t.icon || "");
-  return `<div class="cover ${extra}" style="${coverBg(t)}">${inner}</div>`;
+  return `<div class="cover ${extra}${auto ? " cover-auto" : ""}" style="${coverBg(t)}${css ? `;--ratio:${css}` : ""}">${inner}</div>`;
 }
 function tagsOf(t) {
   return Array.isArray(t && t.tags) ? t.tags.filter(Boolean) : [];
@@ -205,7 +272,7 @@ function card(t) {
       isUn ? '<span class="badge-unlocked">已解锁</span>' : `<span class="badge-price">${t.points} 积分</span>`
     }</span></div>
     <div class="card-body">
-      <div class="card-cat"><span>${esc(t.catName)}</span>${toolLabel(t.tool) ? `<span class="dot-sep">·</span><span>${esc(toolLabel(t.tool))}</span>` : ""}</div>
+      <div class="card-cat"><span>${esc(t.catName)}</span></div>
       <h3>${esc(t.title)}</h3>
       ${
         tags.length
@@ -382,7 +449,7 @@ function category(id, q, sort, tagParam) {
   const sortParam = sortKey === "hot" ? "" : sortKey;
   const inCat = state.catalog.templates.filter((t) => id === "all" || t.cat === id);
   const matchKw = (t) =>
-    !kw || `${t.title} ${t.catName} ${t.tool} ${tagsOf(t).join(" ")}`.toLowerCase().includes(kw);
+    !kw || `${t.title} ${t.catName} ${tagsOf(t).join(" ")}`.toLowerCase().includes(kw);
   const hasTag = (t, key) => tagsOf(t).some((x) => x.toLowerCase() === key);
   // 标签选项按「分类 + 关键词」统计，不受当前标签勾选影响，便于继续加选其他标签
   const facetMap = tagCounts(inCat.filter(matchKw)).filter(
@@ -474,17 +541,6 @@ const AI_TOOLS = [
   { name: "Grok", logo: "assets/ai/grok.svg", alias: ["grok", "xai"] },
   { name: "Adobe Firefly", logo: "assets/ai/firefly.svg", alias: ["firefly", "adobe"] },
 ];
-// 旧占位数据里出现过的视频模型，目前站点只做设计提示词，不再展示为推荐工具
-const LEGACY_VIDEO_TOOL = /^(可灵|kling|sora|runway|海螺|hailuo|vidu|luma|pika|pixverse|veo|seedance)/i;
-function toolLabel(tool) {
-  const s = String(tool || "").trim();
-  return s && !LEGACY_VIDEO_TOOL.test(s) ? s : "";
-}
-function matchTool(tool) {
-  const norm = String(tool || "").trim().toLowerCase();
-  if (!norm || LEGACY_VIDEO_TOOL.test(norm)) return null;
-  return AI_TOOLS.find((x) => x.alias.some((a) => norm.includes(a) || a.includes(norm))) || null;
-}
 function aiMarqueeHtml() {
   const chip = (x) =>
     `<span class="ai-pill">${
@@ -541,7 +597,6 @@ async function detail(id) {
       <div class="detail-head">
         <div class="detail-tags">
           <a class="tag" href="${catLink}">${esc(t.catName)}</a>
-          ${toolLabel(t.tool) ? `<span class="tag tag-soft">${esc(toolLabel(t.tool))}</span>` : ""}
           ${un ? '<span class="tag tag-success">已解锁</span>' : '<span class="tag tag-warm">未解锁</span>'}
         </div>
         <div class="detail-actions">
@@ -1365,7 +1420,7 @@ function renderAdmin() {
         <button class="btn btn-dark btn-sm" type="button" onclick="newTpl()">${ico("plus")} 新建模板</button>
       </div>
       <div class="tpl-filters">
-        <div class="inline-search">${ico("search")}<input id="tpl-q" type="search" placeholder="搜索标题 / 工具 / 标签" value="${esc(
+        <div class="inline-search">${ico("search")}<input id="tpl-q" type="search" placeholder="搜索标题 / 分类 / 标签" value="${esc(
           state.admin.tplQuery,
         )}" oninput="setTplQuery(this.value)" autocomplete="off"></div>
         <select id="tpl-cat-filter" aria-label="按分类筛选" onchange="setTplCat(this.value)"><option value="">全部分类</option>${categories
@@ -1407,7 +1462,7 @@ function filteredTemplates() {
   return a.templates.filter((t) => {
     if (a.tplCat && t.cat !== a.tplCat) return false;
     if (!q) return true;
-    return `${t.title} ${t.tool} ${t.catName} ${tagsOf(t).join(" ")}`.toLowerCase().includes(q);
+    return `${t.title} ${t.catName} ${tagsOf(t).join(" ")}`.toLowerCase().includes(q);
   });
 }
 function tplListHtml() {
@@ -1424,7 +1479,7 @@ function tplListHtml() {
           <span class="tpl-thumb" style="${coverBg(t)}">${src ? `<img src="${esc(src)}" alt="" loading="lazy">` : esc(t.icon || "")}</span>
           <span class="tpl-info">
             <strong>${esc(t.title)}</strong>
-            <small>${esc(t.catName)} · ${esc(t.tool || "通用")} · ${t.points} 积分</small>
+            <small>${esc(t.catName)} · ${esc(ratioLabel(t.ratio))} · ${t.points} 积分</small>
             ${tagsOf(t).length ? `<small class="tpl-tags">${tagsOf(t).slice(0, 4).map((x) => `#${esc(x)}`).join(" ")}</small>` : ""}
             <small class="tpl-stats">解锁 ${t.unlocks} · 收藏 ${t.favs}</small>
           </span>
@@ -1473,9 +1528,12 @@ function tplEditorHtml() {
     )
     .join("");
   const cover = t.cover || "";
-  const toolList = AI_TOOLS.map((x) => `<option value="${esc(x.name)}"></option>`).join("");
+  const curRatio = t.ratio != null ? normalizeRatio(t.ratio) : catRecommendedRatio(t.cat);
+  const ratioOpts = [`<option value="" ${curRatio === "" ? "selected" : ""}>原图比例（不裁切）</option>`]
+    .concat(RATIO_PRESETS.map(([v, label]) => `<option value="${esc(v)}" ${curRatio === v ? "selected" : ""}>${esc(label)}</option>`))
+    .join("");
   const tagSug = commonTags();
-  const paramSugs = ["比例 3:4", "写实摄影", "商业质感", "柔和光影", "留白构图", "4K 高清"];
+  const paramSugs = paramSugsFor(curRatio);
   return `<form id="tpl-form" onsubmit="return saveTpl(event)" oninput="scheduleDraftSave()" onchange="scheduleDraftSave()" novalidate>
     <div class="editor-head">
       <div><h3>${editing ? `编辑模板 #${editing.id}` : "发布新模板"}</h3><p>${
@@ -1502,15 +1560,12 @@ function tplEditorHtml() {
                 .join("")}</div>`
             : ""
         }</div>
-        <label class="field"><span>分类 <em>*</em></span><select id="t-cat">${catOpts}</select></label>
-        <label class="field"><span>适用工具</span><input id="t-tool" list="t-tool-list" maxlength="40" placeholder="如：GPT / 即梦 / Gemini" value="${esc(
-          t.tool || "",
-        )}"><datalist id="t-tool-list">${toolList}</datalist></label>
+        <label class="field"><span>分类 <em>*</em></span><select id="t-cat" data-prev="${esc(t.cat || "")}" onchange="onTplCatChange(this)">${catOpts}</select></label>
         <label class="field"><span>积分价格（全站统一 20 积分）</span><input id="t-points" type="number" value="20" readonly aria-readonly="true" tabindex="-1"></label>
       </div>
     </div>
     <div class="editor-section">
-      <h4><span>02</span>封面图 <small class="ratio-badge">全站统一 3:4</small></h4>
+      <h4><span>02</span>封面图</h4>
       <div class="cover-field">
         <div class="cover-drop${cover ? " has-img" : ""}" id="cover-drop" role="button" tabindex="0" aria-label="上传封面图"
           onclick="pickCover()" ondragover="coverDrag(event,true)" ondragleave="coverDrag(event,false)" ondrop="coverDrop(event)"
@@ -1525,11 +1580,13 @@ function tplEditorHtml() {
             <button type="button" class="btn btn-dark btn-sm" onclick="pickCover()">${ico("upload")} 选择图片</button>
             <button type="button" class="btn btn-ghost btn-sm" onclick="clearCover()">移除</button>
           </div>
+          <label class="field"><span>展示比例<small class="field-hint" id="ratio-hint">${esc(ratioHintText(t.cat))}</small></span>
+            <select id="t-ratio" onchange="onRatioChange()">${ratioOpts}</select></label>
           <p class="cover-ratio-hint" id="cover-meta"></p>
-          <p class="muted small">支持 JPG / PNG / WebP / GIF / AVIF，单张 ≤ 5MB，建议 <strong>3:4</strong>（如 900×1200 或 1080×1440）。点击上传、拖拽图片到左侧，或直接 Ctrl+V 粘贴截图；上传后自动保存至图床，不传封面则使用分类图标与主题色占位。</p>
+          <p class="muted small">支持 JPG / PNG / WebP / GIF / AVIF，单张 ≤ 5MB，<strong>任意比例都可以上传</strong>；可按分类推荐选择展示比例，选「原图比例」则完整展示、不裁切。点击上传、拖拽到左侧或 Ctrl+V 粘贴截图；不传封面则使用分类图标与主题色占位。</p>
           <label class="field"><span>或填写图片链接</span><input id="t-cover" maxlength="500" placeholder="https://… 或 /api/media/…" value="${esc(
             cover,
-          )}" oninput="setCoverPreview(this.value)"></label>
+          )}" oninput="setCoverPreview(this.value, true)"></label>
           <input type="file" id="t-cover-file" accept="image/jpeg,image/png,image/webp,image/gif,image/avif" hidden onchange="uploadCover(this)">
         </div>
       </div>
@@ -1547,9 +1604,9 @@ function tplEditorHtml() {
         ).length}/20000</small></span><textarea id="t-en" maxlength="20000" rows="5" placeholder="填写英文提示词（可选）…" oninput="tplCount()">${esc(
           t.promptEn || "",
         )}</textarea></label>
-        <div class="field span-2"><span>参数建议<small class="field-hint">点击常用项可快速追加，也可手动填写</small></span><textarea id="t-params" aria-label="参数建议" maxlength="5000" rows="2" placeholder="如：比例 3:4 / 写实风格 / 光线柔和…">${esc(
+        <div class="field span-2"><span>参数建议<small class="field-hint">点击常用项可快速追加，也可手动填写</small></span><textarea id="t-params" aria-label="参数建议" maxlength="5000" rows="2" placeholder="如：比例 1:1 / 写实风格 / 光线柔和…">${esc(
           t.params || "",
-        )}</textarea><div class="quick-chips">${paramSugs
+        )}</textarea><div class="quick-chips" id="param-chips">${paramSugs
           .map((x) => `<button type="button" data-param="${esc(x)}" onclick="addTplParam(this.dataset.param)">${esc(x)}</button>`)
           .join("")}</div></div>
         <label class="field span-2"><span>使用技巧</span><textarea id="t-tips" maxlength="5000" rows="2" placeholder="填写使用技巧…">${esc(
@@ -1565,9 +1622,22 @@ function tplEditorHtml() {
     </div>
   </form>`;
 }
+function paramSugsFor(ratio) {
+  const r = normalizeRatio(ratio);
+  return [...(r ? [`比例 ${r}`] : []), "写实摄影", "商业质感", "柔和光影", "留白构图", "4K 高清"];
+}
+function renderParamChips() {
+  const box = $("#param-chips");
+  const sel = $("#t-ratio");
+  if (!box || !sel) return;
+  box.innerHTML = paramSugsFor(sel.value)
+    .map((x) => `<button type="button" data-param="${esc(x)}" onclick="addTplParam(this.dataset.param)">${esc(x)}</button>`)
+    .join("");
+}
 function renderTplEditor() {
   const box = $("#tpl-editor");
   if (box) box.innerHTML = tplEditorHtml();
+  applyCoverRatioBox();
   const cv = $("#t-cover");
   if (cv && cv.value.trim()) coverRatioMeta(cv.value);
 }
@@ -1593,7 +1663,7 @@ function tplDraftValues() {
     title: val("#t-title"),
     cat: val("#t-cat"),
     tagsRaw: val("#t-tags"),
-    tool: val("#t-tool"),
+    ratio: val("#t-ratio"),
     cover: val("#t-cover"),
     promptZh: val("#t-zh"),
     promptEn: val("#t-en"),
@@ -1686,7 +1756,49 @@ function newTpl() {
 const COVER_TYPES = ["image/jpeg", "image/png", "image/webp", "image/gif", "image/avif"];
 const COVER_MAX_BYTES = 5 * 1024 * 1024;
 
-function coverRatioMeta(url) {
+function applyCoverRatioBox() {
+  const drop = $("#cover-drop");
+  if (!drop) return;
+  const sel = $("#t-ratio");
+  const css = ratioToCss(sel ? sel.value : "");
+  if (css) drop.style.setProperty("--ratio", css);
+  else drop.style.removeProperty("--ratio");
+  drop.classList.toggle("cover-auto", !css);
+}
+function onTplCatChange(el) {
+  if (!state.admin || !el) return;
+  const prevCat = el.dataset.prev || "";
+  const nextCat = el.value;
+  const sel = $("#t-ratio");
+  if (sel && !state.admin.editingTpl) {
+    const cur = sel.value;
+    if (!cur || cur === catRecommendedRatio(prevCat)) sel.value = catRecommendedRatio(nextCat);
+  }
+  el.dataset.prev = nextCat;
+  const hint = $("#ratio-hint");
+  if (hint) hint.textContent = ratioHintText(nextCat);
+  applyCoverRatioBox();
+  renderParamChips();
+  const urlInput = $("#t-cover");
+  const url = urlInput ? urlInput.value.trim() : "";
+  if (url) coverRatioMeta(url);
+  scheduleDraftSave();
+}
+function onRatioChange() {
+  applyCoverRatioBox();
+  renderParamChips();
+  const urlInput = $("#t-cover");
+  const url = urlInput ? urlInput.value.trim() : "";
+  if (url) coverRatioMeta(url);
+  scheduleDraftSave();
+}
+function ratioMatches(w, h, r) {
+  const m = /^([1-9]\d?):([1-9]\d?)$/.exec(normalizeRatio(r));
+  if (!m) return false;
+  const base = Number(m[1]) / Number(m[2]);
+  return Math.abs(w / h - base) / base <= 0.02;
+}
+function coverRatioMeta(url, autoApply = false) {
   const meta = $("#cover-meta");
   if (!meta) return;
   const src = mediaUrl(url);
@@ -1704,11 +1816,27 @@ function coverRatioMeta(url) {
     const w = img.naturalWidth;
     const h = img.naturalHeight;
     if (!w || !h) return;
-    if (Math.abs(w / h - 0.75) <= 0.02) {
-      m.textContent = `原图 ${w}×${h} · 3:4 比例合适`;
+    const detected = detectRatio(w, h);
+    const sel = $("#t-ratio");
+    if (autoApply && sel) {
+      sel.value = detected;
+      applyCoverRatioBox();
+      renderParamChips();
+      scheduleDraftSave();
+    }
+    const cur = sel ? sel.value : "";
+    const g = gcd(w, h);
+    const rw = w / g;
+    const rh = h / g;
+    const dimTxt = rw <= 40 && rh <= 40 ? `${rw}:${rh}` : `${(w / h).toFixed(2)}:1`;
+    if (!cur) {
+      m.textContent = `原图 ${w}×${h}（${dimTxt}）· 按原图比例展示，不裁切`;
+      m.className = "cover-ratio-hint ok";
+    } else if (ratioMatches(w, h, cur)) {
+      m.textContent = `原图 ${w}×${h}（${dimTxt}）· 与所选 ${cur} 匹配`;
       m.className = "cover-ratio-hint ok";
     } else {
-      m.textContent = `原图 ${w}×${h} · 不是 3:4，前台会居中裁切，建议先裁成 3:4（如 900×1200）再上传`;
+      m.textContent = `原图 ${w}×${h}（${dimTxt}）· 与所选 ${cur} 不同，前台会按 ${cur} 居中裁切，可改选「原图比例」或其他比例`;
       m.className = "cover-ratio-hint warn";
     }
   };
@@ -1721,7 +1849,7 @@ function coverRatioMeta(url) {
   };
   img.src = src;
 }
-function setCoverPreview(url) {
+function setCoverPreview(url, autoRatio = false) {
   const preview = $("#cover-preview");
   const drop = $("#cover-drop");
   if (!preview || !drop) return;
@@ -1733,7 +1861,8 @@ function setCoverPreview(url) {
     preview.innerHTML = `<div class="cover-empty">${ico("image")}<span>点击、拖拽或 Ctrl+V 粘贴图片</span></div>`;
     drop.classList.remove("has-img");
   }
-  coverRatioMeta(url);
+  applyCoverRatioBox();
+  coverRatioMeta(url, autoRatio);
 }
 function pickCover() {
   if (state.admin && state.admin.coverUploading) return;
@@ -1786,7 +1915,7 @@ async function uploadCoverFile(file) {
     if (!state.admin || state.admin !== a) return;
     const input = $("#t-cover");
     if (input) input.value = res.url;
-    setCoverPreview(res.url);
+    setCoverPreview(res.url, true);
     scheduleDraftSave();
     toast("封面上传成功");
   } catch (err) {
@@ -2051,7 +2180,7 @@ function cloneTpl() {
     title: `${t.title || ""} · 副本`.slice(0, 100),
     cat: t.cat,
     tagsRaw: tagsOf(t).join(", "),
-    tool: t.tool || "",
+    ratio: t.ratio != null ? t.ratio : catRecommendedRatio(t.cat),
     cover: t.cover || "",
     promptZh: t.promptZh || "",
     promptEn: t.promptEn || "",
@@ -2081,7 +2210,7 @@ async function saveTpl(e, continueNext) {
   const body = {
     title: $("#t-title").value.trim(),
     cat: $("#t-cat").value,
-    tool: $("#t-tool").value.trim(),
+    ratio: $("#t-ratio") ? $("#t-ratio").value : "",
     tags: $("#t-tags").value.trim(),
     points: 20,
     cover: $("#t-cover").value.trim(),
@@ -2109,14 +2238,14 @@ async function saveTpl(e, continueNext) {
           title: "",
           cat: body.cat,
           tagsRaw: "",
-          tool: body.tool,
+          ratio: $("#t-ratio") ? $("#t-ratio").value : catRecommendedRatio(body.cat),
           cover: "",
           promptZh: "",
           promptEn: "",
           params: "",
           tips: "",
         };
-        state.admin.draftNote = "上个模板已发布，分类与适用工具已保留，请填写下一个";
+        state.admin.draftNote = "上个模板已发布，分类与封面比例已保留，请填写下一个";
         renderTplEditor();
         const title = $("#t-title");
         if (title) title.focus({ preventScroll: true });
