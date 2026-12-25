@@ -2255,7 +2255,7 @@ async function saveTpl(e, continueNext) {
           title: "",
           cat: body.cat,
           tagsRaw: "",
-          ratio: $("#t-ratio") ? $("#t-ratio").value : catRecommendedRatio(body.cat),
+          ratio: body.ratio || catRecommendedRatio(body.cat),
           cover: "",
           promptZh: "",
           promptEn: "",
