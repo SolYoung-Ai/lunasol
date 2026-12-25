@@ -4,6 +4,7 @@
 
 ## 当前状态
 
+- 首页 Hero 下方展示「适配主流生图 AI」横向无限轮播条（覆盖 GPT / 即梦 AI / Gemini / Midjourney / Stable Diffusion / 通义万相 / 豆包 / 可图 Kolors / 腾讯混元 / FLUX / Ideogram / Recraft / Grok / Adobe Firefly 共 14+ 模型），鼠标悬停暂停，支持减少动态效果偏好；模板详情页不再重复展示适配模型区块
 - 极简响应式单页站，6 个设计分类（电商主图 / 商品详情页 / 海报设计 / 产品包装 / Logo 与品牌 / 社交媒体图）各 1 条示例模板（内容与封面图仍为占位，待 SolYoung 提供真实内容后在后台替换）
 - 前端：GitHub Pages 静态站点（`index.html` / `style.css` / `app.js` / `config.js`）
 - 后端：Cloudflare Worker `lunasol-api`（`server/`）+ D1 数据库 `lunasol-db` + KV 命名空间 `lunasol-media`（模板封面图存储）

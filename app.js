@@ -305,6 +305,7 @@ function home() {
       <span>${ico("check")} 299 元永久订阅全站</span>
     </div>
   </section>
+  ${aiMarqueeHtml()}
   <section class="section">
     <div class="section-head"><div><h2>按场景找模板</h2><p>覆盖 ${totalCat} 个高频设计场景，快速定位所需提示词</p></div></div>
     ${cats("all")}
@@ -484,29 +485,18 @@ function matchTool(tool) {
   if (!norm || LEGACY_VIDEO_TOOL.test(norm)) return null;
   return AI_TOOLS.find((x) => x.alias.some((a) => norm.includes(a) || a.includes(norm))) || null;
 }
-function aiCompatHtml(tool) {
-  const raw = String(tool || "").trim();
-  const primary = matchTool(raw);
-  const custom = raw && !primary && !LEGACY_VIDEO_TOOL.test(raw) ? { name: raw, logo: "" } : null;
-  const chip = (x, isPrimary) =>
-    `<span class="ai-tool${isPrimary ? " is-primary" : ""}">${
-      x.logo
-        ? `<img class="ai-logo" src="${esc(x.logo)}" alt="" width="18" height="18" loading="lazy">`
-        : `<i class="ai-dot"></i>`
-    }${esc(x.name)}${isPrimary ? '<em class="ai-rec">推荐</em>' : ""}</span>`;
-  const list = [...AI_TOOLS];
-  if (primary) list.sort((a, b) => (a === primary ? -1 : b === primary ? 1 : 0));
-  const chips = [];
-  if (custom) chips.push(chip(custom, true));
-  chips.push(...list.map((x) => chip(x, x === primary)));
-  const total = AI_TOOLS.length + (custom ? 1 : 0);
-  return `<section class="ai-compat">
-    <div class="ai-compat-head">
-      <div><h3>${ico("sparkle")}适配主流生图 AI 工具</h3><p>一套设计提示词，多平台通用；复制后粘贴到对应生图工具即可</p></div>
-      <span class="ai-count">${total}+ 模型</span>
+function aiMarqueeHtml() {
+  const chip = (x) =>
+    `<span class="ai-pill">${
+      x.logo ? `<img class="ai-logo" src="${esc(x.logo)}" alt="" width="18" height="18" loading="lazy">` : ""
+    }${esc(x.name)}</span>`;
+  const group = (hidden) =>
+    `<div class="ai-marquee-group"${hidden ? ' aria-hidden="true"' : ""}>${AI_TOOLS.map(chip).join("")}</div>`;
+  return `<section class="ai-marquee" aria-label="适配主流生图 AI 工具">
+    <div class="ai-marquee-label"><span class="ai-marquee-text">适配主流生图 AI</span><strong>${AI_TOOLS.length}+ 模型</strong></div>
+    <div class="ai-marquee-viewport">
+      <div class="ai-marquee-track">${group(false)}${group(true)}</div>
     </div>
-    <div class="ai-chips ai-chips-all">${chips.join("")}</div>
-    <p class="ai-compat-note">${ico("check")} 已按主流生图模型语法优化，「推荐」为当前模板首选工具</p>
   </section>`;
 }
 
@@ -601,7 +591,6 @@ async function detail(id) {
           u ? `当前积分 ${u.points}${u.forever ? " · 永久会员" : ""}，解锁后永久可见` : "登录后即可用积分或开通永久订阅解锁"
         }</p>`
       }
-      ${aiCompatHtml(t.tool)}
     </div>
   </div>`;
 }

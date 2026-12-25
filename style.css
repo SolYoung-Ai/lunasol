@@ -300,22 +300,22 @@ body.nav-open .menu-btn span:nth-child(3){transform:translateY(-5.8px) rotate(-4
 .doc-body a{color:var(--brand-dark);font-weight:600}
 .doc-body a:hover{text-decoration:underline}
 
-/* 适用 AI 工具 */
-.ai-compat{margin-top:18px;padding:16px 18px 14px;background:#fff;border:1px solid var(--line);border-radius:18px;box-shadow:var(--shadow-xs)}
-.ai-compat-head{display:flex;align-items:flex-start;justify-content:space-between;gap:12px;margin-bottom:10px}
-.ai-compat-head h3{display:flex;align-items:center;gap:6px;margin:0 0 3px;font-size:14.5px;font-weight:700}
-.ai-compat-head h3 .ico{width:16px;height:16px;color:var(--brand)}
-.ai-compat-head p{margin:0;font-size:12px;color:var(--muted);line-height:1.55}
-.ai-count{flex:0 0 auto;display:inline-flex;align-items:center;padding:4px 10px;border-radius:999px;background:var(--brand-soft);color:var(--brand-dark);font-size:11.5px;font-weight:700;white-space:nowrap}
-.ai-chips{display:flex;flex-wrap:wrap;gap:6px;min-width:0}
-.ai-chips-all{margin-top:2px}
-.ai-tool{display:inline-flex;align-items:center;gap:6px;padding:5px 9px;border:1px solid var(--line);border-radius:9px;background:#fff;font-size:12px;font-weight:500;color:var(--ink-2);line-height:1.3;white-space:nowrap}
+/* 首页适配模型横向轮播 */
 .ai-logo{width:18px;height:18px;flex:0 0 auto;object-fit:contain;display:block}
-.ai-dot{width:7px;height:7px;border-radius:50%;flex:0 0 auto}
-.ai-tool.is-primary{background:var(--brand-soft);border-color:#ffd3ae;color:#9a3412;font-weight:700}
-.ai-rec{font-style:normal;margin-left:1px;padding:1px 5px;border-radius:999px;background:var(--brand);color:#fff;font-size:10px;font-weight:700;line-height:1.5}
-.ai-compat-note{display:flex;align-items:center;gap:6px;margin:11px 0 0;padding-top:10px;border-top:1px dashed var(--line);font-size:11.5px;color:var(--muted)}
-.ai-compat-note .ico{width:13px;height:13px;color:var(--success)}
+.ai-marquee{display:flex;align-items:center;gap:16px;margin-top:18px;padding:12px 18px;background:#fff;border:1px solid var(--line);border-radius:18px;box-shadow:var(--shadow-xs);overflow:hidden}
+.ai-marquee-label{flex:0 0 auto;display:inline-flex;align-items:center;gap:8px;padding-right:16px;border-right:1px solid var(--line);font-size:12.5px;font-weight:700;color:var(--ink-2);white-space:nowrap}
+.ai-marquee-label strong{padding:3px 9px;border-radius:999px;background:var(--brand-soft);color:var(--brand-dark);font-size:11.5px;font-weight:800;line-height:1.5}
+.ai-marquee-viewport{position:relative;flex:1;min-width:0;overflow:hidden;-webkit-mask-image:linear-gradient(90deg,transparent,#000 24px,#000 calc(100% - 24px),transparent);mask-image:linear-gradient(90deg,transparent,#000 24px,#000 calc(100% - 24px),transparent)}
+.ai-marquee-track{display:flex;width:max-content;animation:ai-marquee 32s linear infinite;will-change:transform}
+.ai-marquee:hover .ai-marquee-track{animation-play-state:paused}
+.ai-marquee-group{display:flex;align-items:center;gap:10px;padding-right:10px}
+.ai-pill{display:inline-flex;align-items:center;gap:7px;padding:7px 13px;border:1px solid var(--line);border-radius:999px;background:#fff;font-size:13px;font-weight:600;color:var(--ink-2);line-height:1;white-space:nowrap}
+@keyframes ai-marquee{to{transform:translateX(-50%)}}
+@media (prefers-reduced-motion:reduce){
+  .ai-marquee-track{animation:none}
+  .ai-marquee-viewport{overflow-x:auto;scrollbar-width:none}
+  .ai-marquee-viewport::-webkit-scrollbar{display:none}
+}
 
 /* Auth */
 .auth-wrap{padding:48px 0 20px}
@@ -579,7 +579,10 @@ tbody tr:hover td{background:#fcfcfd}
   .lock-panel{display:grid;grid-template-columns:auto minmax(0,1fr) auto;align-items:center;gap:12px}
   .lock-price{margin-left:0}
   .lock-actions .btn{flex:1}
-  .ai-compat{padding:14px 14px 12px}
+  .ai-marquee{gap:10px;padding:10px 12px;border-radius:16px}
+  .ai-marquee-label{padding-right:10px}
+  .ai-marquee-text{display:none}
+  .ai-pill{padding:6px 11px;font-size:12.5px}
   .detail-head .fav-btn{padding:7px 11px}
   .detail-actions .btn{padding:7px 10px}
   .detail-head{flex-wrap:wrap;gap:8px}
