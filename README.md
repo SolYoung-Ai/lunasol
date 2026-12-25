@@ -21,7 +21,7 @@
 
 ## 页面
 
-首页 / 分类（筛选+排序+搜索）/ 模板详情（锁定、扣积分解锁、一键复制）/ 定价 / 登录 / 个人中心（积分、已解锁、收藏、订单）/ 后台（仅管理员）
+首页 / 分类（筛选+排序+搜索）/ 模板详情（锁定、扣积分解锁、一键复制、分享）/ 定价 / 登录（登录后回跳来源页）/ 个人中心（积分、已解锁、收藏、订单）/ 后台（仅管理员）/ 协议页（用户协议 `#/terms`、隐私政策 `#/privacy`、退款说明 `#/refund`）
 
 > 未解锁模板的提示词不会下发给前端，解锁后由 API 校验会话再返回。
 
@@ -29,6 +29,11 @@
 
 ```
 index.html / style.css / app.js / config.js   前端（config.js 配置 API 地址）
+og-image.png                                 社交分享卡片（1200×630）
+scripts/build-seo.mjs                        生成模板分享落地页、sitemap.xml、robots.txt（零依赖 Node 18+）
+templates/<id>/index.html                    每条模板的静态分享/搜索落地页（脚本生成，勿手改）
+sitemap.xml / robots.txt                     搜索引擎收录文件（脚本生成）
+.github/workflows/seo-pages.yml              每日定时刷新落地页与 sitemap（也可手动触发）
 server/
   wrangler.toml      Worker 配置（D1、KV、路由、环境变量）
   migrations/        0001_init.sql 建表 · 0002_seed.sql 初始分类与 12 条示例模板
@@ -119,6 +124,21 @@ npx wrangler deploy
 - `aliyun-cn-hangzhou._domainkey.mail` TXT（DirectMail DKIM）
 
 说明：DNSPod 免费版对同一主机负载均衡记录数有限制（当前 `@` 已放 2 条 A + 1 条 AAAA，站点可正常访问）。如需补齐 GitHub Pages 4 条 A 或把 API 迁到 `api.lunasol.work`，建议把 `lunasol.work` 的 NS 迁到 Cloudflare（与 `solyoung.top` 一致），届时同步更新 `server/wrangler.toml` 的 `SITE_URL` / `SITE_ORIGINS`、`config.js` 的 `apiBase` 并 `npx wrangler deploy`。
+
+## 分享与 SEO
+
+- 模板详情页「分享」按钮：优先调用系统分享，桌面端复制链接 `https://lunasol.work/templates/<id>/`
+- `templates/<id>/index.html` 是按模板生成的静态落地页：包含独立的 `<title>` / description / canonical / OG / Twitter 卡片 / JSON-LD，以及封面、分类、适配工具与「进入模板详情」按钮；抓取不到接口数据的爬虫也能看到完整摘要
+- 模板新增或修改后刷新落地页（脚本只读取公开的 `/api/catalog`，不包含未解锁提示词）：
+
+  ```bash
+  node scripts/build-seo.mjs                                  # 默认读取 config.js 的 apiBase
+  LS_API_BASE=http://127.0.0.1:8787 node scripts/build-seo.mjs # 本地联调
+  ```
+
+  仓库已配置 GitHub Actions（`.github/workflows/seo-pages.yml`），每天定时刷新 `templates/`、`sitemap.xml`、`robots.txt` 并自动提交；也可以在 Actions 页面手动 Run workflow。
+- 登录页支持 `#/login?next=<站内 hash 路由>`：从模板解锁、收藏、购买跳转登录后，会自动回到来源页
+- 协议与售后说明为前端静态内容（`app.js` 内 `LEGAL_PAGES`），页脚与登录页均有入口；上线前请按实际经营主体与客服邮箱再核对一遍文案
 
 ## 模板真实内容
 

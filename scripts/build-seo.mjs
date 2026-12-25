@@ -1,0 +1,229 @@
+#!/usr/bin/env node
+/**
+ * 生成模板分享落地页与 SEO 文件（零依赖，Node 18+）：
+ *   templates/<id>/index.html  — 每条模板一个可被搜索/社交平台抓取的静态落地页（含 OG / JSON-LD / 摘要）
+ *   sitemap.xml               — 首页 + 全部模板落地页
+ *   robots.txt                — 允许抓取并声明 sitemap
+ *
+ * 用法：
+ *   node scripts/build-seo.mjs
+ *   LS_API_BASE=http://127.0.0.1:8787 node scripts/build-seo.mjs   # 本地联调
+ *   SITE_URL=https://lunasol.work node scripts/build-seo.mjs
+ */
+import { mkdir, readdir, readFile, rm, writeFile } from "node:fs/promises";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+
+const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
+const SITE = (process.env.SITE_URL || "https://lunasol.work").replace(/\/+$/, "");
+
+async function resolveApiBase() {
+  if (process.env.LS_API_BASE) return process.env.LS_API_BASE.replace(/\/+$/, "");
+  try {
+    const conf = await readFile(path.join(ROOT, "config.js"), "utf8");
+    const m = conf.match(/apiBase\s*:\s*["']([^"']+)["']/);
+    if (m && m[1]) return m[1].replace(/\/+$/, "");
+  } catch {
+    /* 读不到 config.js 时使用线上地址 */
+  }
+  return "https://lunasol-api.solyoung.top";
+}
+
+const esc = (s) =>
+  String(s == null ? "" : s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
+
+const safeColor = (c) => (/^#[0-9a-fA-F]{3,8}$/.test(String(c || "")) ? c : "#111827");
+
+function absoluteMedia(cover, apiBase) {
+  const s = String(cover || "").trim();
+  if (!s) return "";
+  if (/^https?:\/\//i.test(s)) return s;
+  if (s.startsWith("/api/media/")) return apiBase + s;
+  if (/^[A-Za-z0-9_./-]+$/.test(s) && !s.startsWith("//")) return `${SITE}/${s.replace(/^\/+/, "")}`;
+  return "";
+}
+
+function pageHtml(t, apiBase) {
+  const cat = encodeURIComponent(t.cat || "");
+  const points = Number.isFinite(Number(t.points)) ? Number(t.points) : 20;
+  const tool = String(t.tool || "").trim();
+  const color = safeColor(t.color);
+  const icon = String(t.icon || t.catIcon || "✦").trim();
+  const cover = absoluteMedia(t.cover, apiBase);
+  const ogImage = cover || `${SITE}/og-image.png`;
+  const pageUrl = `${SITE}/templates/${t.id}/`;
+  const catLink = `${SITE}/#/category/${cat}`;
+  const detailLink = `${SITE}/#/template/${t.id}`;
+  const catName = String(t.catName || "设计").trim();
+  const title = String(t.title || "").trim();
+
+  const ogTitle = `${title} · ${catName} AI 提示词模板`;
+  const desc = `${title}：面向${catName}场景的 AI 设计提示词模板${tool ? `，适配 ${tool} 等主流生图工具` : "，适配主流生图 AI 工具"}，${points} 积分即可解锁完整中英文提示词、参数建议与使用技巧。`;
+  const lead = `${title} 是 LunaSol 收录的${catName}场景 AI 设计提示词模板${tool ? `，适配 ${tool} 等主流生图模型` : "，适配主流生图 AI 工具"}。解锁后可查看完整中文提示词、英文提示词、参数建议与使用技巧，一键复制到对应工具即可使用。`;
+
+  const ld = {
+    "@context": "https://schema.org",
+    "@type": "CreativeWork",
+    name: title,
+    description: desc,
+    genre: catName,
+    inLanguage: "zh-CN",
+    url: pageUrl,
+    image: ogImage,
+    ...(/^\d{4}-\d{2}-\d{2}/.test(String(t.created || "")) ? { datePublished: String(t.created).slice(0, 10) } : {}),
+    isPartOf: { "@type": "WebSite", name: "LunaSol", url: `${SITE}/` },
+    author: { "@type": "Organization", name: "LunaSol", url: `${SITE}/` },
+  };
+
+  return `<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>${esc(ogTitle)} – LunaSol</title>
+<meta name="description" content="${esc(desc)}">
+<meta name="robots" content="index,follow">
+<meta name="theme-color" content="#0b0d12">
+<link rel="canonical" href="${esc(pageUrl)}">
+<link rel="icon" type="image/png" href="${SITE}/favicon.png">
+<meta property="og:type" content="article">
+<meta property="og:site_name" content="LunaSol">
+<meta property="og:locale" content="zh_CN">
+<meta property="og:title" content="${esc(ogTitle)}">
+<meta property="og:description" content="${esc(desc)}">
+<meta property="og:url" content="${esc(pageUrl)}">
+<meta property="og:image" content="${esc(ogImage)}">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:title" content="${esc(ogTitle)}">
+<meta name="twitter:description" content="${esc(desc)}">
+<meta name="twitter:image" content="${esc(ogImage)}">
+<script type="application/ld+json">${JSON.stringify(ld).replace(/</g, "\\u003c")}</script>
+<style>
+:root{--brand:#f97316;--brand-dark:#ea580c;--ink:#0b0d12;--ink2:#2b2f38;--muted:#7c818c;--line:#e9eaef;--bg:#f6f6f7;--c:${color}}
+*{box-sizing:border-box}
+body{margin:0;font-family:-apple-system,BlinkMacSystemFont,"PingFang SC","HarmonyOS Sans SC","Microsoft YaHei",sans-serif;color:var(--ink);background:var(--bg);line-height:1.6;-webkit-font-smoothing:antialiased}
+a{color:inherit;text-decoration:none}
+.nav{display:flex;align-items:center;justify-content:space-between;gap:16px;max-width:980px;margin:0 auto;padding:16px 20px}
+.brand{display:inline-flex;align-items:center;gap:8px;font-size:20px;font-weight:800;letter-spacing:-.02em}
+.brand img{width:30px;height:28px}
+.brand b{color:var(--brand)}
+.nav-cta{font-size:13px;font-weight:600;color:var(--ink2);padding:7px 14px;border:1px solid #dcdee6;border-radius:999px;background:#fff}
+.nav-cta:hover{border-color:#c4c8d2}
+main{max-width:980px;margin:0 auto;padding:6px 20px 40px}
+.crumb{display:flex;flex-wrap:wrap;gap:6px;font-size:12.5px;color:var(--muted);margin:10px 2px 16px}
+.crumb a:hover{color:var(--ink)}
+.crumb em{font-style:normal;color:var(--ink2);max-width:340px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.card{display:grid;grid-template-columns:minmax(0,.86fr) minmax(0,1.14fr);gap:0;background:#fff;border:1px solid var(--line);border-radius:26px;overflow:hidden;box-shadow:0 14px 40px rgba(11,13,18,.07)}
+.cover{position:relative;height:100%;min-height:420px;display:flex;align-items:center;justify-content:center;background:linear-gradient(135deg,var(--c),var(--c));background:radial-gradient(520px 340px at 85% 8%,rgba(255,255,255,.24),transparent 62%),linear-gradient(135deg,var(--c),color-mix(in srgb,var(--c) 72%,#000))}
+.cover img{width:100%;height:100%;object-fit:cover;display:block}
+.cover .emoji{font-size:92px;line-height:1;filter:drop-shadow(0 12px 26px rgba(0,0,0,.18))}
+.price{position:absolute;left:18px;bottom:18px;padding:6px 14px;border-radius:999px;background:rgba(11,13,18,.78);color:#fff;font-size:13px;font-weight:700;backdrop-filter:blur(6px)}
+.body{padding:34px 36px 32px;display:flex;flex-direction:column;align-items:flex-start}
+.tags{display:flex;flex-wrap:wrap;gap:8px;margin-bottom:14px}
+.tags a,.tags span{display:inline-flex;align-items:center;gap:4px;padding:5px 11px;border-radius:999px;font-size:12px;font-weight:600;background:#f3f4f6;color:var(--ink2)}
+.tags a{background:#fff4ea;color:#c2410c}
+h1{margin:0 0 12px;font-size:clamp(24px,3.4vw,34px);line-height:1.28;letter-spacing:-.03em;font-weight:800}
+.lead{margin:0 0 18px;font-size:14.5px;line-height:1.85;color:var(--ink2)}
+.feats{margin:0 0 24px;padding:0;list-style:none;display:flex;flex-direction:column;gap:9px;font-size:13.5px;color:var(--ink2)}
+.feats li{display:flex;align-items:flex-start;gap:8px}
+.feats li::before{content:"";flex:0 0 auto;width:16px;height:16px;margin-top:3px;border-radius:50%;background:var(--brand) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23fff' stroke-width='3' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m5 12.5 4.2 4.2L19 7'/%3E%3C/svg%3E") center/11px no-repeat}
+.actions{display:flex;flex-wrap:wrap;gap:10px;width:100%}
+.btn{display:inline-flex;align-items:center;justify-content:center;gap:6px;padding:12px 22px;border-radius:999px;font-size:14px;font-weight:700;transition:.16s}
+.btn.primary{background:linear-gradient(135deg,#fb923c,#f97316 55%,#ea580c);color:#fff;box-shadow:0 10px 24px rgba(249,115,22,.28)}
+.btn.primary:hover{box-shadow:0 12px 30px rgba(249,115,22,.36);transform:translateY(-1px)}
+.btn.ghost{background:#fff;color:var(--ink);border:1px solid #dcdee6}
+.btn.ghost:hover{border-color:#c4c8d2}
+.hint{margin:16px 0 0;font-size:12px;color:var(--muted)}
+footer{max-width:980px;margin:0 auto;padding:0 20px 34px;font-size:12px;color:var(--muted)}
+footer a:hover{color:var(--ink)}
+@media(max-width:760px){
+  .card{grid-template-columns:1fr}
+  .body{padding:24px 20px 24px}
+  .cover{height:auto;min-height:0;aspect-ratio:16/10}
+  .actions .btn{flex:1 1 auto}
+}
+</style>
+</head>
+<body>
+<header class="nav">
+  <a class="brand" href="${SITE}/"><img src="${SITE}/logo.png" alt="LunaSol" width="30" height="28"><span>Luna<b>Sol</b></span></a>
+  <a class="nav-cta" href="${SITE}/#/category/all">全部模板</a>
+</header>
+<main>
+  <nav class="crumb" aria-label="面包屑"><a href="${SITE}/">首页</a><span>/</span><a href="${catLink}">${esc(catName)}</a><span>/</span><em>${esc(title)}</em></nav>
+  <article class="card">
+    <div class="cover">${
+      cover
+        ? `<img src="${esc(cover)}" alt="${esc(title)} 封面" loading="eager">`
+        : `<span class="emoji" aria-hidden="true">${esc(icon)}</span>`
+    }<span class="price">${points} 积分</span></div>
+    <div class="body">
+      <div class="tags"><a href="${catLink}">${esc(catName)}</a>${tool ? `<span>适配 ${esc(tool)}</span>` : ""}<span>持续更新</span></div>
+      <h1>${esc(title)}</h1>
+      <p class="lead">${esc(lead)}</p>
+      <ul class="feats">
+        <li>完整中文提示词 + 英文提示词，解锁后一键复制</li>
+        <li>附带参数建议与使用技巧，开箱即用</li>
+        <li>解锁后永久可见，适配主流生图 AI 工具</li>
+      </ul>
+      <div class="actions">
+        <a class="btn primary" href="${detailLink}">进入模板详情 →</a>
+        <a class="btn ghost" href="${SITE}/#/category/${cat}">浏览${esc(catName)}模板</a>
+      </div>
+      <p class="hint">所有设计模板统一 20 积分解锁 · 299 元永久订阅全站 · ${esc(SITE.replace(/^https?:\/\//, ""))}</p>
+    </div>
+  </article>
+</main>
+<footer>© 2026 LunaSol · <a href="${SITE}/#/terms">用户协议</a> · <a href="${SITE}/#/privacy">隐私政策</a> · <a href="${SITE}/#/refund">退款说明</a></footer>
+</body>
+</html>
+`;
+}
+
+async function main() {
+  const apiBase = await resolveApiBase();
+  const res = await fetch(`${apiBase}/api/catalog`, { headers: { Accept: "application/json" } });
+  if (!res.ok) throw new Error(`拉取模板目录失败：HTTP ${res.status}（${apiBase}/api/catalog）`);
+  const data = await res.json();
+  const templates = Array.isArray(data.templates) ? data.templates : [];
+  if (!templates.length) throw new Error("模板目录为空，已中止生成，避免清空现有落地页");
+
+  const dir = path.join(ROOT, "templates");
+  await mkdir(dir, { recursive: true });
+  const ids = new Set(templates.map((t) => String(t.id)));
+  for (const t of templates) {
+    const out = path.join(dir, String(t.id));
+    await mkdir(out, { recursive: true });
+    await writeFile(path.join(out, "index.html"), pageHtml(t, apiBase), "utf8");
+  }
+  // 清理已下架模板的旧落地页
+  for (const name of await readdir(dir)) {
+    if (/^\d+$/.test(name) && !ids.has(name)) {
+      await rm(path.join(dir, name), { recursive: true, force: true });
+    }
+  }
+
+  const urls = [
+    `<url><loc>${SITE}/</loc><changefreq>daily</changefreq><priority>1.0</priority></url>`,
+    ...templates.map((t) => {
+      const lastmod = /^\d{4}-\d{2}-\d{2}/.test(String(t.created || ""))
+        ? `<lastmod>${String(t.created).slice(0, 10)}</lastmod>`
+        : "";
+      return `<url><loc>${SITE}/templates/${t.id}/</loc>${lastmod}<changefreq>weekly</changefreq><priority>0.8</priority></url>`;
+    }),
+  ];
+  const sitemap = `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n${urls.join(
+    "\n",
+  )}\n</urlset>\n`;
+  await writeFile(path.join(ROOT, "sitemap.xml"), sitemap, "utf8");
+
+  const robots = `User-agent: *\nAllow: /\n\nSitemap: ${SITE}/sitemap.xml\n`;
+  await writeFile(path.join(ROOT, "robots.txt"), robots, "utf8");
+
+  console.log(`已生成 ${templates.length} 个模板落地页、sitemap.xml、robots.txt（数据来源：${apiBase}）`);
+}
+
+main().catch((err) => {
+  console.error("[build-seo] 失败：", err.message);
+  process.exit(1);
+});

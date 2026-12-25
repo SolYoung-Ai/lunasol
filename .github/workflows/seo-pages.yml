@@ -1,0 +1,37 @@
+name: Refresh SEO pages
+
+# 后台新增/修改模板后，定时把模板分享落地页、sitemap.xml 与 robots.txt 刷新到 main 分支
+on:
+  schedule:
+    - cron: "30 2 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: seo-pages
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+      - name: Generate template landing pages
+        run: node scripts/build-seo.mjs
+      - name: Commit changes if any
+        run: |
+          set -e
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add templates sitemap.xml robots.txt
+          if [ -z "$(git status --porcelain templates sitemap.xml robots.txt)" ]; then
+            echo "No changes"
+            exit 0
+          fi
+          git commit -m "chore(seo): 自动刷新模板落地页与 sitemap"
+          git push
