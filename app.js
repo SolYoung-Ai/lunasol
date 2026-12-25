@@ -336,6 +336,57 @@ function category(id, q, sort) {
 
 /* ---------------- 模板详情 ---------------- */
 
+// 适配的主流 AI 工具（kind：图像 / 视频，用于详情页展示与推荐标注）
+const AI_TOOLS = [
+  { name: "GPT-4o", kind: "图像", tone: "#10a37f", alias: ["gpt", "chatgpt", "openai"] },
+  { name: "即梦 AI", kind: "图像", tone: "#5b5bf5", alias: ["即梦", "seedream", "seedance"] },
+  { name: "Midjourney", kind: "图像", tone: "#3b5bdb", alias: ["midjourney"] },
+  { name: "DALL·E 3", kind: "图像", tone: "#10a37f", alias: ["dall"] },
+  { name: "Stable Diffusion", kind: "图像", tone: "#9333ea", alias: ["stable diffusion", "sd"] },
+  { name: "通义万相", kind: "图像", tone: "#7c3aed", alias: ["通义", "万相", "wanx"] },
+  { name: "Nano Banana", kind: "图像", tone: "#eab308", alias: ["nano banana", "gemini"] },
+  { name: "FLUX", kind: "图像", tone: "#0ea5e9", alias: ["flux"] },
+  { name: "可灵 Kling", kind: "视频", tone: "#111827", alias: ["可灵", "kling"] },
+  { name: "Sora", kind: "视频", tone: "#0f172a", alias: ["sora"] },
+  { name: "Runway", kind: "视频", tone: "#16a34a", alias: ["runway"] },
+  { name: "海螺 AI", kind: "视频", tone: "#f97316", alias: ["海螺", "hailuo", "minimax"] },
+  { name: "Vidu", kind: "视频", tone: "#06b6d4", alias: ["vidu"] },
+  { name: "Luma", kind: "视频", tone: "#6366f1", alias: ["luma"] },
+  { name: "Pika", kind: "视频", tone: "#ec4899", alias: ["pika"] },
+];
+function matchTool(tool) {
+  const norm = String(tool || "").trim().toLowerCase();
+  if (!norm) return null;
+  return AI_TOOLS.find((x) => x.alias.some((a) => norm.includes(a) || a.includes(norm))) || null;
+}
+function aiCompatHtml(tool) {
+  const primary = matchTool(tool);
+  const custom = tool && !primary ? { name: tool, kind: "图像", tone: "#f97316" } : null;
+  const chip = (x, isPrimary) =>
+    `<span class="ai-tool${isPrimary ? " is-primary" : ""}"><i class="ai-dot" style="background:${safeColor(x.tone)}"></i>${esc(
+      x.name,
+    )}${isPrimary ? '<em class="ai-rec">推荐</em>' : ""}</span>`;
+  const rows = ["图像", "视频"]
+    .map((kind) => {
+      const list = AI_TOOLS.filter((x) => x.kind === kind);
+      if (primary && primary.kind === kind) list.sort((a, b) => (a === primary ? -1 : b === primary ? 1 : 0));
+      const chips = [];
+      if (kind === "图像" && custom) chips.push(chip(custom, true));
+      chips.push(...list.map((x) => chip(x, x === primary)));
+      return `<div class="ai-row"><span class="ai-row-label">${kind}</span><div class="ai-chips">${chips.join("")}</div></div>`;
+    })
+    .join("");
+  const total = AI_TOOLS.length + (custom ? 1 : 0);
+  return `<section class="ai-compat">
+    <div class="ai-compat-head">
+      <div><h3>${ico("sparkle")}适配主流 AI 工具</h3><p>一套提示词，多平台通用；复制后粘贴到对应工具即可生成</p></div>
+      <span class="ai-count">${total}+ 模型</span>
+    </div>
+    ${rows}
+    <p class="ai-compat-note">${ico("check")} 已按主流模型语法优化，标注「推荐」为当前模板的首选工具</p>
+  </section>`;
+}
+
 async function detail(id) {
   const seq = ++state.routeSeq;
   $("#app").innerHTML = detailSkeleton();
@@ -354,10 +405,11 @@ async function detail(id) {
   const un = !t.locked;
   const u = state.user;
   const catLink = `#/category/${encodeURIComponent(t.cat)}`;
+  const customTool = t.tool && !matchTool(t.tool);
   const statsHtml = `<div class="detail-media-meta">
       <div><strong id="stat-unlocks">${t.unlocks}</strong><span>人已解锁</span></div>
       <div><strong id="stat-favs">${t.favs}</strong><span>人收藏</span></div>
-      <div><strong>${esc(t.tool || "通用")}</strong><span>适用工具</span></div>
+      <div><strong>${AI_TOOLS.length + (customTool ? 1 : 0)}+</strong><span>适配 AI 工具</span></div>
     </div>`;
   $("#app").innerHTML = `
   <nav class="breadcrumb">
@@ -372,10 +424,16 @@ async function detail(id) {
       ${statsHtml}
     </div>
     <div class="detail-main">
-      <div class="detail-tags">
-        <a class="tag" href="${catLink}">${esc(t.catName)}</a>
-        ${t.tool ? `<span class="tag tag-soft">${esc(t.tool)}</span>` : ""}
-        ${un ? '<span class="tag tag-success">已解锁</span>' : '<span class="tag tag-warm">未解锁</span>'}
+      <div class="detail-head">
+        <div class="detail-tags">
+          <a class="tag" href="${catLink}">${esc(t.catName)}</a>
+          ${t.tool ? `<span class="tag tag-soft">${esc(t.tool)}</span>` : ""}
+          ${un ? '<span class="tag tag-success">已解锁</span>' : '<span class="tag tag-warm">未解锁</span>'}
+        </div>
+        <button id="fav-btn" class="btn btn-ghost fav-btn ${t.favorited ? "active" : ""}" onclick="fav(${t.id})" aria-label="收藏模板">${ico(
+          "heart",
+          t.favorited ? "ico-fill" : "",
+        )}<span>${t.favorited ? "已收藏" : "收藏"}</span></button>
       </div>
       <h1>${esc(t.title)}</h1>
       <p class="detail-sub">${
@@ -410,12 +468,7 @@ async function detail(id) {
           u ? `当前积分 ${u.points}${u.forever ? " · 永久会员" : ""}，解锁后永久可见` : "登录后即可用积分或开通永久订阅解锁"
         }</p>`
       }
-      <div class="detail-actions">
-        <button id="fav-btn" class="btn btn-ghost fav-btn ${t.favorited ? "active" : ""}" onclick="fav(${t.id})">${ico(
-          "heart",
-          t.favorited ? "ico-fill" : "",
-        )}<span>${t.favorited ? "已收藏" : "收藏"}</span></button>
-      </div>
+      ${aiCompatHtml(t.tool)}
     </div>
   </div>`;
 }
