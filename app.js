@@ -708,19 +708,11 @@ async function buy(pid) {
 /* ---------------- 登录 ---------------- */
 
 function loadLoginMode() {
-  try {
-    return localStorage.getItem("ls_login_mode") === "password" ? "password" : "code";
-  } catch {
-    return "code";
-  }
+  // 默认优先展示「密码登录」；历史选择不再影响默认 tab，仍可用 ?mode=code 或手动切换
+  return "password";
 }
 function saveLoginMode(mode) {
   state.loginMode = mode === "password" ? "password" : "code";
-  try {
-    localStorage.setItem("ls_login_mode", state.loginMode);
-  } catch {
-    /* 忽略存储失败 */
-  }
 }
 function completeAuth(r, mode, next) {
   state.token = r.token;
@@ -749,7 +741,7 @@ function switchLoginMode(mode) {
 }
 function login(next, mode) {
   if (mode === "code" || mode === "password") saveLoginMode(mode);
-  else if (!state.loginMode) state.loginMode = loadLoginMode();
+  else state.loginMode = loadLoginMode();
   const m = state.loginMode;
   setTitle(m === "password" ? "密码登录" : "登录");
   clearInterval(state.codeTimer);
@@ -774,8 +766,8 @@ function login(next, mode) {
       </div>
       <div class="auth-form-panel">
         <div class="auth-tabs" role="tablist" aria-label="登录方式">
-          <button type="button" role="tab" aria-selected="${m === "code"}" class="${m === "code" ? "on" : ""}" onclick="switchLoginMode('code')">验证码登录</button>
           <button type="button" role="tab" aria-selected="${m === "password"}" class="${m === "password" ? "on" : ""}" onclick="switchLoginMode('password')">密码登录</button>
+          <button type="button" role="tab" aria-selected="${m === "code"}" class="${m === "code" ? "on" : ""}" onclick="switchLoginMode('code')">验证码登录</button>
         </div>
         ${
           m === "password"
