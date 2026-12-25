@@ -44,8 +44,8 @@ main.container{padding-bottom:88px;min-height:62vh}
 .site-header{position:sticky;top:0;z-index:60;background:rgba(255,255,255,.86);backdrop-filter:saturate(180%) blur(16px);-webkit-backdrop-filter:saturate(180%) blur(16px);border-bottom:1px solid rgba(11,13,18,.07)}
 .header-inner{display:flex;align-items:center;gap:28px;height:68px}
 .logo{display:inline-flex;align-items:center;gap:10px;flex:0 0 auto}
-.logo-mark{width:34px;height:34px;border-radius:11px;display:inline-block;flex:0 0 auto;background:radial-gradient(circle at 72% 26%,#fb923c 0 22%,transparent 23%),radial-gradient(circle at 34% 58%,#fff 0 28%,transparent 29%),radial-gradient(circle at 42% 54%,#0b0d12 0 26%,transparent 27%),#0b0d12;box-shadow:0 4px 12px rgba(11,13,18,.16)}
-.logo-mark.small{width:26px;height:26px;border-radius:8px}
+.logo-mark{height:34px;width:auto;display:block;flex:0 0 auto}
+.logo-mark.small{height:26px}
 .logo-text{display:flex;flex-direction:column;font-size:21px;font-weight:800;letter-spacing:-.4px;line-height:1.1}
 .logo-name{display:inline-flex;align-items:baseline}
 .logo-text b{color:var(--brand);font-weight:800}
@@ -261,6 +261,7 @@ body.nav-open .menu-btn span:nth-child(3){transform:translateY(-5.8px) rotate(-4
 .auth-card{display:grid;grid-template-columns:minmax(0,.92fr) minmax(0,1.08fr);max-width:920px;margin:0 auto;background:#fff;border:1px solid var(--line);border-radius:28px;overflow:hidden;box-shadow:var(--shadow-sm)}
 .auth-side{padding:44px 38px;background:radial-gradient(480px 280px at 100% 0,rgba(249,115,22,.38),transparent 65%),radial-gradient(400px 260px at 0 100%,rgba(99,102,241,.22),transparent 62%),#0b0d12;color:#fff;display:flex;flex-direction:column;justify-content:center;gap:18px}
 .auth-brand{display:flex;align-items:center;gap:10px;font-size:20px;font-weight:800}
+.auth-brand .logo-mark{height:40px;padding:6px;background:#fff;border-radius:12px;box-sizing:border-box}
 .auth-brand b{color:var(--brand)}
 .auth-side h2{margin:6px 0 0;font-size:28px;line-height:1.28;letter-spacing:-.02em}
 .auth-side p{margin:0;color:rgba(255,255,255,.68);font-size:13.5px;line-height:1.75}
