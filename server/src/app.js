@@ -162,6 +162,10 @@ export async function handleRequest(request, env) {
       await requireAdmin(request, env);
       return json({ orders: await adminListOrders(env, url) });
     }
+    if (path === "/api/admin/users" && method === "GET") {
+      await requireAdmin(request, env);
+      return json(await adminListUsers(env, url));
+    }
     if (path === "/api/admin/media" && method === "POST") {
       await requireAdmin(request, env);
       return json(await adminUploadMedia(request, env), 201);
@@ -969,6 +973,65 @@ async function adminListOrders(env, url) {
     email: o.email || "",
     alipayTradeNo: o.alipay_trade_no || "",
   }));
+}
+
+function adminUserView(env, u) {
+  return {
+    id: u.id,
+    email: u.email,
+    points: u.points,
+    forever: !!u.forever,
+    isAdmin: isAdminEmail(env, u.email),
+    hasPassword: !!u.has_password,
+    unlocks: u.unlocks || 0,
+    favs: u.favs || 0,
+    sessions: u.sessions || 0,
+    paidOrders: u.paid_orders || 0,
+    paidAmount: Number(u.paid_cents || 0) / 100,
+    created: formatTime(u.created_at),
+    createdTs: u.created_at,
+    updated: formatTime(u.updated_at),
+  };
+}
+
+async function adminListUsers(env, url) {
+  let limit = parseInt(url.searchParams.get("limit") || "500", 10);
+  if (!Number.isInteger(limit) || limit < 1) limit = 500;
+  limit = Math.min(limit, 1000);
+  const now = Date.now();
+  const [rows, summary] = await Promise.all([
+    env.DB.prepare(
+      `SELECT u.id, u.email, u.points, u.forever, u.created_at, u.updated_at,
+         CASE WHEN u.password_hash IS NOT NULL AND u.password_hash != '' THEN 1 ELSE 0 END AS has_password,
+         (SELECT COUNT(*) FROM unlocks x WHERE x.user_id = u.id) AS unlocks,
+         (SELECT COUNT(*) FROM favorites f WHERE f.user_id = u.id) AS favs,
+         (SELECT COUNT(*) FROM sessions s WHERE s.user_id = u.id AND s.expires_at > ?) AS sessions,
+         (SELECT COUNT(*) FROM orders o WHERE o.user_id = u.id AND o.status = 'paid') AS paid_orders,
+         (SELECT COALESCE(SUM(o.price_cents), 0) FROM orders o WHERE o.user_id = u.id AND o.status = 'paid') AS paid_cents
+       FROM users u ORDER BY u.created_at DESC, u.id DESC LIMIT ?`,
+    )
+      .bind(now, limit)
+      .all(),
+    env.DB.prepare(
+      `SELECT
+         (SELECT COUNT(*) FROM users) AS total,
+         (SELECT COUNT(*) FROM users WHERE forever = 1) AS forever,
+         (SELECT COUNT(*) FROM users WHERE password_hash IS NOT NULL AND password_hash != '') AS has_password,
+         (SELECT COUNT(DISTINCT user_id) FROM orders WHERE status = 'paid') AS paid_users,
+         (SELECT COALESCE(SUM(price_cents), 0) FROM orders WHERE status = 'paid') AS paid_cents`,
+    ).first(),
+  ]);
+  const s = summary || {};
+  return {
+    users: (rows.results || []).map((u) => adminUserView(env, u)),
+    summary: {
+      total: s.total || 0,
+      forever: s.forever || 0,
+      hasPassword: s.has_password || 0,
+      paidUsers: s.paid_users || 0,
+      paidAmount: Number(s.paid_cents || 0) / 100,
+    },
+  };
 }
 
 /* ---------------- 图片存储（KV + 边缘缓存） ---------------- */

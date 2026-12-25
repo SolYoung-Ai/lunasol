@@ -124,7 +124,7 @@ main{max-width:980px;margin:0 auto;padding:6px 20px 40px}
 .crumb a:hover{color:var(--ink)}
 .crumb em{font-style:normal;color:var(--ink2);max-width:340px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .card{display:grid;grid-template-columns:minmax(0,.86fr) minmax(0,1.14fr);gap:0;background:#fff;border:1px solid var(--line);border-radius:26px;overflow:hidden;box-shadow:0 14px 40px rgba(11,13,18,.07)}
-.cover{position:relative;height:100%;min-height:420px;display:flex;align-items:center;justify-content:center;background:linear-gradient(135deg,var(--c),var(--c));background:radial-gradient(520px 340px at 85% 8%,rgba(255,255,255,.24),transparent 62%),linear-gradient(135deg,var(--c),color-mix(in srgb,var(--c) 72%,#000))}
+.cover{position:relative;aspect-ratio:3/4;display:flex;align-items:center;justify-content:center;background:linear-gradient(135deg,var(--c),var(--c));background:radial-gradient(520px 340px at 85% 8%,rgba(255,255,255,.24),transparent 62%),linear-gradient(135deg,var(--c),color-mix(in srgb,var(--c) 72%,#000))}
 .cover img{width:100%;height:100%;object-fit:cover;display:block}
 .cover .emoji{font-size:92px;line-height:1;filter:drop-shadow(0 12px 26px rgba(0,0,0,.18))}
 .price{position:absolute;left:18px;bottom:18px;padding:6px 14px;border-radius:999px;background:rgba(11,13,18,.78);color:#fff;font-size:13px;font-weight:700;backdrop-filter:blur(6px)}
@@ -151,7 +151,7 @@ footer a:hover{color:var(--ink)}
 @media(max-width:760px){
   .card{grid-template-columns:1fr}
   .body{padding:24px 20px 24px}
-  .cover{height:auto;min-height:0;aspect-ratio:16/10}
+  .cover{height:auto;min-height:0;aspect-ratio:3/4}
   .actions .btn{flex:1 1 auto}
 }
 </style>

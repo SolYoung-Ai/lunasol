@@ -1279,10 +1279,11 @@ async function admin() {
   const prev = state.admin || {};
   if (!state.admin) $("#app").innerHTML = loadingBlock("加载后台数据…");
   try {
-    const [tplRes, catRes, ordRes, catalog] = await Promise.all([
+    const [tplRes, catRes, ordRes, userRes, catalog] = await Promise.all([
       api("/api/admin/templates"),
       api("/api/admin/categories"),
       api("/api/admin/orders"),
+      api("/api/admin/users"),
       api("/api/catalog"),
     ]);
     if (seq !== state.routeSeq) return;
@@ -1291,15 +1292,28 @@ async function admin() {
       templates: tplRes.templates,
       categories: catRes.categories,
       orders: ordRes.orders,
+      users: userRes.users || [],
+      userSummary: userRes.summary || null,
       tab: prev.tab || "templates",
       editingTpl: null,
       editingCat: null,
+      tplDraft: null,
+      draftNote: "",
       tplQuery: prev.tplQuery || "",
       tplCat: "",
       orderQuery: "",
       orderStatus: "",
+      userQuery: "",
+      userFilter: "",
       coverUploading: false,
     };
+    if (state.admin.tab === "templates") {
+      const savedDraft = loadTplDraft();
+      if (savedDraft) {
+        state.admin.tplDraft = savedDraft;
+        state.admin.draftNote = "已恢复上次未发布的模板草稿，发布后自动清除";
+      }
+    }
     renderAdmin();
   } catch (e) {
     if (seq !== state.routeSeq) return;
@@ -1313,16 +1327,17 @@ function setAdminTab(tab) {
   renderAdmin();
 }
 function renderAdmin() {
-  const { templates, categories, orders, tab } = state.admin;
+  const { templates, categories, orders, users, userSummary, tab } = state.admin;
   const paidCount = orders.filter((o) => o.status === "paid").length;
   const totalUnlocks = templates.reduce((s, t) => s + (t.unlocks || 0), 0);
   const totalFavs = templates.reduce((s, t) => s + (t.favs || 0), 0);
   const withCover = templates.filter((t) => t.cover).length;
+  const userCount = (userSummary && userSummary.total) || users.length;
   $("#app").innerHTML = `
   <div class="page-head admin-head">
     <div><span class="eyebrow small"><span class="dot"></span>Admin Console</span><h1>内容后台</h1><p>管理员 ${esc(
       state.user.email,
-    )} · 模板发布、分类与订单管理</p></div>
+    )} · 模板发布、注册用户、分类与订单管理</p></div>
     <div class="admin-head-actions">
       <button class="btn btn-ghost btn-sm" type="button" onclick="admin()">${ico("refresh")} 刷新</button>
       <a class="btn btn-ghost btn-sm" href="#/category/all">${ico("eye")} 查看前台</a>
@@ -1330,12 +1345,13 @@ function renderAdmin() {
   </div>
   <div class="stat-grid admin-stats">
     <div class="stat-card"><div class="stat-top"><span>模板总数</span><i class="stat-ico">${ico("box")}</i></div><strong>${templates.length}</strong><small>${withCover} 个已配封面</small></div>
-    <div class="stat-card"><div class="stat-top"><span>分类总数</span><i class="stat-ico">${ico("sparkle")}</i></div><strong>${categories.length}</strong><small>前台按分类展示</small></div>
+    <div class="stat-card"><div class="stat-top"><span>注册用户</span><i class="stat-ico">${ico("user")}</i></div><strong>${userCount}</strong><small>已设密码 ${(userSummary && userSummary.hasPassword) || 0} · 永久会员 ${(userSummary && userSummary.forever) || 0}</small></div>
     <div class="stat-card"><div class="stat-top"><span>订单总数</span><i class="stat-ico">${ico("coin")}</i></div><strong>${orders.length}</strong><small>已支付 ${paidCount} 笔</small></div>
     <div class="stat-card"><div class="stat-top"><span>累计解锁</span><i class="stat-ico">${ico("unlock")}</i></div><strong>${totalUnlocks}</strong><small>累计收藏 ${totalFavs}</small></div>
   </div>
   <div class="admin-tabs" role="tablist">
     <button type="button" role="tab" class="${tab === "templates" ? "on" : ""}" onclick="setAdminTab('templates')">${ico("box")} 模板管理<span class="tab-count">${templates.length}</span></button>
+    <button type="button" role="tab" class="${tab === "users" ? "on" : ""}" onclick="setAdminTab('users')">${ico("user")} 用户管理<span class="tab-count">${userCount}</span></button>
     <button type="button" role="tab" class="${tab === "categories" ? "on" : ""}" onclick="setAdminTab('categories')">${ico("sparkle")} 分类管理<span class="tab-count">${categories.length}</span></button>
     <button type="button" role="tab" class="${tab === "orders" ? "on" : ""}" onclick="setAdminTab('orders')">${ico("clock")} 订单管理<span class="tab-count">${orders.length}</span></button>
   </div>
@@ -1359,8 +1375,10 @@ function renderAdmin() {
     </aside>
     <section class="admin-panel tpl-editor" id="tpl-editor">${tplEditorHtml()}</section>
   </div>`
-      : tab === "categories"
-        ? `<div class="cat-layout">
+      : tab === "users"
+        ? usersTabHtml()
+        : tab === "categories"
+          ? `<div class="cat-layout">
     <section class="admin-panel">
       <div class="panel-head"><div><h3>分类列表</h3><p>共 ${categories.length} 个分类 · 有模板的分类不可删除</p></div><button class="btn btn-dark btn-sm" type="button" onclick="resetCatForm()">${ico(
         "plus",
@@ -1369,7 +1387,7 @@ function renderAdmin() {
     </section>
     <section class="admin-panel" id="cat-editor">${catEditorHtml()}</section>
   </div>`
-        : orderTabHtml()
+          : orderTabHtml()
   }`;
 }
 
@@ -1434,10 +1452,19 @@ function setTplCat(v) {
   state.admin.tplCat = v;
   refreshTplList();
 }
+function commonTags() {
+  const a = state.admin;
+  if (!a) return [];
+  return tagCounts(a.templates)
+    .slice(0, 10)
+    .map(([name]) => name);
+}
 function tplEditorHtml() {
   const a = state.admin;
   const editing = a.editingTpl ? a.templates.find((x) => x.id === a.editingTpl) : null;
-  const t = editing || { points: 20, cat: a.categories[0] ? a.categories[0].id : "" };
+  const draft = !editing ? a.tplDraft : null;
+  const t = editing || draft || { points: 20, cat: a.categories[0] ? a.categories[0].id : "" };
+  const tagVal = editing ? tagsOf(editing).join(", ") : draft && typeof draft.tagsRaw === "string" ? draft.tagsRaw : "";
   const catOpts = a.categories
     .map(
       (c) =>
@@ -1446,12 +1473,18 @@ function tplEditorHtml() {
     .join("");
   const cover = t.cover || "";
   const toolList = AI_TOOLS.map((x) => `<option value="${esc(x.name)}"></option>`).join("");
-  return `<form id="tpl-form" onsubmit="return saveTpl(event)" novalidate>
+  const tagSug = commonTags();
+  const paramSugs = ["比例 3:4", "写实摄影", "商业质感", "柔和光影", "留白构图", "4K 高清"];
+  return `<form id="tpl-form" onsubmit="return saveTpl(event)" oninput="scheduleDraftSave()" onchange="scheduleDraftSave()" novalidate>
     <div class="editor-head">
       <div><h3>${editing ? `编辑模板 #${editing.id}` : "发布新模板"}</h3><p>${
         editing ? "保存后立即更新前台展示内容" : "填写基础信息、上传封面并填写提示词，发布后立即在前台可见"
-      }</p></div>
-      ${editing ? `<a class="btn btn-ghost btn-sm" href="#/template/${editing.id}" target="_blank" rel="noopener">${ico("eye")} 预览</a>` : ""}
+      }</p>${!editing && a.draftNote ? `<p class="draft-note">${ico("check")} ${esc(a.draftNote)}</p>` : ""}</div>
+      <div class="editor-head-actions">${
+        editing
+          ? `<a class="btn btn-ghost btn-sm" href="#/template/${editing.id}" target="_blank" rel="noopener">${ico("eye")} 预览</a><button type="button" class="btn btn-ghost btn-sm" onclick="cloneTpl()">${ico("copy")} 复制为新模板</button>`
+          : ""
+      }</div>
     </div>
     <div class="editor-section">
       <h4><span>01</span>基础信息</h4>
@@ -1459,9 +1492,15 @@ function tplEditorHtml() {
         <label class="field span-2"><span>模板标题 <em>*</em></span><input id="t-title" required maxlength="100" placeholder="例如：电商主图 · 高转化模板" value="${esc(
           t.title || "",
         )}"></label>
-        <label class="field span-2"><span>检索标签<small class="field-hint">用逗号或空格分隔，最多 10 个，每个不超过 12 字</small></span><input id="t-tags" maxlength="180" placeholder="如：电商, 主图, 高转化, 国潮" value="${esc(
-          tagsOf(t).join(", "),
-        )}"></label>
+        <div class="field span-2"><span>检索标签<small class="field-hint">用逗号或空格分隔，最多 10 个，每个不超过 12 字</small></span><input id="t-tags" aria-label="检索标签" maxlength="180" placeholder="如：电商, 主图, 高转化, 国潮" value="${esc(
+          tagVal,
+        )}">${
+          tagSug.length
+            ? `<div class="tag-suggest"><span>常用</span>${tagSug
+                .map((x) => `<button type="button" class="tag-sug" data-tag="${esc(x)}" onclick="addTplTag(this.dataset.tag)">#${esc(x)}</button>`)
+                .join("")}</div>`
+            : ""
+        }</div>
         <label class="field"><span>分类 <em>*</em></span><select id="t-cat">${catOpts}</select></label>
         <label class="field"><span>适用工具</span><input id="t-tool" list="t-tool-list" maxlength="40" placeholder="如：GPT / 即梦 / Gemini" value="${esc(
           t.tool || "",
@@ -1470,13 +1509,13 @@ function tplEditorHtml() {
       </div>
     </div>
     <div class="editor-section">
-      <h4><span>02</span>封面图</h4>
+      <h4><span>02</span>封面图 <small class="ratio-badge">全站统一 3:4</small></h4>
       <div class="cover-field">
         <div class="cover-drop${cover ? " has-img" : ""}" id="cover-drop" role="button" tabindex="0" aria-label="上传封面图"
           onclick="pickCover()" ondragover="coverDrag(event,true)" ondragleave="coverDrag(event,false)" ondrop="coverDrop(event)"
           onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();pickCover();}">
           <div class="cover-preview" id="cover-preview">${
-            cover ? `<img src="${esc(mediaUrl(cover))}" alt="封面预览">` : `<div class="cover-empty">${ico("image")}<span>点击或拖拽图片到此处</span></div>`
+            cover ? `<img src="${esc(mediaUrl(cover))}" alt="封面预览">` : `<div class="cover-empty">${ico("image")}<span>点击、拖拽或 Ctrl+V 粘贴图片</span></div>`
           }</div>
           <div class="cover-mask" id="cover-mask" hidden><span class="spinner"></span><span>上传中…</span></div>
         </div>
@@ -1485,7 +1524,8 @@ function tplEditorHtml() {
             <button type="button" class="btn btn-dark btn-sm" onclick="pickCover()">${ico("upload")} 选择图片</button>
             <button type="button" class="btn btn-ghost btn-sm" onclick="clearCover()">移除</button>
           </div>
-          <p class="muted small">支持 JPG / PNG / WebP / GIF / AVIF，单张 ≤ 5MB，建议 4:3（如 1200×900）。上传后自动保存至图床；不传封面则使用分类图标与主题色占位。</p>
+          <p class="cover-ratio-hint" id="cover-meta"></p>
+          <p class="muted small">支持 JPG / PNG / WebP / GIF / AVIF，单张 ≤ 5MB，建议 <strong>3:4</strong>（如 900×1200 或 1080×1440）。点击上传、拖拽图片到左侧，或直接 Ctrl+V 粘贴截图；上传后自动保存至图床，不传封面则使用分类图标与主题色占位。</p>
           <label class="field"><span>或填写图片链接</span><input id="t-cover" maxlength="500" placeholder="https://… 或 /api/media/…" value="${esc(
             cover,
           )}" oninput="setCoverPreview(this.value)"></label>
@@ -1506,24 +1546,29 @@ function tplEditorHtml() {
         ).length}/20000</small></span><textarea id="t-en" maxlength="20000" rows="5" placeholder="填写英文提示词（可选）…" oninput="tplCount()">${esc(
           t.promptEn || "",
         )}</textarea></label>
-        <label class="field"><span>参数建议</span><textarea id="t-params" maxlength="5000" rows="2" placeholder="如：比例 3:4 / 写实风格 / 光线柔和…">${esc(
+        <div class="field span-2"><span>参数建议<small class="field-hint">点击常用项可快速追加，也可手动填写</small></span><textarea id="t-params" aria-label="参数建议" maxlength="5000" rows="2" placeholder="如：比例 3:4 / 写实风格 / 光线柔和…">${esc(
           t.params || "",
-        )}</textarea></label>
-        <label class="field"><span>使用技巧</span><textarea id="t-tips" maxlength="5000" rows="2" placeholder="填写使用技巧…">${esc(
+        )}</textarea><div class="quick-chips">${paramSugs
+          .map((x) => `<button type="button" data-param="${esc(x)}" onclick="addTplParam(this.dataset.param)">${esc(x)}</button>`)
+          .join("")}</div></div>
+        <label class="field span-2"><span>使用技巧</span><textarea id="t-tips" maxlength="5000" rows="2" placeholder="填写使用技巧…">${esc(
           t.tips || "",
         )}</textarea></label>
       </div>
     </div>
     <div class="editor-actions">
       <button class="btn btn-primary btn-lg" type="submit" id="tpl-save-btn">${ico("check")} ${editing ? "保存修改" : "发布模板"}</button>
+      ${!editing ? `<button type="button" class="btn btn-ghost btn-lg" id="tpl-save-next" onclick="saveTpl(event, true)">${ico("plus")} 发布并继续新建</button>` : ""}
       <button type="button" class="btn btn-ghost" onclick="resetTplForm()">${editing ? "取消编辑" : "清空"}</button>
-      <span class="muted small">保存后立即生效</span>
+      <span class="muted small">保存后立即生效${!editing ? " · 编辑中自动暂存草稿" : ""}</span>
     </div>
   </form>`;
 }
 function renderTplEditor() {
   const box = $("#tpl-editor");
   if (box) box.innerHTML = tplEditorHtml();
+  const cv = $("#t-cover");
+  if (cv && cv.value.trim()) coverRatioMeta(cv.value);
 }
 function tplCount() {
   const zh = $("#t-zh");
@@ -1533,9 +1578,100 @@ function tplCount() {
   if (zh && zc) zc.textContent = `${zh.value.length}/20000`;
   if (en && ec) ec.textContent = `${en.value.length}/20000`;
 }
+/* ---- 未发布草稿暂存（仅新建模板时） ---- */
+
+const TPL_DRAFT_KEY = "ls_tpl_draft";
+let tplDraftTimer = null;
+
+function tplDraftValues() {
+  const val = (id) => {
+    const el = $(id);
+    return el ? el.value : "";
+  };
+  return {
+    title: val("#t-title"),
+    cat: val("#t-cat"),
+    tagsRaw: val("#t-tags"),
+    tool: val("#t-tool"),
+    cover: val("#t-cover"),
+    promptZh: val("#t-zh"),
+    promptEn: val("#t-en"),
+    params: val("#t-params"),
+    tips: val("#t-tips"),
+  };
+}
+function tplDraftHasContent(d) {
+  if (!d) return false;
+  return !!(String(d.title || "").trim() || String(d.promptZh || "").trim() || String(d.promptEn || "").trim());
+}
+function loadTplDraft() {
+  try {
+    const raw = localStorage.getItem(TPL_DRAFT_KEY);
+    if (!raw) return null;
+    const d = JSON.parse(raw);
+    return tplDraftHasContent(d) ? d : null;
+  } catch {
+    return null;
+  }
+}
+function persistTplDraft(d) {
+  try {
+    if (tplDraftHasContent(d)) localStorage.setItem(TPL_DRAFT_KEY, JSON.stringify(d));
+    else localStorage.removeItem(TPL_DRAFT_KEY);
+  } catch {
+    /* 忽略存储失败 */
+  }
+}
+function saveTplDraftNow() {
+  if (!state.admin || state.admin.tab !== "templates" || state.admin.editingTpl) return;
+  persistTplDraft(tplDraftValues());
+}
+function scheduleDraftSave() {
+  if (!state.admin || state.admin.tab !== "templates" || state.admin.editingTpl) return;
+  clearTimeout(tplDraftTimer);
+  tplDraftTimer = setTimeout(saveTplDraftNow, 450);
+}
+function clearTplDraft() {
+  clearTimeout(tplDraftTimer);
+  try {
+    localStorage.removeItem(TPL_DRAFT_KEY);
+  } catch {
+    /* 忽略存储失败 */
+  }
+}
+function addTplTag(tag) {
+  const input = $("#t-tags");
+  if (!input) return;
+  const cur = input.value.trim();
+  const parts = cur
+    ? cur
+        .split(/[,，\s、]+/)
+        .map((s) => s.replace(/^#+/, "").trim())
+        .filter(Boolean)
+    : [];
+  if (parts.some((p) => p.toLowerCase() === String(tag).toLowerCase())) return toast("已包含该标签");
+  if (parts.length >= 10) return toast("最多填写 10 个标签");
+  parts.push(String(tag).replace(/^#+/, ""));
+  input.value = parts.join(", ");
+  scheduleDraftSave();
+  input.focus();
+}
+function addTplParam(token) {
+  const el = $("#t-params");
+  if (!el) return;
+  const cur = el.value.trim();
+  if (cur.includes(token)) return toast("参数建议中已包含该项");
+  el.value = cur ? `${cur.replace(/[\/／\s]+$/, "")} / ${token}` : token;
+  scheduleDraftSave();
+  el.focus();
+}
 function newTpl() {
   if (!state.admin) return;
+  if (!state.admin.editingTpl) saveTplDraftNow();
   state.admin.editingTpl = null;
+  const saved = loadTplDraft();
+  state.admin.tplDraft = saved;
+  state.admin.draftNote = saved ? "已恢复上次未发布的模板草稿，发布后自动清除" : "";
   refreshTplList();
   renderTplEditor();
   const title = $("#t-title");
@@ -1549,6 +1685,41 @@ function newTpl() {
 const COVER_TYPES = ["image/jpeg", "image/png", "image/webp", "image/gif", "image/avif"];
 const COVER_MAX_BYTES = 5 * 1024 * 1024;
 
+function coverRatioMeta(url) {
+  const meta = $("#cover-meta");
+  if (!meta) return;
+  const src = mediaUrl(url);
+  if (!src) {
+    meta.textContent = "";
+    meta.className = "cover-ratio-hint";
+    return;
+  }
+  meta.textContent = "正在读取图片尺寸…";
+  meta.className = "cover-ratio-hint";
+  const img = new Image();
+  img.onload = () => {
+    const m = $("#cover-meta");
+    if (!m) return;
+    const w = img.naturalWidth;
+    const h = img.naturalHeight;
+    if (!w || !h) return;
+    if (Math.abs(w / h - 0.75) <= 0.02) {
+      m.textContent = `原图 ${w}×${h} · 3:4 比例合适`;
+      m.className = "cover-ratio-hint ok";
+    } else {
+      m.textContent = `原图 ${w}×${h} · 不是 3:4，前台会居中裁切，建议先裁成 3:4（如 900×1200）再上传`;
+      m.className = "cover-ratio-hint warn";
+    }
+  };
+  img.onerror = () => {
+    const m = $("#cover-meta");
+    if (m) {
+      m.textContent = "无法读取图片尺寸，请确认图片链接可访问";
+      m.className = "cover-ratio-hint warn";
+    }
+  };
+  img.src = src;
+}
 function setCoverPreview(url) {
   const preview = $("#cover-preview");
   const drop = $("#cover-drop");
@@ -1558,9 +1729,10 @@ function setCoverPreview(url) {
     preview.innerHTML = `<img src="${esc(src)}" alt="封面预览">`;
     drop.classList.add("has-img");
   } else {
-    preview.innerHTML = `<div class="cover-empty">${ico("image")}<span>点击或拖拽图片到此处</span></div>`;
+    preview.innerHTML = `<div class="cover-empty">${ico("image")}<span>点击、拖拽或 Ctrl+V 粘贴图片</span></div>`;
     drop.classList.remove("has-img");
   }
+  coverRatioMeta(url);
 }
 function pickCover() {
   if (state.admin && state.admin.coverUploading) return;
@@ -1585,6 +1757,7 @@ function clearCover() {
   const input = $("#t-cover");
   if (input) input.value = "";
   setCoverPreview("");
+  scheduleDraftSave();
 }
 function uploadCover(input) {
   const file = input && input.files && input.files[0];
@@ -1613,6 +1786,7 @@ async function uploadCoverFile(file) {
     const input = $("#t-cover");
     if (input) input.value = res.url;
     setCoverPreview(res.url);
+    scheduleDraftSave();
     toast("封面上传成功");
   } catch (err) {
     if (state.admin === a) setCoverPreview(prev);
@@ -1758,9 +1932,99 @@ function setOrderStatus(s) {
   const box = $("#order-list");
   if (box) box.innerHTML = orderTableHtml();
 }
+
+/* ---- 用户管理 ---- */
+
+function usersTabHtml() {
+  const a = state.admin;
+  const s = a.userSummary || {};
+  const total = s.total == null ? a.users.length : s.total;
+  const filters = [
+    ["", "全部"],
+    ["forever", "永久会员"],
+    ["paid", "已付费"],
+    ["password", "已设密码"],
+    ["nopassword", "未设密码"],
+  ];
+  return `<section class="admin-panel">
+    <div class="panel-head"><div><h3>注册用户</h3><p>共 ${total} 位注册用户${total > a.users.length ? ` · 当前显示最近 ${a.users.length} 位` : ""} · 邮箱注册并验证后即可登录，支持密码与验证码两种方式</p></div></div>
+    <div class="user-stats">
+      <div class="user-stat"><span>注册用户</span><strong>${total}</strong></div>
+      <div class="user-stat"><span>已设置密码</span><strong>${s.hasPassword || 0}</strong></div>
+      <div class="user-stat"><span>永久会员</span><strong>${s.forever || 0}</strong></div>
+      <div class="user-stat"><span>付费用户 / 累计付费</span><strong>${s.paidUsers || 0} <em>位 · ¥${Number(s.paidAmount || 0).toFixed(2)}</em></strong></div>
+    </div>
+    <div class="tpl-filters order-filters">
+      <div class="inline-search">${ico("search")}<input id="user-q" type="search" placeholder="搜索邮箱或用户 ID" value="${esc(
+        a.userQuery,
+      )}" oninput="setUserQuery(this.value)" autocomplete="off"></div>
+      <div class="seg" id="user-seg">${filters
+        .map(
+          ([val, label]) =>
+            `<button type="button" data-filter="${val}" class="${a.userFilter === val ? "on" : ""}" onclick="setUserFilter('${val}')">${label}</button>`,
+        )
+        .join("")}</div>
+    </div>
+    <div id="user-list">${userTableHtml()}</div>
+  </section>`;
+}
+function userTableHtml() {
+  const a = state.admin;
+  const q = a.userQuery.trim().toLowerCase();
+  const list = a.users.filter((u) => {
+    if (a.userFilter === "forever" && !u.forever) return false;
+    if (a.userFilter === "paid" && !(u.paidOrders > 0)) return false;
+    if (a.userFilter === "password" && !u.hasPassword) return false;
+    if (a.userFilter === "nopassword" && u.hasPassword) return false;
+    if (!q) return true;
+    return `${u.email} ${u.id}`.toLowerCase().includes(q);
+  });
+  if (!list.length) {
+    return `<div class="tpl-empty">${ico("user")}<p>${a.users.length ? "没有符合条件的用户" : "暂无注册用户"}</p></div>`;
+  }
+  return `<div class="table-wrap"><table class="user-table">
+    <thead><tr><th>用户</th><th>注册时间</th><th>积分余额</th><th>会员</th><th>密码</th><th>解锁 / 收藏</th><th>有效登录</th><th>累计付费</th></tr></thead>
+    <tbody>${list
+      .map((u) => {
+        const initial = (u.email || "?").slice(0, 1).toUpperCase();
+        return `<tr>
+          <td><div class="user-cell"><span class="user-ava">${esc(initial)}</span><div><strong>${esc(u.email)}${
+            u.isAdmin ? ' <span class="tag tag-success">管理员</span>' : ""
+          }</strong><small>ID #${u.id} · 最近更新 ${esc(u.updated || "—")}</small></div></div></td>
+          <td class="muted">${esc(u.created || "—")}</td>
+          <td class="user-points">${u.points}</td>
+          <td>${u.forever ? '<span class="tag tag-dark">永久会员</span>' : '<span class="muted">普通用户</span>'}</td>
+          <td>${u.hasPassword ? '<span class="status status-paid">已设置</span>' : '<span class="status status-pending">未设置</span>'}</td>
+          <td>${u.unlocks} / ${u.favs}</td>
+          <td class="muted">${u.sessions} 个会话</td>
+          <td>${
+            u.paidOrders > 0 ? `<strong>¥${Number(u.paidAmount).toFixed(2)}</strong><small class="muted"> · ${u.paidOrders} 笔</small>` : '<span class="muted">—</span>'
+          }</td>
+        </tr>`;
+      })
+      .join("")}</tbody>
+  </table></div>`;
+}
+function setUserQuery(v) {
+  if (!state.admin) return;
+  state.admin.userQuery = v;
+  const box = $("#user-list");
+  if (box) box.innerHTML = userTableHtml();
+}
+function setUserFilter(f) {
+  if (!state.admin) return;
+  state.admin.userFilter = f;
+  document.querySelectorAll("#user-seg button").forEach((b) => b.classList.toggle("on", b.dataset.filter === f));
+  const box = $("#user-list");
+  if (box) box.innerHTML = userTableHtml();
+}
 function resetTplForm() {
   if (!state.admin) return;
+  const wasEditing = !!state.admin.editingTpl;
   state.admin.editingTpl = null;
+  state.admin.tplDraft = null;
+  state.admin.draftNote = "";
+  if (!wasEditing) clearTplDraft();
   refreshTplList();
   renderTplEditor();
 }
@@ -1769,13 +2033,41 @@ function editTpl(id) {
   const t = state.admin.templates.find((x) => x.id === id);
   if (!t) return;
   state.admin.editingTpl = id;
+  state.admin.tplDraft = null;
+  state.admin.draftNote = "";
   refreshTplList();
   renderTplEditor();
   const editor = $("#tpl-editor");
   if (editor && window.innerWidth <= 980) editor.scrollIntoView({ behavior: "smooth", block: "start" });
 }
-async function saveTpl(e) {
-  e.preventDefault();
+function cloneTpl() {
+  const a = state.admin;
+  if (!a || !a.editingTpl) return;
+  const t = a.templates.find((x) => x.id === a.editingTpl);
+  if (!t) return;
+  a.editingTpl = null;
+  a.tplDraft = {
+    title: `${t.title || ""} · 副本`.slice(0, 100),
+    cat: t.cat,
+    tagsRaw: tagsOf(t).join(", "),
+    tool: t.tool || "",
+    cover: t.cover || "",
+    promptZh: t.promptZh || "",
+    promptEn: t.promptEn || "",
+    params: t.params || "",
+    tips: t.tips || "",
+  };
+  a.draftNote = `已复制「${t.title}」的内容，修改后发布为新模板`;
+  clearTplDraft();
+  persistTplDraft(a.tplDraft);
+  refreshTplList();
+  renderTplEditor();
+  const editor = $("#tpl-editor");
+  if (editor && window.innerWidth <= 980) editor.scrollIntoView({ behavior: "smooth", block: "start" });
+  toast("已复制为新模板");
+}
+async function saveTpl(e, continueNext) {
+  if (e && e.preventDefault) e.preventDefault();
   const a = state.admin;
   if (!a) return false;
   if (a.coverUploading) {
@@ -1783,6 +2075,7 @@ async function saveTpl(e) {
     return false;
   }
   const btn = $("#tpl-save-btn");
+  const nextBtn = $("#tpl-save-next");
   const id = a.editingTpl;
   const body = {
     title: $("#t-title").value.trim(),
@@ -1799,21 +2092,48 @@ async function saveTpl(e) {
   if (!body.title) return toast("请填写模板标题"), false;
   if (!body.promptZh.trim()) return toast("请填写中文提示词"), false;
   if (btn) btn.disabled = true;
+  if (nextBtn) nextBtn.disabled = true;
   let savedId = id;
   try {
     const res = id
       ? await api("/api/admin/templates/" + id, { method: "PUT", body })
       : await api("/api/admin/templates", { method: "POST", body });
     if (res && res.template) savedId = res.template.id;
+    if (!id) clearTplDraft();
+    if (!id && continueNext) {
+      toast("模板已发布，可继续上传下一个");
+      await admin();
+      if (state.admin) {
+        state.admin.tplDraft = {
+          title: "",
+          cat: body.cat,
+          tagsRaw: "",
+          tool: body.tool,
+          cover: "",
+          promptZh: "",
+          promptEn: "",
+          params: "",
+          tips: "",
+        };
+        state.admin.draftNote = "上个模板已发布，分类与适用工具已保留，请填写下一个";
+        renderTplEditor();
+        const title = $("#t-title");
+        if (title) title.focus({ preventScroll: true });
+      }
+      return false;
+    }
     toast(id ? "模板已更新" : "模板已发布");
     await admin();
     if (state.admin && savedId && state.admin.templates.some((t) => t.id === savedId)) {
       state.admin.editingTpl = savedId;
+      state.admin.tplDraft = null;
+      state.admin.draftNote = "";
       refreshTplList();
       renderTplEditor();
     }
   } catch (err) {
     if (btn) btn.disabled = false;
+    if (nextBtn) nextBtn.disabled = false;
     if (err.status === 401) return goLogin("#/admin"), false;
     toast(err.message);
   }
@@ -2142,6 +2462,21 @@ async function boot() {
 }
 
 addEventListener("hashchange", route);
+// 后台模板编辑：支持直接粘贴剪贴板图片作为封面（不拦截带纯文本的图文复制）
+document.addEventListener("paste", (e) => {
+  if (!state.admin || state.admin.tab !== "templates" || state.admin.coverUploading) return;
+  const cd = e.clipboardData;
+  if (!cd || !cd.items) return;
+  const items = Array.from(cd.items);
+  const hasText = items.some((it) => it.kind === "string" && it.type === "text/plain" && String(cd.getData("text/plain") || "").trim());
+  if (hasText) return;
+  const imageItem = items.find((it) => it.kind === "file" && /^image\//.test(it.type));
+  if (!imageItem) return;
+  const file = imageItem.getAsFile();
+  if (!file) return;
+  e.preventDefault();
+  uploadCoverFile(file);
+});
 document.addEventListener("click", (e) => {
   const a = e.target && e.target.closest ? e.target.closest(".nav a") : null;
   if (a) closeMenu();

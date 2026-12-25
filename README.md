@@ -16,8 +16,8 @@
   1. 阿里云邮件推送（DirectMail）邮箱认证：验证码登录 + 密码登录（PBKDF2-SHA256 加盐哈希）；设置 / 重置密码必须先用邮箱验证码验证邮箱，忘记密码可自助重置；发码限频、10 分钟有效、单次使用、错误次数限制、密码尝试限流（15 分钟内邮箱 8 次 / IP 20 次）、30 天会话（线上已启用）
   2. 支付宝电脑/手机网站支付下单 + 异步回调 RSA2 验签，金额/应用校验，幂等到账：积分包发积分、299 元开通永久会员
   3. D1 持久化：users / sessions / email_codes / templates / categories / unlocks / favorites / orders；前端仅存会话 token
-  4. 后台管理员鉴权（`ADMIN_EMAILS` 白名单）：模板增删改、分类管理、订单查看
-  5. 后台内容发布工作流：模板库 + 编辑器双栏、搜索筛选；模板支持标签（最多 10 个、每个 ≤12 字），前台分类页可按标签单选/多选（AND）筛选、关键词同时匹配标签，详情页与分享落地页展示标签入口；封面图支持点击/拖拽上传（KV 图床 `GET /api/media/<key>`，JPG/PNG/WebP/GIF/AVIF，≤5MB，文件头校验 + 边缘长缓存），也可粘贴外链；提示词字数统计、草稿校验、前台预览
+  4. 后台管理员鉴权（`ADMIN_EMAILS` 白名单）：模板增删改、注册用户查看、分类管理、订单查看
+  5. 后台内容发布工作流：模板库 + 编辑器双栏、搜索筛选；模板支持标签（最多 10 个、每个 ≤12 字、常用标签快捷点选），前台分类页可按标签单选/多选（AND）筛选、关键词同时匹配标签，详情页与分享落地页展示标签入口；全站封面统一 3:4（卡片、详情、SEO 落地页、后台上传预览）；封面图支持点击/拖拽/Ctrl+V 粘贴截图上传（KV 图床 `GET /api/media/<key>`，JPG/PNG/WebP/GIF/AVIF，≤5MB，文件头校验 + 边缘长缓存），上传后提示原图尺寸与 3:4 裁切情况，也可粘贴外链；参数建议提供快捷追加，提示词字数统计、草稿校验、新建模板草稿自动暂存、复制为新模板、发布并继续新建、前台预览；用户管理列出注册邮箱、注册时间、积分、会员、密码状态、解锁/收藏、有效会话与累计付费
 - 待办：配置支付宝密钥后启用支付（见下方「上线密钥」）；模板真实内容待 SolYoung 提供后在后台替换
 
 ## 页面
@@ -54,7 +54,7 @@ server/
 - 登录与注册：`POST /api/auth/email-code`（发送登录/注册邮箱验证码）、`POST /api/auth/register`（邮箱验证码 + 设置密码注册，注册即登录；已注册邮箱返回 409，仅存未设密码老账号可借此补设）、`POST /api/auth/verify`（验证码登录，仅限已注册账号）、`POST /api/auth/login`（邮箱 + 密码登录）、`POST /api/auth/password/code`（发送设置/重置密码邮箱验证码）、`POST /api/auth/password/reset`（验证邮箱并重置密码，仅限已注册账号，吊销旧会话并返回新 token）、`POST /api/auth/logout`
 - 用户：`GET /api/me`、`POST /api/templates/:id/unlock`、`POST /api/templates/:id/favorite`
 - 支付：`POST /api/orders`、`GET /api/orders/:id`、`POST /api/pay/alipay/notify`（支付宝回调）
-- 后台（需管理员会话）：`GET/POST /api/admin/templates`、`PUT/DELETE /api/admin/templates/:id`、`GET/POST /api/admin/categories`、`PUT/DELETE /api/admin/categories/:id`、`GET /api/admin/orders`、`POST /api/admin/media`（multipart 上传封面图，返回 `/api/media/...`）
+- 后台（需管理员会话）：`GET/POST /api/admin/templates`、`PUT/DELETE /api/admin/templates/:id`、`GET/POST /api/admin/categories`、`PUT/DELETE /api/admin/categories/:id`、`GET /api/admin/orders`、`GET /api/admin/users`（注册用户列表与汇总统计）、`POST /api/admin/media`（multipart 上传封面图，返回 `/api/media/...`）
 - 标签字段 `tags`：目录、详情与后台模板接口均以字符串数组返回；后台新增/修改模板时可传数组或用逗号/空格/顿号分隔的字符串，服务端规范化去重入库（D1 `templates.tags` 为逗号分隔文本，迁移见 `server/migrations/0003_tags.sql`）；标签筛选由前端基于目录数据完成（`#/category/all?tag=电商,主图`，多个标签为 AND）
 
 ## 本地开发
@@ -110,8 +110,9 @@ npx wrangler deploy
 
 1. 用 `ADMIN_EMAILS` 中的邮箱在 `/#/register` 注册（验证邮箱并设置密码），或在 `/#/login` 用密码 / 验证码登录
 2. 导航出现「后台」，进入 `/#/admin`
-3. 模板管理：左侧模板库支持搜索（标题 / 工具 / 标签）与按分类筛选；右侧编辑器分「基础信息 / 封面图 / 提示词内容」三段，「检索标签」用逗号或空格分隔（最多 10 个、每个 ≤12 字），可点击或拖拽上传封面（自动进图床）、粘贴外链、查看 4:3 预览、字数统计，保存后立即发布并可一键前台预览
-4. 分类管理：左侧分类列表 + 右侧表单（有模板的分类不可删除）；订单管理：按状态筛选与搜索订单号/邮箱/商品
+3. 模板管理：左侧模板库支持搜索（标题 / 工具 / 标签）与按分类筛选；右侧编辑器分「基础信息 / 封面图 / 提示词内容」三段，「检索标签」用逗号或空格分隔（最多 10 个、每个 ≤12 字）并可从常用标签快捷追加，「参数建议」提供比例 3:4 / 写实摄影 / 商业质感 / 柔和光影 / 留白构图 / 4K 高清快捷追加；封面图统一 3:4 展示，可点击选择、拖拽或直接 Ctrl+V 粘贴截图上传（自动进图床并提示原图尺寸与裁切情况），也可填写外链；新建模板编辑中自动暂存草稿，支持「发布并继续新建」批量录入，编辑已有模板可「复制为新模板」，保存后立即发布并可一键前台预览
+4. 用户管理：汇总注册用户 / 已设密码 / 永久会员 / 付费用户与累计付费，列表展示邮箱（管理员标记）、注册时间、积分余额、会员、密码状态、解锁/收藏、有效登录会话与累计付费，支持搜索邮箱或用户 ID 及按会员/付费/密码状态筛选
+5. 分类管理：左侧分类列表 + 右侧表单（有模板的分类不可删除）；订单管理：按状态筛选与搜索订单号/邮箱/商品
 
 ## 域名与 DNS
 
