@@ -42,11 +42,15 @@ function allowedOrigin(request, env) {
     .map((s) => s.trim())
     .filter(Boolean);
   if (list.includes(origin)) return origin;
-  try {
-    const u = new URL(origin);
-    if (u.protocol === "http:" && (u.hostname === "localhost" || u.hostname === "127.0.0.1")) return origin;
-  } catch {
-    /* 非法 Origin */
+  // 仅本地联调（API 本身运行在 localhost）时放行任意本地端口；生产域名下不放行 localhost 来源
+  const host = new URL(request.url).hostname;
+  if (host === "localhost" || host === "127.0.0.1") {
+    try {
+      const u = new URL(origin);
+      if (u.protocol === "http:" && (u.hostname === "localhost" || u.hostname === "127.0.0.1")) return origin;
+    } catch {
+      /* 非法 Origin */
+    }
   }
   return "";
 }
@@ -64,12 +68,22 @@ export async function handleRequest(request, env) {
   const json = (data, status = 200) =>
     new Response(JSON.stringify(data), {
       status,
-      headers: { ...cors, "Content-Type": "application/json; charset=utf-8", "Cache-Control": "no-store" },
+      headers: {
+        ...cors,
+        "Content-Type": "application/json; charset=utf-8",
+        "Cache-Control": "no-store",
+        "X-Content-Type-Options": "nosniff",
+      },
     });
   const text = (body, status = 200) =>
     new Response(body, {
       status,
-      headers: { ...cors, "Content-Type": "text/plain; charset=utf-8", "Cache-Control": "no-store" },
+      headers: {
+        ...cors,
+        "Content-Type": "text/plain; charset=utf-8",
+        "Cache-Control": "no-store",
+        "X-Content-Type-Options": "nosniff",
+      },
     });
 
   if (request.method === "OPTIONS") return new Response(null, { status: 204, headers: cors });
@@ -78,6 +92,11 @@ export async function handleRequest(request, env) {
   const path = url.pathname.replace(/\/+$/, "") || "/";
   const method = request.method;
   const parts = path.split("/").filter(Boolean);
+
+  // 写操作若携带 Origin 必须来自已允许的前端来源，降低跨站诱导发信/操作风险
+  if (method !== "GET" && method !== "HEAD" && request.headers.get("Origin") && !origin) {
+    return json({ error: "请求来源不被允许" }, 403);
+  }
 
   try {
     if (parts[0] !== "api") throw new HttpError(404, "接口不存在");
@@ -270,7 +289,8 @@ async function unlockTemplate(request, env, idParam) {
   const t = await env.DB.prepare("SELECT id, points FROM templates WHERE id = ?").bind(id).first();
   if (!t) throw new HttpError(404, "模板不存在");
 
-  if (user.forever) return { ok: true, already: true, user: await loadMe(env, user.id) };
+  // 永久会员与管理员都不消耗积分（与详情接口的解锁判断保持一致）
+  if (user.forever || isAdminEmail(env, user.email)) return { ok: true, already: true, user: await loadMe(env, user.id) };
   const owned = await env.DB.prepare("SELECT 1 AS x FROM unlocks WHERE user_id = ? AND template_id = ?")
     .bind(user.id, id)
     .first();

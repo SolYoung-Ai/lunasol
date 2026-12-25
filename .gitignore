@@ -3,3 +3,7 @@ node_modules/
 .env
 .dev.vars
 .wrangler/
+
+# 本地工作记录与临时分享包不纳入仓库
+.workbuddy/
+.trae-html-share-packages/

@@ -208,8 +208,10 @@ async function main() {
   const res = await fetch(`${apiBase}/api/catalog`, { headers: { Accept: "application/json" } });
   if (!res.ok) throw new Error(`拉取模板目录失败：HTTP ${res.status}（${apiBase}/api/catalog）`);
   const data = await res.json();
-  const templates = Array.isArray(data.templates) ? data.templates : [];
-  if (!templates.length) throw new Error("模板目录为空，已中止生成，避免清空现有落地页");
+  if (!Array.isArray(data.templates)) throw new Error("模板目录数据格式异常，已中止生成");
+  // 只处理数字 id，避免异常数据写错目录；空目录是合法状态（会清理已下架落地页）
+  const templates = data.templates.filter((t) => t && /^\d+$/.test(String(t.id)));
+  if (!templates.length) console.warn("[build-seo] 当前目录没有模板，将清理旧落地页，仅保留首页 sitemap 条目");
 
   const dir = path.join(ROOT, "templates");
   await mkdir(dir, { recursive: true });
