@@ -24,8 +24,8 @@ binding = "MEDIA"
 id = "1732ef34663f4faa96ba13b9a84c6306"
 
 [vars]
-# 管理员邮箱（逗号分隔，需先用该邮箱走验证码登录）
-ADMIN_EMAILS = "solyoungwork@gmail.com"
+# 管理员邮箱（逗号分隔，需先注册账号并登录）
+ADMIN_EMAILS = "solyoungwork@gmail.com,2665494832@qq.com"
 # 站点地址（支付宝 return_url 跳回与邮件内链接）
 SITE_URL = "https://lunasol.work"
 # 允许跨域调用 API 的前端来源（逗号分隔；过渡期保留 GitHub Pages 旧地址）

@@ -75,7 +75,7 @@ npm test               # 单元测试
 
 ## 上线密钥
 
-已在线上配置：`AUTH_SECRET`、`ADMIN_EMAILS=solyoungwork@gmail.com`、`SITE_URL=https://lunasol.work`、`SITE_ORIGINS`、`ALIPAY_GATEWAY`、`ALIYUN_MAIL_ACCESS_KEY_ID` / `ALIYUN_MAIL_ACCESS_KEY_SECRET`（RAM 用户 `lunasol-mail`，仅授予 `AliyunDirectMailFullAccess`）、`ALIYUN_MAIL_ACCOUNT=lunasol@mail.lunasol.work`。
+已在线上配置：`AUTH_SECRET`、`ADMIN_EMAILS=solyoungwork@gmail.com,2665494832@qq.com`、`SITE_URL=https://lunasol.work`、`SITE_ORIGINS`、`ALIPAY_GATEWAY`、`ALIYUN_MAIL_ACCESS_KEY_ID` / `ALIYUN_MAIL_ACCESS_KEY_SECRET`（RAM 用户 `lunasol-mail`，仅授予 `AliyunDirectMailFullAccess`）、`ALIYUN_MAIL_ACCOUNT=lunasol@mail.lunasol.work`。
 
 还需在 `server/` 下执行（值来自支付宝开放平台）：
 
@@ -107,7 +107,7 @@ npx wrangler deploy
 
 ## 后台使用
 
-1. 用 `ADMIN_EMAILS` 中的邮箱在 `/#/login` 走验证码登录
+1. 用 `ADMIN_EMAILS` 中的邮箱在 `/#/register` 注册（验证邮箱并设置密码），或在 `/#/login` 用密码 / 验证码登录
 2. 导航出现「后台」，进入 `/#/admin`
 3. 模板管理：左侧模板库支持搜索（标题 / 工具 / 标签）与按分类筛选；右侧编辑器分「基础信息 / 封面图 / 提示词内容」三段，「检索标签」用逗号或空格分隔（最多 10 个、每个 ≤12 字），可点击或拖拽上传封面（自动进图床）、粘贴外链、查看 4:3 预览、字数统计，保存后立即发布并可一键前台预览
 4. 分类管理：左侧分类列表 + 右侧表单（有模板的分类不可删除）；订单管理：按状态筛选与搜索订单号/邮箱/商品
