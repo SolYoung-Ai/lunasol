@@ -12,7 +12,7 @@
   - API：https://lunasol-api.solyoung.top
   - 发信：`LunaSol <lunasol@mail.lunasol.work>`（阿里云 DirectMail，域名 `mail.lunasol.work` 已验证）
 - 已完成接入：
-  1. 阿里云邮件推送（DirectMail）邮箱验证码登录：发码限频、10 分钟有效、单次使用、错误次数限制、30 天会话（线上已启用）
+  1. 阿里云邮件推送（DirectMail）邮箱认证：验证码登录 + 密码登录（PBKDF2-SHA256 加盐哈希）；设置 / 重置密码必须先用邮箱验证码验证邮箱，忘记密码可自助重置；发码限频、10 分钟有效、单次使用、错误次数限制、密码尝试限流（15 分钟内邮箱 8 次 / IP 20 次）、30 天会话（线上已启用）
   2. 支付宝电脑/手机网站支付下单 + 异步回调 RSA2 验签，金额/应用校验，幂等到账：积分包发积分、299 元开通永久会员
   3. D1 持久化：users / sessions / email_codes / templates / categories / unlocks / favorites / orders；前端仅存会话 token
   4. 后台管理员鉴权（`ADMIN_EMAILS` 白名单）：模板增删改、分类管理、订单查看
@@ -21,7 +21,7 @@
 
 ## 页面
 
-首页 / 分类（分类筛选 + 标签筛选 + 排序 + 搜索）/ 模板详情（标签入口、锁定、扣积分解锁、一键复制、分享）/ 定价 / 登录（登录后回跳来源页）/ 个人中心（积分、已解锁、收藏、订单）/ 后台（仅管理员）/ 协议页（用户协议 `#/terms`、隐私政策 `#/privacy`、退款说明 `#/refund`）
+首页 / 分类（分类筛选 + 标签筛选 + 排序 + 搜索）/ 模板详情（标签入口、锁定、扣积分解锁、一键复制、分享）/ 定价 / 登录（验证码 / 密码双模式，登录后回跳来源页；`#/reset-password` 忘记密码 / 验证邮箱设置密码）/ 个人中心（积分、已解锁、收藏、订单、账号安全设置密码）/ 后台（仅管理员）/ 协议页（用户协议 `#/terms`、隐私政策 `#/privacy`、退款说明 `#/refund`）
 
 > 未解锁模板的提示词不会下发给前端，解锁后由 API 校验会话再返回。
 
@@ -50,7 +50,7 @@ server/
 ## API 一览
 
 - 公开：`GET /api/catalog`、`GET /api/templates/:id`（未解锁不含提示词）、`GET /api/pay/alipay/return`、`GET /api/media/:key`（封面图，长缓存）
-- 登录：`POST /api/auth/email-code`、`POST /api/auth/verify`、`POST /api/auth/logout`
+- 登录：`POST /api/auth/email-code`、`POST /api/auth/verify`（验证码登录/注册）、`POST /api/auth/login`（邮箱 + 密码登录）、`POST /api/auth/password/code`（发送设置/重置密码邮箱验证码）、`POST /api/auth/password/reset`（验证邮箱并设置/重置密码，吊销旧会话并返回新 token）、`POST /api/auth/logout`
 - 用户：`GET /api/me`、`POST /api/templates/:id/unlock`、`POST /api/templates/:id/favorite`
 - 支付：`POST /api/orders`、`GET /api/orders/:id`、`POST /api/pay/alipay/notify`（支付宝回调）
 - 后台（需管理员会话）：`GET/POST /api/admin/templates`、`PUT/DELETE /api/admin/templates/:id`、`GET/POST /api/admin/categories`、`PUT/DELETE /api/admin/categories/:id`、`GET /api/admin/orders`、`POST /api/admin/media`（multipart 上传封面图，返回 `/api/media/...`）
@@ -138,7 +138,8 @@ npx wrangler deploy
   ```
 
   仓库已配置 GitHub Actions（`.github/workflows/seo-pages.yml`），每天定时刷新 `templates/`、`sitemap.xml`、`robots.txt` 并自动提交；也可以在 Actions 页面手动 Run workflow。
-- 登录页支持 `#/login?next=<站内 hash 路由>`：从模板解锁、收藏、购买跳转登录后，会自动回到来源页
+- 登录页支持 `#/login?next=<站内 hash 路由>`：从模板解锁、收藏、购买跳转登录后，会自动回到来源页；`#/login` 可在「验证码登录 / 密码登录」间切换，`#/reset-password` 支持忘记密码与登录后验证邮箱设置 / 修改密码
+- 密码规则：8-64 位且同时包含字母和数字；密码用 PBKDF2-HMAC-SHA256（10 万次迭代、随机盐）存储，数据库只存哈希；密码登录失败有邮箱 / IP 双维度限流，重置密码后吊销该用户全部旧会话
 - 协议与售后说明为前端静态内容（`app.js` 内 `LEGAL_PAGES`），页脚与登录页均有入口；上线前请按实际经营主体与客服邮箱再核对一遍文案
 
 ## 模板真实内容

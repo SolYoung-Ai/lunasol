@@ -13,6 +13,8 @@ const state = {
   codeTimer: null,
   lastEmail: "",
   loginNext: "",
+  loginMode: "",
+  resetNext: "",
 };
 
 const ICONS = {
@@ -40,6 +42,7 @@ const ICONS = {
   trash: '<path d="M4 7h16"/><path d="M9 7V5h6v2"/><path d="M6.5 7l1 12h9l1-12"/>',
   upload: '<path d="M12 16V4"/><path d="m7.5 8.5 4.5-4.5 4.5 4.5"/><path d="M5 20h14"/>',
   eye: '<path d="M2.5 12S6 6 12 6s9.5 6 9.5 6-3.5 6-9.5 6-9.5-6-9.5-6z"/><circle cx="12" cy="12" r="2.6"/>',
+  eyeOff: '<path d="M3 3l18 18"/><path d="M10.6 10.6a2 2 0 0 0 2.8 2.8"/><path d="M9.7 5.2A9.8 9.8 0 0 1 12 5c5.5 0 9 7 9 7a12 12 0 0 1-2.4 3.2"/><path d="M6.5 6.5C3.8 8.2 2.5 12 2.5 12c.7 1.6 3.3 5.8 7.3 6.7"/>',
   share: '<circle cx="18" cy="5" r="3"/><circle cx="6" cy="12" r="3"/><circle cx="18" cy="19" r="3"/><path d="m8.6 13.5 6.8 4M15.4 6.5l-6.8 4"/>',
 };
 function ico(name, cls = "") {
@@ -703,11 +706,57 @@ async function buy(pid) {
 
 /* ---------------- 登录 ---------------- */
 
-function login(next) {
-  setTitle("登录");
+function loadLoginMode() {
+  try {
+    return localStorage.getItem("ls_login_mode") === "password" ? "password" : "code";
+  } catch {
+    return "code";
+  }
+}
+function saveLoginMode(mode) {
+  state.loginMode = mode === "password" ? "password" : "code";
+  try {
+    localStorage.setItem("ls_login_mode", state.loginMode);
+  } catch {
+    /* 忽略存储失败 */
+  }
+}
+function completeAuth(r, mode, next) {
+  state.token = r.token;
+  localStorage.setItem("ls_token", r.token);
+  state.user = r.user;
+  state.lastEmail = "";
+  saveLoginMode(mode);
+  authbar();
+  const target = safeNext(next) || "#/me";
+  if (location.hash === target) route();
+  else location.hash = target;
+}
+function togglePw(inputId, btn) {
+  const el = $("#" + inputId);
+  if (!el) return;
+  const show = el.type === "password";
+  el.type = show ? "text" : "password";
+  if (btn) {
+    btn.innerHTML = ico(show ? "eyeOff" : "eye");
+    btn.setAttribute("aria-label", show ? "隐藏密码" : "显示密码");
+  }
+}
+function switchLoginMode(mode) {
+  saveLoginMode(mode);
+  login(state.loginNext, state.loginMode);
+}
+function login(next, mode) {
+  if (mode === "code" || mode === "password") saveLoginMode(mode);
+  else if (!state.loginMode) state.loginMode = loadLoginMode();
+  const m = state.loginMode;
+  setTitle(m === "password" ? "密码登录" : "登录");
   clearInterval(state.codeTimer);
+  state.codeTimer = null;
   state.routeSeq++;
   state.loginNext = safeNext(next);
+  const resetHref = `#/reset-password${state.loginNext ? `?next=${encodeURIComponent(state.loginNext)}` : ""}`;
+  const emailVal = esc(state.lastEmail || "");
   $("#app").innerHTML = `
   <div class="auth-wrap">
     <div class="auth-card">
@@ -716,19 +765,41 @@ function login(next) {
         <h2>设计师的 AI<br>提示词工作台</h2>
         <p>解锁即用的中英文提示词模板，覆盖电商、海报、包装、人像等 12 个设计场景。</p>
         <ul class="auth-points">
-          <li>${ico("check")} 邮箱验证码登录，无需密码</li>
-          <li>${ico("check")} 未注册邮箱自动创建账号</li>
+          <li>${ico("check")} 支持邮箱密码登录，无需每次收验证码</li>
+          <li>${ico("check")} 也可使用邮箱验证码快捷登录 / 注册</li>
           <li>${ico("check")} 积分、解锁与收藏云端同步</li>
         </ul>
       </div>
       <div class="auth-form-panel">
-        <h1>登录 / 注册</h1>
+        <div class="auth-tabs" role="tablist" aria-label="登录方式">
+          <button type="button" role="tab" aria-selected="${m === "code"}" class="${m === "code" ? "on" : ""}" onclick="switchLoginMode('code')">验证码登录</button>
+          <button type="button" role="tab" aria-selected="${m === "password"}" class="${m === "password" ? "on" : ""}" onclick="switchLoginMode('password')">密码登录</button>
+        </div>
+        ${
+          m === "password"
+            ? `<h1>密码登录</h1>
+        <p class="auth-sub">使用邮箱与密码登录 LunaSol${state.loginNext ? "，登录后自动返回上一页" : ""}</p>
+        <form onsubmit="return doPasswordLogin(event)" novalidate>
+          <label class="field"><span>邮箱</span>
+            <div class="input-wrap">${ico("mail")}<input id="email" type="email" inputmode="email" autocomplete="username" required placeholder="name@example.com" value="${emailVal}"></div>
+          </label>
+          <label class="field"><span>密码</span>
+            <div class="input-wrap">${ico("lock")}<input id="login-password" type="password" autocomplete="current-password" maxlength="64" required placeholder="请输入登录密码">
+              <button type="button" class="pw-toggle" aria-label="显示密码" onclick="togglePw('login-password', this)">${ico("eye")}</button>
+            </div>
+          </label>
+          <div class="auth-row">
+            <a href="${esc(resetHref)}">忘记密码？</a>
+            <span>还没有密码？<a href="${esc(resetHref)}">验证邮箱后设置</a></span>
+          </div>
+          <button id="pw-login-btn" class="btn btn-primary btn-lg btn-block" type="submit">登录</button>
+        </form>
+        <p class="auth-note">${ico("shield")} 密码加密保存，登录时无需等待邮箱验证码</p>`
+            : `<h1>登录 / 注册</h1>
         <p class="auth-sub">使用邮箱验证码进入 LunaSol${state.loginNext ? "，登录后自动返回上一页" : ""}</p>
         <form onsubmit="return doLogin(event)" novalidate>
           <label class="field"><span>邮箱</span>
-            <div class="input-wrap">${ico("mail")}<input id="email" type="email" inputmode="email" autocomplete="email" required placeholder="name@example.com" value="${esc(
-              state.lastEmail,
-            )}"></div>
+            <div class="input-wrap">${ico("mail")}<input id="email" type="email" inputmode="email" autocomplete="email" required placeholder="name@example.com" value="${emailVal}"></div>
           </label>
           <label class="field"><span>验证码</span>
             <div class="code-row">
@@ -738,21 +809,22 @@ function login(next) {
           </label>
           <button id="login-btn" class="btn btn-primary btn-lg btn-block" type="submit">登录 / 注册</button>
         </form>
-        <p class="auth-note">${ico("lock")} 验证码 10 分钟内有效，仅可使用一次</p>
+        <p class="auth-note">${ico("lock")} 验证码 10 分钟内有效，仅可使用一次</p>`
+        }
         <p class="auth-consent">登录即表示你已阅读并同意 <a href="#/terms">《用户协议》</a> 与 <a href="#/privacy">《隐私政策》</a></p>
       </div>
     </div>
   </div>`;
 }
-async function sendCode() {
-  const email = ($("#email") && $("#email").value.trim()) || "";
+async function sendCode(emailSel = "#email", btnSel = "#sendcode", endpoint = "/api/auth/email-code") {
+  const email = ($(emailSel) && $(emailSel).value.trim()) || "";
   if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return toast("请输入正确的邮箱");
-  const btn = $("#sendcode");
+  const btn = $(btnSel);
   if (!btn || btn.disabled) return;
   btn.disabled = true;
   btn.textContent = "发送中…";
   try {
-    const r = await api("/api/auth/email-code", { method: "POST", body: { email } });
+    const r = await api(endpoint, { method: "POST", body: { email } });
     state.lastEmail = email;
     toast("验证码已发送，请查收邮箱");
     let n = r.cooldown || 60;
@@ -793,19 +865,156 @@ async function doLogin(e) {
   }
   try {
     const r = await api("/api/auth/verify", { method: "POST", body: { email, code } });
-    state.token = r.token;
-    localStorage.setItem("ls_token", r.token);
-    state.user = r.user;
-    state.lastEmail = "";
-    authbar();
-    toast("登录成功");
     const next = state.loginNext || "#/me";
     state.loginNext = "";
-    location.hash = next;
+    completeAuth(r, "code", next);
+    toast(r.user && !r.user.hasPassword ? "登录成功，可在个人中心设置登录密码" : "登录成功");
   } catch (err) {
     if (btn) {
       btn.disabled = false;
       btn.textContent = "登录 / 注册";
+    }
+    toast(err.message);
+  }
+  return false;
+}
+async function doPasswordLogin(e) {
+  e.preventDefault();
+  const email = ($("#email") && $("#email").value.trim()) || "";
+  const password = ($("#login-password") && $("#login-password").value) || "";
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+    toast("请输入正确的邮箱");
+    return false;
+  }
+  if (!password) {
+    toast("请输入密码");
+    return false;
+  }
+  const btn = $("#pw-login-btn");
+  if (btn) {
+    btn.disabled = true;
+    btn.textContent = "登录中…";
+  }
+  try {
+    const r = await api("/api/auth/login", { method: "POST", body: { email, password } });
+    const next = state.loginNext || "#/me";
+    state.loginNext = "";
+    completeAuth(r, "password", next);
+    toast("登录成功");
+  } catch (err) {
+    state.lastEmail = email;
+    if (btn) {
+      btn.disabled = false;
+      btn.textContent = "登录";
+    }
+    toast(err.message);
+  }
+  return false;
+}
+function resetPasswordPage(next) {
+  setTitle("设置 / 重置密码");
+  clearInterval(state.codeTimer);
+  state.codeTimer = null;
+  state.routeSeq++;
+  state.resetNext = safeNext(next);
+  const loggedIn = !!state.user;
+  const hasPw = !!(loggedIn && state.user.hasPassword);
+  const email = loggedIn ? state.user.email : state.lastEmail || "";
+  const backHref = loggedIn
+    ? "#/me"
+    : state.resetNext
+      ? `#/login?next=${encodeURIComponent(state.resetNext)}`
+      : "#/login";
+  $("#app").innerHTML = `
+  <div class="auth-wrap">
+    <div class="auth-card">
+      <div class="auth-side">
+        <div class="auth-brand"><img class="logo-mark" src="logo.png?v=2" alt="" width="42" height="40"><span>Luna<b>Sol</b></span></div>
+        <h2>${hasPw ? "重置登录密码" : "设置登录密码"}</h2>
+        <p>${
+          loggedIn
+            ? "为保障账号安全，修改登录密码前需要验证当前账号邮箱。"
+            : "通过邮箱验证码确认是本人操作后，即可设置新密码并自动登录。"
+        }</p>
+        <ul class="auth-points">
+          <li>${ico("check")} 验证码发送至${loggedIn ? "当前" : "你的"}注册邮箱，10 分钟内有效</li>
+          <li>${ico("check")} 密码 8-64 位，需同时包含字母和数字</li>
+          <li>${ico("check")} 重置成功后，其他设备上的登录会自动失效</li>
+        </ul>
+      </div>
+      <div class="auth-form-panel">
+        <h1>${hasPw ? "重置密码" : "验证邮箱设置密码"}</h1>
+        <p class="auth-sub">${hasPw ? "验证邮箱后设置新的登录密码" : "验证邮箱归属后设置登录密码，之后登录无需每次收验证码"}</p>
+        <form onsubmit="return doResetPassword(event)" novalidate>
+          <label class="field"><span>邮箱</span>
+            <div class="input-wrap">${ico("mail")}<input id="reset-email" type="email" inputmode="email" autocomplete="email" required placeholder="name@example.com" value="${esc(email)}" ${
+              loggedIn ? "readonly" : ""
+            }></div>
+          </label>
+          <label class="field"><span>邮箱验证码</span>
+            <div class="code-row">
+              <div class="input-wrap">${ico("shield")}<input id="reset-code" inputmode="numeric" autocomplete="one-time-code" maxlength="6" required placeholder="6 位验证码"></div>
+              <button type="button" id="reset-code-btn" class="btn btn-ghost send-code" onclick="sendCode('#reset-email','#reset-code-btn','/api/auth/password/code')">获取验证码</button>
+            </div>
+          </label>
+          <label class="field"><span>新密码</span>
+            <div class="input-wrap">${ico("lock")}<input id="reset-password" type="password" autocomplete="new-password" maxlength="64" required placeholder="8-64 位，含字母和数字">
+              <button type="button" class="pw-toggle" aria-label="显示密码" onclick="togglePw('reset-password', this)">${ico("eye")}</button>
+            </div>
+          </label>
+          <label class="field"><span>确认新密码</span>
+            <div class="input-wrap">${ico("lock")}<input id="reset-password2" type="password" autocomplete="new-password" maxlength="64" required placeholder="再次输入新密码"></div>
+          </label>
+          <button id="reset-btn" class="btn btn-primary btn-lg btn-block" type="submit">${hasPw ? "确认重置并登录" : "设置密码并登录"}</button>
+        </form>
+        <p class="auth-note">${ico("shield")} 验证码仅用于本次邮箱验证，重置后旧密码立即失效</p>
+        <p class="auth-switch"><a href="${backHref}">${loggedIn ? "返回个人中心" : "返回登录"}</a></p>
+      </div>
+    </div>
+  </div>`;
+}
+async function doResetPassword(e) {
+  e.preventDefault();
+  const email = ($("#reset-email") && $("#reset-email").value.trim()) || "";
+  const code = ($("#reset-code") && $("#reset-code").value.trim()) || "";
+  const p1 = ($("#reset-password") && $("#reset-password").value) || "";
+  const p2 = ($("#reset-password2") && $("#reset-password2").value) || "";
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+    toast("请输入正确的邮箱");
+    return false;
+  }
+  if (!/^\d{6}$/.test(code)) {
+    toast("请输入 6 位验证码");
+    return false;
+  }
+  if (p1.length < 8 || p1.length > 64) {
+    toast("密码长度需为 8-64 位");
+    return false;
+  }
+  if (!/[A-Za-z]/.test(p1) || !/\d/.test(p1)) {
+    toast("密码需同时包含字母和数字");
+    return false;
+  }
+  if (p1 !== p2) {
+    toast("两次输入的密码不一致");
+    return false;
+  }
+  const btn = $("#reset-btn");
+  const label = btn ? btn.textContent : "";
+  if (btn) {
+    btn.disabled = true;
+    btn.textContent = "提交中…";
+  }
+  try {
+    const r = await api("/api/auth/password/reset", { method: "POST", body: { email, code, password: p1 } });
+    const next = state.resetNext || "#/me";
+    state.resetNext = "";
+    completeAuth(r, "password", next);
+    toast("密码已更新，已自动登录");
+  } catch (err) {
+    if (btn) {
+      btn.disabled = false;
+      btn.textContent = label;
     }
     toast(err.message);
   }
@@ -879,6 +1088,25 @@ async function me(orderId) {
     </div>
   </div>
   ${orderId ? `<p class="notice" id="order-status">正在确认订单 ${esc(orderId)} 的支付结果…</p>` : ""}
+  <section class="section">
+    <div class="section-head"><div><h2>账号安全</h2><p>登录密码与邮箱验证</p></div></div>
+    <div class="security-card">
+      <div class="security-main">
+        <span class="security-ico">${ico("shield")}</span>
+        <div>
+          <strong>${u.hasPassword ? "已设置登录密码" : "尚未设置登录密码"}</strong>
+          <p>${
+            u.hasPassword
+              ? "可直接用邮箱 + 密码登录；修改密码前需验证邮箱验证码"
+              : "当前仅支持邮箱验证码登录；验证邮箱后设置密码，以后登录无需再收验证码"
+          }</p>
+        </div>
+      </div>
+      <a class="btn ${u.hasPassword ? "btn-ghost" : "btn-primary"} btn-sm" href="#/reset-password">${
+        u.hasPassword ? "修改密码" : "设置密码"
+      }</a>
+    </div>
+  </section>
   <section class="section">
     <div class="section-head"><div><h2>已解锁</h2><p>${unlockedTs.length} 个模板</p></div></div>
     ${
@@ -1584,15 +1812,16 @@ const LEGAL_PAGES = {
         ps: [
           "LunaSol（域名 lunasol.work，以下简称“本平台”）为设计师及创意工作者提供 AI 设计提示词模板的浏览、搜索、积分解锁、永久订阅与复制使用服务。",
           "本平台提供的是提示词文本、参数建议与使用技巧，不提供 AI 图像或视频生成服务；你需自行在适配的第三方 AI 工具中使用提示词。",
-          "你通过邮箱验证码登录、购买积分包或开通永久订阅、解锁任意模板，即表示已阅读并同意本协议全部内容。",
+          "你通过邮箱验证码或邮箱密码登录、购买积分包或开通永久订阅、解锁任意模板，即表示已阅读并同意本协议全部内容。",
         ],
       },
       {
         h: "二、账号与登录",
         ps: [
-          "本平台使用邮箱验证码登录，未注册的邮箱验证通过后将自动创建账号。验证码 10 分钟内有效且仅可使用一次，请勿向他人泄露。",
-          "账号仅限你本人使用，不得出租、出借、转让或出售。因你保管不善导致验证码泄露、账号被他人使用产生的损失，由你自行承担。",
-          "你应确保登录邮箱真实有效，以便接收验证码、订单与售后通知。",
+          "本平台支持邮箱验证码登录与邮箱密码登录，未注册的邮箱通过验证后将自动创建账号。验证码 10 分钟内有效且仅可使用一次，请勿向他人泄露。",
+          "设置或重置登录密码必须通过发送至邮箱的验证码验证邮箱归属；密码经加盐哈希后保存，本平台不保存明文密码。重置密码后，其他设备上的登录会话将自动失效。",
+          "账号仅限你本人使用，不得出租、出借、转让或出售。因你保管不善导致验证码或密码泄露、账号被他人使用产生的损失，由你自行承担。",
+          "你应确保登录邮箱真实有效，以便接收验证码、密码重置、订单与售后通知。",
         ],
       },
       {
@@ -1653,8 +1882,8 @@ const LEGAL_PAGES = {
       {
         h: "一、我们收集的信息",
         list: [
-          "账号信息：邮箱地址，用于接收登录验证码、订单与售后通知。",
-          "验证码与登录安全信息：验证码哈希值、发送与校验时间、请求 IP 地址，用于验证码校验、频率限制与防刷风控。",
+          "账号信息：邮箱地址，用于接收登录验证码、密码重置邮件、订单与售后通知。",
+          "验证码与登录安全信息：验证码哈希值、发送与校验时间、请求 IP 地址，以及登录密码的加盐哈希值（不可逆，不保存明文密码），用于身份验证、密码校验、频率限制与防刷风控。",
           "使用与交易信息：积分余额、解锁记录、收藏记录、订单号、商品名称、金额、支付状态、支付时间及支付宝交易号。",
           "我们不会收集你的支付宝账号、银行卡号、支付密码等支付敏感信息，支付过程由支付宝按其隐私政策处理。",
           "本地存储：登录会话令牌保存在你浏览器的 localStorage 中，用于保持登录状态；我们不使用第三方广告 Cookie 或跨站追踪脚本。",
@@ -1769,7 +1998,7 @@ function legalPage(key) {
 async function route() {
   if (!state.ready) return;
   clearInterval(state.pollTimer);
-  if (!location.hash.startsWith("#/login")) {
+  if (!location.hash.startsWith("#/login") && !location.hash.startsWith("#/reset-password")) {
     clearInterval(state.codeTimer);
     state.codeTimer = null;
   }
@@ -1780,11 +2009,13 @@ async function route() {
   const q = new URLSearchParams(qs || "");
   const seg = path.split("/");
   if (seg[0] !== "login") state.loginNext = "";
+  if (seg[0] !== "reset-password") state.resetNext = "";
   if (seg[0] === "category")
     category(decodeURIComponent(seg[1] || "all"), q.get("q") || "", q.get("sort") || "hot", q.get("tag") || "");
   else if (seg[0] === "template") detail(decodeURIComponent(seg[1] || ""));
   else if (seg[0] === "pricing") pricingPage();
-  else if (seg[0] === "login") login(q.get("next") || "");
+  else if (seg[0] === "login") login(q.get("next") || "", q.get("mode") || "");
+  else if (seg[0] === "reset-password") resetPasswordPage(q.get("next") || "");
   else if (seg[0] === "me") me(q.get("order") || "");
   else if (seg[0] === "admin") admin();
   else if (seg[0] === "terms" || seg[0] === "privacy" || seg[0] === "refund") legalPage(seg[0]);

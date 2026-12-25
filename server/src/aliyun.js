@@ -46,26 +46,41 @@ export function codeMailContent(code) {
   return { html, text };
 }
 
+export function passwordMailContent(code) {
+  const html = `<div style="font-family:-apple-system,BlinkMacSystemFont,'Segoe UI','PingFang SC','Microsoft YaHei',sans-serif;max-width:520px;margin:0 auto;padding:24px;color:#111">
+  <h2 style="margin:0 0 16px;font-size:20px">LunaSol 设置 / 重置密码</h2>
+  <p style="margin:0 0 16px;line-height:1.7;color:#555">你正在验证邮箱以设置或重置 LunaSol 登录密码，请在页面中输入以下验证码：</p>
+  <div style="margin:24px 0;padding:18px 20px;background:#f5f5f5;border-radius:12px;text-align:center">
+    <span style="font-size:32px;font-weight:700;letter-spacing:6px;font-family:ui-monospace,SFMono-Regular,Menlo,monospace">${code}</span>
+  </div>
+  <p style="margin:0 0 8px;line-height:1.7;color:#888;font-size:13px">验证码 <strong>10 分钟</strong>内有效，仅可使用一次。若非本人操作，请忽略本邮件，你的账号密码不会被修改。</p>
+  <p style="margin:0;padding-top:12px;border-top:1px solid #eee;line-height:1.7;color:#aaa;font-size:12px">LunaSol · 设计师 AI 工作台</p>
+</div>`;
+  const text = `LunaSol 设置/重置密码验证码：${code}（10 分钟内有效，仅可使用一次；若非本人操作请忽略）`;
+  return { html, text };
+}
+
 /**
  * 发送验证码邮件。失败返回 { ok:false, error }，不抛异常。
  * ALIYUN_MAIL_DRY_RUN=1 时只打日志不真正发信（仅限本地联调，生产不要设置）。
  */
-export async function sendVerificationEmail(env, to, code) {
+export async function sendVerificationEmail(env, to, code, scene = "login") {
+  const isPassword = scene === "password";
   if (env.ALIYUN_MAIL_DRY_RUN === "1") {
-    console.log(`[lunasol][mail-dry-run] to=${to} code=${code}`);
+    console.log(`[lunasol][mail-dry-run] to=${to} scene=${scene} code=${code}`);
     return { ok: true, dryRun: true };
   }
   if (!mailConfigured(env)) {
     return { ok: false, error: "邮件服务尚未配置，暂无法发送验证码" };
   }
-  const { html, text } = codeMailContent(code);
+  const { html, text } = isPassword ? passwordMailContent(code) : codeMailContent(code);
   const params = {
     AccessKeyId: env.ALIYUN_MAIL_ACCESS_KEY_ID,
     Action: "SingleSendMail",
     AccountName: env.ALIYUN_MAIL_ACCOUNT,
     AddressType: "1",
     ReplyToAddress: "false",
-    Subject: "LunaSol 登录验证码",
+    Subject: isPassword ? "LunaSol 设置/重置密码验证码" : "LunaSol 登录验证码",
     ToAddress: to,
     HtmlBody: html,
     TextBody: text,

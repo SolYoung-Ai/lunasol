@@ -15,6 +15,7 @@ import { sendVerificationEmail, mailConfigured } from "./aliyun.js";
 import { verifyAlipayNotifySign, buildAlipayPayUrl, alipayConfigured } from "./alipay.js";
 import { MAX_MEDIA_BYTES, sniffImageType, isValidMediaKey, buildMediaKey } from "./media.js";
 import { parseTags, normalizeTags, tagsToDb } from "./tags.js";
+import { hashPassword, verifyPassword, validatePassword, DUMMY_PASSWORD_HASH } from "./password.js";
 
 const SESSION_TTL_MS = 30 * 24 * 3600 * 1000;
 const CODE_TTL_MS = 10 * 60 * 1000;
@@ -22,6 +23,9 @@ const CODE_COOLDOWN_MS = 60 * 1000;
 const EMAIL_DAILY_LIMIT = 10;
 const IP_DAILY_LIMIT = 30;
 const MAX_CODE_ATTEMPTS = 5;
+const PASSWORD_WINDOW_MS = 15 * 60 * 1000;
+const PASSWORD_EMAIL_FAIL_LIMIT = 8;
+const PASSWORD_IP_FAIL_LIMIT = 20;
 
 class HttpError extends Error {
   constructor(status, message) {
@@ -87,8 +91,11 @@ export async function handleRequest(request, env) {
       return await handleGetMedia(request, env, parts.slice(2).join("/"), cors, method === "HEAD");
     }
 
-    if (path === "/api/auth/email-code" && method === "POST") return json(await handleSendCode(request, env));
+    if (path === "/api/auth/email-code" && method === "POST") return json(await handleSendCode(request, env, "login"));
     if (path === "/api/auth/verify" && method === "POST") return json(await handleVerify(request, env));
+    if (path === "/api/auth/login" && method === "POST") return json(await handlePasswordLogin(request, env));
+    if (path === "/api/auth/password/code" && method === "POST") return json(await handleSendCode(request, env, "password"));
+    if (path === "/api/auth/password/reset" && method === "POST") return json(await handleResetPassword(request, env));
     if (path === "/api/auth/logout" && method === "POST") return json(await handleLogout(request, env));
 
     if (path === "/api/me" && method === "GET") {
@@ -347,7 +354,7 @@ async function requireAdmin(request, env) {
 }
 
 async function loadMe(env, userId) {
-  const u = await env.DB.prepare("SELECT id, email, points, forever FROM users WHERE id = ?").bind(userId).first();
+  const u = await env.DB.prepare("SELECT id, email, points, forever, password_hash FROM users WHERE id = ?").bind(userId).first();
   if (!u) return null;
   const [unlocks, favs, orders] = await Promise.all([
     env.DB.prepare("SELECT template_id FROM unlocks WHERE user_id = ? ORDER BY created_at DESC").bind(userId).all(),
@@ -359,13 +366,14 @@ async function loadMe(env, userId) {
     points: u.points,
     forever: !!u.forever,
     isAdmin: isAdminEmail(env, u.email),
+    hasPassword: !!u.password_hash,
     unlocked: (unlocks.results || []).map((r) => r.template_id),
     favs: (favs.results || []).map((r) => r.template_id),
     orders: (orders.results || []).map(orderView),
   };
 }
 
-async function handleSendCode(request, env) {
+async function handleSendCode(request, env, scene = "login") {
   if (!env.AUTH_SECRET) throw new HttpError(503, "登录服务尚未配置");
   const body = await readJson(request);
   const email = normalizeEmail(body.email);
@@ -403,7 +411,7 @@ async function handleSendCode(request, env) {
     ).bind(email, codeHash, ip, now, now + CODE_TTL_MS),
   ]);
 
-  const sent = await sendVerificationEmail(env, email, code);
+  const sent = await sendVerificationEmail(env, email, code, scene);
   if (!sent.ok) {
     await env.DB.prepare("DELETE FROM email_codes WHERE email = ? AND code_hash = ?").bind(email, codeHash).run();
     throw new HttpError(502, sent.error || "验证码发送失败，请稍后重试");
@@ -411,14 +419,8 @@ async function handleSendCode(request, env) {
   return { ok: true, expiresIn: Math.floor(CODE_TTL_MS / 1000), cooldown: Math.floor(CODE_COOLDOWN_MS / 1000) };
 }
 
-async function handleVerify(request, env) {
-  if (!env.AUTH_SECRET) throw new HttpError(503, "登录服务尚未配置");
-  const body = await readJson(request);
-  const email = normalizeEmail(body.email);
-  const code = String(body.code == null ? "" : body.code).trim();
-  if (!isValidEmail(email)) throw new HttpError(400, "请输入正确的邮箱地址");
-  if (!/^\d{6}$/.test(code)) throw new HttpError(400, "请输入 6 位验证码");
-
+/** 校验并消费一次性邮箱验证码（登录与设置/重置密码共用） */
+async function consumeEmailCode(env, email, code) {
   const now = Date.now();
   const row = await env.DB.prepare(
     "SELECT id, code_hash, attempts, expires_at FROM email_codes WHERE email = ? AND used = 0 ORDER BY created_at DESC LIMIT 1",
@@ -435,23 +437,135 @@ async function handleVerify(request, env) {
   }
 
   await env.DB.prepare("UPDATE email_codes SET used = 1 WHERE id = ?").bind(row.id).run();
+  return now;
+}
+
+async function createSession(env, userId, { revokeAll = false } = {}) {
+  const now = Date.now();
+  const token = randomToken(32);
+  const tokenHash = await sha256Hex(token);
+  const statements = [];
+  if (revokeAll) statements.push(env.DB.prepare("DELETE FROM sessions WHERE user_id = ?").bind(userId));
+  statements.push(
+    env.DB.prepare("INSERT INTO sessions (token_hash, user_id, created_at, expires_at) VALUES (?, ?, ?, ?)").bind(
+      tokenHash,
+      userId,
+      now,
+      now + SESSION_TTL_MS,
+    ),
+  );
+  statements.push(env.DB.prepare("DELETE FROM sessions WHERE expires_at < ?").bind(now));
+  await env.DB.batch(statements);
+  return token;
+}
+
+async function handleVerify(request, env) {
+  if (!env.AUTH_SECRET) throw new HttpError(503, "登录服务尚未配置");
+  const body = await readJson(request);
+  const email = normalizeEmail(body.email);
+  const code = String(body.code == null ? "" : body.code).trim();
+  if (!isValidEmail(email)) throw new HttpError(400, "请输入正确的邮箱地址");
+  if (!/^\d{6}$/.test(code)) throw new HttpError(400, "请输入 6 位验证码");
+
+  const now = await consumeEmailCode(env, email, code);
   await env.DB.prepare(
     "INSERT INTO users (email, points, forever, created_at, updated_at) VALUES (?, 0, 0, ?, ?) ON CONFLICT(email) DO NOTHING",
   )
     .bind(email, now, now)
     .run();
   const user = await env.DB.prepare("SELECT id FROM users WHERE email = ?").bind(email).first();
-  const token = randomToken(32);
-  const tokenHash = await sha256Hex(token);
-  await env.DB.batch([
-    env.DB.prepare("INSERT INTO sessions (token_hash, user_id, created_at, expires_at) VALUES (?, ?, ?, ?)").bind(
-      tokenHash,
-      user.id,
-      now,
-      now + SESSION_TTL_MS,
-    ),
-    env.DB.prepare("DELETE FROM sessions WHERE expires_at < ?").bind(now),
+  const token = await createSession(env, user.id);
+  return { token, user: await loadMe(env, user.id) };
+}
+
+async function checkPasswordThrottle(env, email, ip, now) {
+  const since = now - PASSWORD_WINDOW_MS;
+  const [byEmail, byIp] = await Promise.all([
+    env.DB.prepare(
+      "SELECT COUNT(*) AS n FROM auth_attempts WHERE email = ? AND kind = 'password' AND ok = 0 AND created_at > ?",
+    )
+      .bind(email, since)
+      .first(),
+    ip
+      ? env.DB.prepare(
+          "SELECT COUNT(*) AS n FROM auth_attempts WHERE ip = ? AND kind = 'password' AND ok = 0 AND created_at > ?",
+        )
+          .bind(ip, since)
+          .first()
+      : Promise.resolve({ n: 0 }),
   ]);
+  if ((byEmail && byEmail.n >= PASSWORD_EMAIL_FAIL_LIMIT) || (byIp && byIp.n >= PASSWORD_IP_FAIL_LIMIT)) {
+    throw new HttpError(429, "密码尝试次数过多，请 15 分钟后再试，或改用验证码登录");
+  }
+}
+
+async function recordPasswordAttempt(env, email, ip, ok, now) {
+  const statements = [
+    env.DB.prepare("INSERT INTO auth_attempts (email, ip, kind, ok, created_at) VALUES (?, ?, 'password', ?, ?)").bind(
+      email,
+      ip,
+      ok ? 1 : 0,
+      now,
+    ),
+    env.DB.prepare("DELETE FROM auth_attempts WHERE created_at < ?").bind(now - 24 * 3600 * 1000),
+  ];
+  // 成功登录后清除该邮箱的失败计数，避免误伤正常用户
+  if (ok) statements.push(env.DB.prepare("DELETE FROM auth_attempts WHERE email = ? AND ok = 0").bind(email));
+  await env.DB.batch(statements);
+}
+
+async function handlePasswordLogin(request, env) {
+  if (!env.AUTH_SECRET) throw new HttpError(503, "登录服务尚未配置");
+  const body = await readJson(request);
+  const email = normalizeEmail(body.email);
+  const password = typeof body.password === "string" ? body.password : "";
+  if (!isValidEmail(email)) throw new HttpError(400, "请输入正确的邮箱地址");
+  if (!password || password.length > 128) throw new HttpError(400, "请输入密码");
+
+  const now = Date.now();
+  const ip = request.headers.get("CF-Connecting-IP") || "";
+  await checkPasswordThrottle(env, email, ip, now);
+
+  const row = await env.DB.prepare("SELECT id, password_hash FROM users WHERE email = ?").bind(email).first();
+  const stored = row && row.password_hash ? row.password_hash : DUMMY_PASSWORD_HASH;
+  const ok = await verifyPassword(password, stored);
+  if (!row || !row.password_hash || !ok) {
+    await recordPasswordAttempt(env, email, ip, false, now);
+    throw new HttpError(401, "邮箱或密码错误；如尚未设置密码，可通过「忘记密码」验证邮箱后设置");
+  }
+
+  await recordPasswordAttempt(env, email, ip, true, now);
+  const token = await createSession(env, row.id);
+  return { token, user: await loadMe(env, row.id) };
+}
+
+async function handleResetPassword(request, env) {
+  if (!env.AUTH_SECRET) throw new HttpError(503, "登录服务尚未配置");
+  const body = await readJson(request);
+  const email = normalizeEmail(body.email);
+  const code = String(body.code == null ? "" : body.code).trim();
+  const password = typeof body.password === "string" ? body.password : "";
+  if (!isValidEmail(email)) throw new HttpError(400, "请输入正确的邮箱地址");
+  if (!/^\d{6}$/.test(code)) throw new HttpError(400, "请输入 6 位验证码");
+  const weak = validatePassword(password);
+  if (weak) throw new HttpError(400, weak);
+
+  // 先验证邮箱归属（验证码通过后即失效），再写入新密码
+  const now = await consumeEmailCode(env, email, code);
+  const passwordHash = await hashPassword(password);
+  await env.DB.prepare(
+    "INSERT INTO users (email, points, forever, created_at, updated_at) VALUES (?, 0, 0, ?, ?) ON CONFLICT(email) DO NOTHING",
+  )
+    .bind(email, now, now)
+    .run();
+  const user = await env.DB.prepare("SELECT id FROM users WHERE email = ?").bind(email).first();
+  await env.DB.batch([
+    env.DB.prepare("UPDATE users SET password_hash = ?, updated_at = ? WHERE id = ?").bind(passwordHash, now, user.id),
+    env.DB.prepare("DELETE FROM auth_attempts WHERE email = ? AND ok = 0").bind(email),
+  ]);
+
+  // 重置密码后吊销所有旧会话，并给当前设备签发新会话
+  const token = await createSession(env, user.id, { revokeAll: true });
   return { token, user: await loadMe(env, user.id) };
 }
 
