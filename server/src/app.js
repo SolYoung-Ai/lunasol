@@ -26,6 +26,8 @@ const MAX_CODE_ATTEMPTS = 5;
 const PASSWORD_WINDOW_MS = 15 * 60 * 1000;
 const PASSWORD_EMAIL_FAIL_LIMIT = 8;
 const PASSWORD_IP_FAIL_LIMIT = 20;
+const ORDER_WINDOW_MS = 10 * 60 * 1000;
+const ORDER_WINDOW_LIMIT = 10;
 
 class HttpError extends Error {
   constructor(status, message) {
@@ -430,12 +432,12 @@ async function handleSendCode(request, env, scene = "login") {
   }
 
   const code = String(crypto.getRandomValues(new Uint32Array(1))[0] % 1000000).padStart(6, "0");
-  const codeHash = await hmacSha256Hex(env.AUTH_SECRET, `${email}:${code}`);
+  const codeHash = await hmacSha256Hex(env.AUTH_SECRET, `${scene}:${email}:${code}`);
   await env.DB.batch([
     env.DB.prepare("UPDATE email_codes SET used = 1 WHERE email = ? AND used = 0").bind(email),
     env.DB.prepare(
-      "INSERT INTO email_codes (email, code_hash, ip, attempts, used, created_at, expires_at) VALUES (?, ?, ?, 0, 0, ?, ?)",
-    ).bind(email, codeHash, ip, now, now + CODE_TTL_MS),
+      "INSERT INTO email_codes (email, code_hash, ip, scene, attempts, used, created_at, expires_at) VALUES (?, ?, ?, ?, 0, 0, ?, ?)",
+    ).bind(email, codeHash, ip, scene, now, now + CODE_TTL_MS),
   ]);
 
   const sent = await sendVerificationEmail(env, email, code, scene);
@@ -446,25 +448,29 @@ async function handleSendCode(request, env, scene = "login") {
   return { ok: true, expiresIn: Math.floor(CODE_TTL_MS / 1000), cooldown: Math.floor(CODE_COOLDOWN_MS / 1000) };
 }
 
-/** 校验并消费一次性邮箱验证码（登录与设置/重置密码共用） */
-async function consumeEmailCode(env, email, code) {
+/** 校验邮箱验证码（绑定场景 scene），通过后返回记录但不消费；验证码错误计入尝试次数 */
+async function checkEmailCode(env, email, code, scene) {
   const now = Date.now();
   const row = await env.DB.prepare(
-    "SELECT id, code_hash, attempts, expires_at FROM email_codes WHERE email = ? AND used = 0 ORDER BY created_at DESC LIMIT 1",
+    "SELECT id, code_hash, attempts, expires_at FROM email_codes WHERE email = ? AND scene = ? AND used = 0 ORDER BY created_at DESC LIMIT 1",
   )
-    .bind(email)
+    .bind(email, scene)
     .first();
   if (!row || row.expires_at < now) throw new HttpError(400, "验证码已过期，请重新获取");
   if (row.attempts >= MAX_CODE_ATTEMPTS) throw new HttpError(429, "验证码尝试次数过多，请重新获取");
 
-  const hash = await hmacSha256Hex(env.AUTH_SECRET, `${email}:${code}`);
+  const hash = await hmacSha256Hex(env.AUTH_SECRET, `${scene}:${email}:${code}`);
   if (!safeEqual(hash, row.code_hash)) {
     await env.DB.prepare("UPDATE email_codes SET attempts = attempts + 1 WHERE id = ?").bind(row.id).run();
     throw new HttpError(400, "验证码错误");
   }
+  return { row, now };
+}
 
-  await env.DB.prepare("UPDATE email_codes SET used = 1 WHERE id = ?").bind(row.id).run();
-  return now;
+/** 标记验证码已使用（一次性），返回校验时的时间戳 */
+async function consumeCheckedCode(env, checked) {
+  await env.DB.prepare("UPDATE email_codes SET used = 1 WHERE id = ? AND used = 0").bind(checked.row.id).run();
+  return checked.now;
 }
 
 async function createSession(env, userId, { revokeAll = false } = {}) {
@@ -494,11 +500,13 @@ async function handleVerify(request, env) {
   if (!isValidEmail(email)) throw new HttpError(400, "请输入正确的邮箱地址");
   if (!/^\d{6}$/.test(code)) throw new HttpError(400, "请输入 6 位验证码");
 
-  // 验证码登录仅限已注册账号，新用户必须走「注册」并设置密码（不消耗验证码，便于直接转到注册页复用）
+  // 先校验验证码再判断账号是否存在，避免未持有验证码的人借此枚举已注册邮箱；
+  // 验证码登录仅限已注册账号，新用户必须走「注册」并设置密码（不消耗验证码，便于转到注册页复用）
+  const checked = await checkEmailCode(env, email, code, "login");
   const existing = await env.DB.prepare("SELECT id FROM users WHERE email = ?").bind(email).first();
   if (!existing) throw new HttpError(404, "该邮箱尚未注册，请先注册并设置密码");
 
-  const now = await consumeEmailCode(env, email, code);
+  await consumeCheckedCode(env, checked);
   const token = await createSession(env, existing.id);
   return { token, user: await loadMe(env, existing.id) };
 }
@@ -515,13 +523,15 @@ async function handleRegister(request, env) {
   const weak = validatePassword(password);
   if (weak) throw new HttpError(400, weak);
 
+  // 先校验验证码（绑定 login 场景）再判断是否已注册，未持有邮箱验证码无法枚举账号
+  const checked = await checkEmailCode(env, email, code, "login");
   const existing = await env.DB.prepare("SELECT id, password_hash FROM users WHERE email = ?").bind(email).first();
   if (existing && existing.password_hash) {
     throw new HttpError(409, "该邮箱已注册，请直接登录；忘记密码可通过「忘记密码」重置");
   }
 
-  // 先验证邮箱归属（验证码通过后即失效），再写入账号与密码
-  const now = await consumeEmailCode(env, email, code);
+  // 验证码通过后即失效，再写入账号与密码
+  const now = await consumeCheckedCode(env, checked);
   const passwordHash = await hashPassword(password);
   let userId;
   if (existing) {
@@ -618,11 +628,13 @@ async function handleResetPassword(request, env) {
   const weak = validatePassword(password);
   if (weak) throw new HttpError(400, weak);
 
+  // 先校验绑定 password 场景的验证码（登录验证码不能用于重置密码）再判断账号是否存在
+  const checked = await checkEmailCode(env, email, code, "password");
   const row = await env.DB.prepare("SELECT id FROM users WHERE email = ?").bind(email).first();
   if (!row) throw new HttpError(404, "该邮箱尚未注册，请先注册并设置密码");
 
-  // 先验证邮箱归属（验证码通过后即失效），再写入新密码
-  const now = await consumeEmailCode(env, email, code);
+  // 验证码通过后即失效，再写入新密码
+  const now = await consumeCheckedCode(env, checked);
   const passwordHash = await hashPassword(password);
   await env.DB.batch([
     env.DB.prepare("UPDATE users SET password_hash = ?, updated_at = ? WHERE id = ?").bind(passwordHash, now, row.id),
@@ -666,8 +678,14 @@ async function createOrder(request, env) {
   if (!plan) throw new HttpError(400, "商品不存在");
   if (!alipayConfigured(env)) throw new HttpError(503, "支付服务尚未配置，暂无法下单");
 
-  const method = body.channel === "wap" ? "alipay.trade.wap.pay" : "alipay.trade.page.pay";
+  // 下单限流：同一账号 10 分钟内最多创建 10 笔订单，避免刷单/滥用
   const now = Date.now();
+  const recent = await env.DB.prepare("SELECT COUNT(*) AS n FROM orders WHERE user_id = ? AND created_at > ?")
+    .bind(user.id, now - ORDER_WINDOW_MS)
+    .first();
+  if (recent && recent.n >= ORDER_WINDOW_LIMIT) throw new HttpError(429, "下单过于频繁，请稍后再试");
+
+  const method = body.channel === "wap" ? "alipay.trade.wap.pay" : "alipay.trade.page.pay";
   const orderId =
     "LS" + now.toString(36).toUpperCase() + randomToken(4).replace(/[^A-Za-z0-9]/g, "X").toUpperCase().slice(0, 4);
   const totalAmount = (plan.priceCents / 100).toFixed(2);

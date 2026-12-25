@@ -1,7 +1,7 @@
 name = "lunasol-api"
 main = "src/index.js"
 compatibility_date = "2024-01-01"
-account_id = "01624aee8adc7c5730447831e3bb38ab"
+# account_id 不写进仓库：部署时使用本机 wrangler 登录账号，或设置 CLOUDFLARE_ACCOUNT_ID 环境变量
 
 # 临时 API 域名（复用 solyoung.top 区域，国内可访问；workers.dev 在国内被墙）
 # 正式域名确定后替换这里，并同步改 ../config.js 的 apiBase 与 [vars] 的 SITE_URL / SITE_ORIGINS
@@ -24,8 +24,7 @@ binding = "MEDIA"
 id = "1732ef34663f4faa96ba13b9a84c6306"
 
 [vars]
-# 管理员邮箱（逗号分隔，需先注册账号并登录）
-ADMIN_EMAILS = "solyoungwork@gmail.com,2665494832@qq.com"
+# 管理员邮箱不写进仓库：通过 `npx wrangler secret put ADMIN_EMAILS` 配置（逗号分隔）
 # 站点地址（支付宝 return_url 跳回与邮件内链接）
 SITE_URL = "https://lunasol.work"
 # 允许跨域调用 API 的前端来源（逗号分隔；过渡期保留 GitHub Pages 旧地址）
