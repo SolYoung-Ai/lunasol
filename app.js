@@ -491,9 +491,11 @@ function aiMarqueeHtml() {
       x.logo ? `<img class="ai-logo" src="${esc(x.logo)}" alt="" width="18" height="18" loading="lazy">` : ""
     }${esc(x.name)}</span>`;
   const group = (hidden) =>
-    `<div class="ai-marquee-group"${hidden ? ' aria-hidden="true"' : ""}>${AI_TOOLS.map(chip).join("")}</div>`;
-  return `<section class="ai-marquee" aria-label="适配主流生图 AI 工具">
-    <div class="ai-marquee-label"><span class="ai-marquee-text">适配主流生图 AI</span><strong>${AI_TOOLS.length}+ 模型</strong></div>
+    `<div class="ai-marquee-group"${hidden ? ' aria-hidden="true"' : ""}>${AI_TOOLS.map(chip).join(
+      "",
+    )}<span class="ai-pill ai-pill-more">＋ 更多生图模型</span></div>`;
+  return `<section class="ai-marquee" aria-label="适配所有生图 AI 工具，不限模型">
+    <div class="ai-marquee-label"><span class="ai-marquee-text">适配生图 AI</span><strong>全模型通用</strong></div>
     <div class="ai-marquee-viewport">
       <div class="ai-marquee-track">${group(false)}${group(true)}</div>
     </div>
@@ -518,11 +520,10 @@ async function detail(id) {
   const un = !t.locked;
   const u = state.user;
   const catLink = `#/category/${encodeURIComponent(t.cat)}`;
-  const customTool = toolLabel(t.tool) && !matchTool(t.tool);
   const statsHtml = `<div class="detail-media-meta">
       <div><strong id="stat-unlocks">${t.unlocks}</strong><span>人已解锁</span></div>
       <div><strong id="stat-favs">${t.favs}</strong><span>人收藏</span></div>
-      <div><strong>${AI_TOOLS.length + (customTool ? 1 : 0)}+</strong><span>适配 AI 工具</span></div>
+      <div><strong>全模型</strong><span>适配 AI 工具</span></div>
     </div>`;
   $("#app").innerHTML = `
   <nav class="breadcrumb">
