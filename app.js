@@ -12,6 +12,7 @@ const state = {
   pollTimer: null,
   codeTimer: null,
   lastEmail: "",
+  loginNext: "",
 };
 
 const ICONS = {
@@ -39,6 +40,7 @@ const ICONS = {
   trash: '<path d="M4 7h16"/><path d="M9 7V5h6v2"/><path d="M6.5 7l1 12h9l1-12"/>',
   upload: '<path d="M12 16V4"/><path d="m7.5 8.5 4.5-4.5 4.5 4.5"/><path d="M5 20h14"/>',
   eye: '<path d="M2.5 12S6 6 12 6s9.5 6 9.5 6-3.5 6-9.5 6-9.5-6-9.5-6z"/><circle cx="12" cy="12" r="2.6"/>',
+  share: '<circle cx="18" cy="5" r="3"/><circle cx="6" cy="12" r="3"/><circle cx="18" cy="19" r="3"/><path d="m8.6 13.5 6.8 4M15.4 6.5l-6.8 4"/>',
 };
 function ico(name, cls = "") {
   return `<svg class="ico ${cls}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${ICONS[name] || ""}</svg>`;
@@ -64,6 +66,22 @@ function clearAuth() {
   state.token = "";
   state.user = null;
   localStorage.removeItem("ls_token");
+}
+// 登录页地址：带上 next，登录成功后自动回到来源页（仅允许站内 hash 路由）
+function safeNext(raw) {
+  const s = String(raw || "");
+  if (!s || s.length > 300) return "";
+  if (!/^#\/[A-Za-z0-9/_\-.?=&%]*$/.test(s)) return "";
+  if (s.startsWith("#/login")) return "";
+  return s;
+}
+function loginHref(next) {
+  const el = typeof location !== "undefined" ? location.hash : "";
+  const target = safeNext(next || (el && el !== "#/" ? el : ""));
+  return target ? `#/login?next=${encodeURIComponent(target)}` : "#/login";
+}
+function goLogin(next) {
+  location.hash = loginHref(next);
 }
 
 async function api(path, opts = {}) {
@@ -122,7 +140,7 @@ function authbar() {
       ? `<a class="user-chip" href="#/me" title="${esc(u.email)}"><span class="avatar">${esc((u.email || "?").slice(0, 1).toUpperCase())}</span><span class="user-meta"><span class="user-email">${esc(
           u.email,
         )}</span><span class="user-sub">${u.forever ? "永久会员" : u.points + " 积分"}</span></span></a>`
-      : `<a class="btn btn-dark btn-sm" href="#/login">登录</a>`;
+      : `<a class="btn btn-dark btn-sm" href="${esc(loginHref())}">登录</a>`;
   }
   updateNav();
 }
@@ -446,10 +464,13 @@ async function detail(id) {
           ${toolLabel(t.tool) ? `<span class="tag tag-soft">${esc(toolLabel(t.tool))}</span>` : ""}
           ${un ? '<span class="tag tag-success">已解锁</span>' : '<span class="tag tag-warm">未解锁</span>'}
         </div>
-        <button id="fav-btn" class="btn btn-ghost fav-btn ${t.favorited ? "active" : ""}" onclick="fav(${t.id})" aria-label="收藏模板">${ico(
-          "heart",
-          t.favorited ? "ico-fill" : "",
-        )}<span>${t.favorited ? "已收藏" : "收藏"}</span></button>
+        <div class="detail-actions">
+          <button type="button" class="btn btn-ghost share-btn" onclick="share(${t.id})" aria-label="分享模板">${ico("share")}<span>分享</span></button>
+          <button type="button" id="fav-btn" class="btn btn-ghost fav-btn ${t.favorited ? "active" : ""}" onclick="fav(${t.id})" aria-label="收藏模板">${ico(
+            "heart",
+            t.favorited ? "ico-fill" : "",
+          )}<span>${t.favorited ? "已收藏" : "收藏"}</span></button>
+        </div>
       </div>
       <h1>${esc(t.title)}</h1>
       <p class="detail-sub">${
@@ -509,8 +530,29 @@ function copyText(lang, btn) {
     toast("复制失败，请手动选择复制");
   }
 }
+async function share(id) {
+  const t = state.detail && state.detail.id === id ? state.detail : state.catalog.templates.find((x) => x.id === id);
+  // 分享落地页地址（templates/<id>/ 由 scripts/build-seo.mjs 预渲染，带分享卡片与搜索摘要）
+  const url = `${location.origin}/templates/${id}/`;
+  const title = t ? `${t.title} · LunaSol` : "LunaSol · 设计师AI工作台";
+  const text = t ? `${t.catName || "设计"} AI 提示词模板：${t.title}，${t.points} 积分解锁` : "";
+  if (navigator.share) {
+    try {
+      await navigator.share({ title, text, url });
+      return;
+    } catch (e) {
+      if (e && e.name === "AbortError") return;
+    }
+  }
+  try {
+    await navigator.clipboard.writeText(url);
+    toast("链接已复制，发给朋友看看吧");
+  } catch {
+    window.prompt("复制链接分享给朋友", url);
+  }
+}
 async function fav(id) {
-  if (!state.user) return (location.hash = "#/login");
+  if (!state.user) return goLogin("#/template/" + id);
   try {
     const r = await api("/api/templates/" + id + "/favorite", { method: "POST" });
     const u = state.user;
@@ -531,12 +573,12 @@ async function fav(id) {
     toast(r.favorited ? "已收藏" : "已取消收藏");
     if (!location.hash.startsWith("#/template/")) route();
   } catch (e) {
-    if (e.status === 401) return (location.hash = "#/login");
+    if (e.status === 401) return goLogin("#/template/" + id);
     toast(e.message);
   }
 }
 async function unlock(id) {
-  if (!state.user) return (location.hash = "#/login");
+  if (!state.user) return goLogin("#/template/" + id);
   try {
     const r = await api("/api/templates/" + id + "/unlock", { method: "POST" });
     state.user = r.user;
@@ -546,7 +588,7 @@ async function unlock(id) {
     toast(r.already ? "已解锁" : "解锁成功");
     detail(id);
   } catch (e) {
-    if (e.status === 401) return (location.hash = "#/login");
+    if (e.status === 401) return goLogin("#/template/" + id);
     if (e.status === 402) {
       toast("积分不足，先充值");
       return (location.hash = "#/pricing");
@@ -555,24 +597,25 @@ async function unlock(id) {
   }
 }
 async function buy(pid) {
-  if (!state.user) return (location.hash = "#/login");
+  if (!state.user) return goLogin("#/pricing");
   const channel = /Mobi|Android|iPhone|iPad/i.test(navigator.userAgent) ? "wap" : "page";
   try {
     const r = await api("/api/orders", { method: "POST", body: { planId: pid, channel } });
     toast("正在跳转支付宝…");
     location.href = r.payUrl;
   } catch (e) {
-    if (e.status === 401) return (location.hash = "#/login");
+    if (e.status === 401) return goLogin("#/pricing");
     toast(e.message);
   }
 }
 
 /* ---------------- 登录 ---------------- */
 
-function login() {
+function login(next) {
   setTitle("登录");
   clearInterval(state.codeTimer);
   state.routeSeq++;
+  state.loginNext = safeNext(next);
   $("#app").innerHTML = `
   <div class="auth-wrap">
     <div class="auth-card">
@@ -588,7 +631,7 @@ function login() {
       </div>
       <div class="auth-form-panel">
         <h1>登录 / 注册</h1>
-        <p class="auth-sub">使用邮箱验证码进入 LunaSol</p>
+        <p class="auth-sub">使用邮箱验证码进入 LunaSol${state.loginNext ? "，登录后自动返回上一页" : ""}</p>
         <form onsubmit="return doLogin(event)" novalidate>
           <label class="field"><span>邮箱</span>
             <div class="input-wrap">${ico("mail")}<input id="email" type="email" inputmode="email" autocomplete="email" required placeholder="name@example.com" value="${esc(
@@ -604,6 +647,7 @@ function login() {
           <button id="login-btn" class="btn btn-primary btn-lg btn-block" type="submit">登录 / 注册</button>
         </form>
         <p class="auth-note">${ico("lock")} 验证码 10 分钟内有效，仅可使用一次</p>
+        <p class="auth-consent">登录即表示你已阅读并同意 <a href="#/terms">《用户协议》</a> 与 <a href="#/privacy">《隐私政策》</a></p>
       </div>
     </div>
   </div>`;
@@ -663,7 +707,9 @@ async function doLogin(e) {
     state.lastEmail = "";
     authbar();
     toast("登录成功");
-    location.hash = "#/me";
+    const next = state.loginNext || "#/me";
+    state.loginNext = "";
+    location.hash = next;
   } catch (err) {
     if (btn) {
       btn.disabled = false;
@@ -691,20 +737,20 @@ async function me(orderId) {
   const seq = ++state.routeSeq;
   setTitle("个人中心");
   clearInterval(state.pollTimer);
-  if (!state.user) return (location.hash = "#/login");
+  if (!state.user) return goLogin("#/me");
   $("#app").innerHTML = loadingBlock("加载个人中心…");
   try {
     const r = await api("/api/me");
     state.user = r.user;
   } catch (e) {
     if (seq !== state.routeSeq) return;
-    if (e.status === 401 || !state.user) return (location.hash = "#/login");
+    if (e.status === 401 || !state.user) return goLogin("#/me");
     toast(e.message);
   }
   if (seq !== state.routeSeq) return;
   authbar();
   const u = state.user;
-  if (!u) return (location.hash = "#/login");
+  if (!u) return goLogin("#/me");
   const ts = state.catalog.templates;
   const unlockedTs = ts.filter((t) => unlocked(t));
   const favTs = ts.filter((t) => (u.favs || []).includes(t.id));
@@ -820,7 +866,7 @@ function adminNotice(msg) {
   state.routeSeq++;
   $("#app").innerHTML = `<div class="empty-card"><div class="empty-icon">${ico("shield")}</div><h2>后台管理</h2><p>${esc(
     msg,
-  )}</p><a class="btn btn-primary" href="#/login">用管理员邮箱登录</a></div>`;
+  )}</p><a class="btn btn-primary" href="${esc(loginHref("#/admin"))}">用管理员邮箱登录</a></div>`;
 }
 async function admin() {
   const seq = ++state.routeSeq;
@@ -854,7 +900,7 @@ async function admin() {
     renderAdmin();
   } catch (e) {
     if (seq !== state.routeSeq) return;
-    if (e.status === 401) return (location.hash = "#/login");
+    if (e.status === 401) return goLogin("#/admin");
     $("#app").innerHTML = errorCard("加载失败", e.message, '<button class="btn btn-ghost" onclick="admin()">重试</button>');
   }
 }
@@ -1163,7 +1209,7 @@ async function uploadCoverFile(file) {
     toast("封面上传成功");
   } catch (err) {
     if (state.admin === a) setCoverPreview(prev);
-    if (err.status === 401) return (location.hash = "#/login");
+    if (err.status === 401) return goLogin("#/admin");
     toast(err.message);
   } finally {
     URL.revokeObjectURL(blob);
@@ -1360,7 +1406,7 @@ async function saveTpl(e) {
     }
   } catch (err) {
     if (btn) btn.disabled = false;
-    if (err.status === 401) return (location.hash = "#/login"), false;
+    if (err.status === 401) return goLogin("#/admin"), false;
     toast(err.message);
   }
   return false;
@@ -1374,7 +1420,7 @@ async function delTpl(id) {
     toast("模板已删除");
     admin();
   } catch (err) {
-    if (err.status === 401) return (location.hash = "#/login");
+    if (err.status === 401) return goLogin("#/admin");
     toast(err.message);
   }
 }
@@ -1411,7 +1457,7 @@ async function saveCat(e) {
     toast("分类已保存");
     await admin();
   } catch (err) {
-    if (err.status === 401) return (location.hash = "#/login"), false;
+    if (err.status === 401) return goLogin("#/admin"), false;
     toast(err.message);
   }
   return false;
@@ -1423,9 +1469,204 @@ async function delCat(id) {
     toast("分类已删除");
     admin();
   } catch (err) {
-    if (err.status === 401) return (location.hash = "#/login");
+    if (err.status === 401) return goLogin("#/admin");
     toast(err.message);
   }
+}
+
+/* ---------------- 协议与售后说明 ---------------- */
+
+const LEGAL_PAGES = {
+  terms: {
+    title: "用户协议",
+    eyebrow: "服务条款",
+    intro: "欢迎使用 LunaSol 设计师 AI 工作台。请在使用前仔细阅读以下条款。",
+    sections: [
+      {
+        h: "一、服务说明",
+        ps: [
+          "LunaSol（域名 lunasol.work，以下简称“本平台”）为设计师及创意工作者提供 AI 设计提示词模板的浏览、搜索、积分解锁、永久订阅与复制使用服务。",
+          "本平台提供的是提示词文本、参数建议与使用技巧，不提供 AI 图像或视频生成服务；你需自行在适配的第三方 AI 工具中使用提示词。",
+          "你通过邮箱验证码登录、购买积分包或开通永久订阅、解锁任意模板，即表示已阅读并同意本协议全部内容。",
+        ],
+      },
+      {
+        h: "二、账号与登录",
+        ps: [
+          "本平台使用邮箱验证码登录，未注册的邮箱验证通过后将自动创建账号。验证码 10 分钟内有效且仅可使用一次，请勿向他人泄露。",
+          "账号仅限你本人使用，不得出租、出借、转让或出售。因你保管不善导致验证码泄露、账号被他人使用产生的损失，由你自行承担。",
+          "你应确保登录邮箱真实有效，以便接收验证码、订单与售后通知。",
+        ],
+      },
+      {
+        h: "三、积分与永久订阅",
+        list: [
+          "积分包：10 元 = 100 积分、30 元 = 350 积分、50 元 = 600 积分，到账后可用于解锁模板。",
+          "所有设计模板统一 20 积分解锁；单个模板解锁后，该模板的提示词内容长期可见。",
+          "永久订阅：299 元一次开通，解锁全站现有模板及后续新增模板，长期有效。",
+          "积分仅限在本平台内使用，不可提现、不可转让、不可兑换现金。",
+          "订单支付通过支付宝完成，支付结果以支付宝异步通知及本平台到账记录为准；未支付订单超过支付页面有效期后将无法继续支付，可重新下单。",
+        ],
+      },
+      {
+        h: "四、使用规范",
+        ps: [
+          "购买或解锁后，你获得模板内容的非独占、不可转让的永久使用许可，可用于本人或所在团队的设计工作及商业项目。",
+          "未经本平台书面许可，不得实施以下行为：批量抓取、爬取模板内容；转售、出租、分享账号或提示词；在公开渠道完整发布、建立镜像站或资源站；其他侵害本平台或他人合法权益的行为。",
+          "违反上述约定的，本平台有权视情节采取警告、限制功能、封禁账号等措施，已支付费用不予退还，并保留追究法律责任的权利。",
+        ],
+      },
+      {
+        h: "五、知识产权",
+        ps: [
+          "本平台的页面设计、图标、文案及提示词模板的汇编与表达受相关法律保护。AI 生成图片或视频的权属与使用规则，以你使用的第三方 AI 工具服务条款为准，本平台不主张对你生成作品的著作权。",
+        ],
+      },
+      {
+        h: "六、免责声明",
+        ps: [
+          "AI 生成结果受工具版本、模型、随机种子等因素影响，本平台不保证提示词在任何工具或版本下均能达到特定效果。",
+          "因第三方 AI 工具停服、改版、故障，或不可抗力、网络中断、基础云服务异常导致的服务中断或效果差异，本平台不承担赔偿责任，但会尽力维护模板的可用性。",
+          "在法律允许的范围内，本平台就相关订单对你承担的赔偿责任以你实际支付的金额为上限。",
+        ],
+      },
+      {
+        h: "七、协议变更与终止",
+        ps: [
+          "本平台可能根据业务调整或法律法规变化更新本协议，更新后的协议将在本页面公布，自公布之日起生效。若你在更新后继续使用本平台，视为接受变更后的协议。",
+        ],
+      },
+      {
+        h: "八、法律适用与争议解决",
+        ps: [
+          "本协议的订立、履行与解释适用中华人民共和国法律。因本协议产生的争议，双方应先友好协商；协商不成的，任一方可向本平台运营方所在地有管辖权的人民法院提起诉讼。",
+        ],
+      },
+      {
+        h: "九、联系我们",
+        ps: ['如对本协议有任何疑问，或需要账号、订单相关协助，请联系：<a href="mailto:solyoungwork@gmail.com">solyoungwork@gmail.com</a>。'],
+      },
+    ],
+  },
+  privacy: {
+    title: "隐私政策",
+    eyebrow: "个人信息保护",
+    intro: "我们深知个人信息对你的重要性。本政策说明你在使用 LunaSol 时，我们如何收集、使用、存储和保护你的个人信息。",
+    sections: [
+      {
+        h: "一、我们收集的信息",
+        list: [
+          "账号信息：邮箱地址，用于接收登录验证码、订单与售后通知。",
+          "验证码与登录安全信息：验证码哈希值、发送与校验时间、请求 IP 地址，用于验证码校验、频率限制与防刷风控。",
+          "使用与交易信息：积分余额、解锁记录、收藏记录、订单号、商品名称、金额、支付状态、支付时间及支付宝交易号。",
+          "我们不会收集你的支付宝账号、银行卡号、支付密码等支付敏感信息，支付过程由支付宝按其隐私政策处理。",
+          "本地存储：登录会话令牌保存在你浏览器的 localStorage 中，用于保持登录状态；我们不使用第三方广告 Cookie 或跨站追踪脚本。",
+        ],
+      },
+      {
+        h: "二、信息的使用目的",
+        ps: [
+          "提供账号登录、积分结算、模板解锁、收藏与订单查询等核心功能；进行验证码发送频率限制、异常登录与交易风控；处理售后、投诉与争议；在法律法规允许范围内改进产品体验。",
+          "我们不会出售你的个人信息，也不会将其用于本政策未载明的其他用途。",
+        ],
+      },
+      {
+        h: "三、存储与保护",
+        ps: [
+          "你的数据存储于我们使用的云服务：Cloudflare D1（业务数据）与 KV（封面图存储），站点页面托管于 GitHub Pages，验证码邮件通过阿里云邮件推送发送。",
+          "登录会话默认 30 天后失效；验证码 10 分钟后失效且仅可使用一次；服务端仅保存会话令牌的哈希值。",
+          "我们采取 HTTPS 传输、令牌哈希存储、接口鉴权与频率限制等措施保护数据安全，但互联网环境不存在绝对安全，请妥善保管验证码与登录设备。",
+        ],
+      },
+      {
+        h: "四、信息共享与披露",
+        ps: [
+          "为完成支付、邮件送达与基础托管，我们会在必要范围内由支付宝、阿里云、Cloudflare、GitHub 等第三方按其隐私政策处理相关数据；除法律法规要求或为保护用户与公众安全外，我们不会向其他第三方提供你的个人信息。",
+          "若发生合并、分立或资产转让，我们会要求承继方继续受本政策约束，否则将重新取得你的同意。",
+        ],
+      },
+      {
+        h: "五、你的权利",
+        ps: [
+          '你可以通过客服邮箱联系我们，查询、更正或删除你的账号信息，或申请注销账号。注销后我们将删除或匿名化处理你的个人信息，但法律法规另有规定或为处理争议所必需的除外。联系方式：<a href="mailto:solyoungwork@gmail.com">solyoungwork@gmail.com</a>。',
+        ],
+      },
+      {
+        h: "六、未成年人保护",
+        ps: ["本服务面向设计从业者及成年用户。若你未满 18 周岁，请在监护人陪同与同意下阅读并使用本服务。"],
+      },
+      {
+        h: "七、政策更新",
+        ps: ["我们可能适时更新本政策，更新版本将在本页面发布，并在页面顶部标注更新时间。若你在更新后继续使用本服务，视为接受更新后的政策。"],
+      },
+    ],
+  },
+  refund: {
+    title: "退款说明",
+    eyebrow: "售后政策",
+    intro: "LunaSol 提供虚拟数字内容，请在购买前确认套餐、积分与权益说明。",
+    sections: [
+      {
+        h: "一、虚拟内容说明",
+        ps: [
+          "本平台提供的是虚拟数字内容（积分、模板解锁权限与永久订阅权限），通过邮箱账号交付，一经到账或解锁即可使用，不适用七天无理由退货。",
+        ],
+      },
+      {
+        h: "二、不支持退款的情形",
+        list: [
+          "积分已到账、模板已解锁或永久订阅已开通后，因个人原因（如买错套餐、重复购买、不再需要、AI 生成效果不符合预期等）申请退款。",
+          "因违反《用户协议》被限制或封禁账号。",
+        ],
+      },
+      {
+        h: "三、可联系我们核实处理的情形",
+        list: [
+          "支付宝已扣款，但积分或永久会员未到账。",
+          "同一订单出现重复扣款。",
+          "因平台或支付故障导致已解锁模板无法正常查看，且我们无法在合理时间内修复。",
+        ],
+      },
+      {
+        h: "四、申请方式与处理",
+        ps: [
+          '请使用登录邮箱发送邮件至 <a href="mailto:solyoungwork@gmail.com">solyoungwork@gmail.com</a>，注明订单号、支付时间、支付宝交易号并附支付凭证截图，我们会在核实后尽快处理。',
+          "确需退款的，款项将按原支付渠道退回，具体到账时间以支付宝处理时效为准。",
+        ],
+      },
+      {
+        h: "五、订单与支付说明",
+        ps: [
+          "支付页面有效期为 30 分钟，超时未支付的订单无法继续支付，不影响你重新下单；待支付订单不会扣款。",
+          "如遇支付问题，请保留订单号并及时联系客服，我们会协助核查支付宝交易状态。",
+        ],
+      },
+    ],
+  },
+};
+
+function legalPage(key) {
+  const doc = LEGAL_PAGES[key];
+  if (!doc) return (location.hash = "#/");
+  setTitle(doc.title);
+  state.routeSeq++;
+  $("#app").innerHTML = `<article class="doc-page">
+    <a class="doc-back" href="#/">${ico("chev")} 返回首页</a>
+    <header class="doc-head">
+      <span class="eyebrow small"><span class="dot"></span>${esc(doc.eyebrow)}</span>
+      <h1>${esc(doc.title)}</h1>
+      <p class="doc-meta">${esc(doc.intro)}</p>
+      <p class="doc-updated">最后更新与生效日期：2026 年 12 月 25 日</p>
+    </header>
+    <div class="doc-body">${doc.sections
+      .map(
+        (s) =>
+          `<section class="doc-sec">${s.h ? `<h2>${esc(s.h)}</h2>` : ""}${(s.ps || [])
+            .map((p) => `<p>${p}</p>`)
+            .join("")}${s.list ? `<ul>${s.list.map((li) => `<li>${li}</li>`).join("")}</ul>` : ""}</section>`,
+      )
+      .join("")}</div>
+  </article>`;
 }
 
 async function route() {
@@ -1441,17 +1682,22 @@ async function route() {
   const [path, qs] = h.split("?");
   const q = new URLSearchParams(qs || "");
   const seg = path.split("/");
+  if (seg[0] !== "login") state.loginNext = "";
   if (seg[0] === "category") category(decodeURIComponent(seg[1] || "all"), q.get("q") || "", q.get("sort") || "hot");
-  else if (seg[0] === "template") detail(seg[1]);
+  else if (seg[0] === "template") detail(decodeURIComponent(seg[1] || ""));
   else if (seg[0] === "pricing") pricingPage();
-  else if (seg[0] === "login") login();
+  else if (seg[0] === "login") login(q.get("next") || "");
   else if (seg[0] === "me") me(q.get("order") || "");
   else if (seg[0] === "admin") admin();
+  else if (seg[0] === "terms" || seg[0] === "privacy" || seg[0] === "refund") legalPage(seg[0]);
   else home();
   scrollTo(0, 0);
 }
 
 async function boot() {
+  // 兼容路径式入口（如 /templates/12/ 预渲染页跳回或直接访问），统一转成 hash 路由
+  const pathHit = location.pathname.match(/^\/templates\/(\d+)\/?$/);
+  if (pathHit && !location.hash) history.replaceState(null, "", "/#/template/" + pathHit[1]);
   $("#app").innerHTML = `<div class="boot-loading"><span class="spinner"></span><p>正在加载 LunaSol…</p></div>`;
   try {
     const [catalog, meRes] = await Promise.all([
@@ -1462,6 +1708,13 @@ async function boot() {
     if (meRes && meRes.user) state.user = meRes.user;
     state.ready = true;
   } catch (e) {
+    // 协议页不依赖接口数据，接口异常时仍可阅读
+    const head = (location.hash.slice(2) || "").split("?")[0].split("/")[0];
+    if (head === "terms" || head === "privacy" || head === "refund") {
+      state.ready = true;
+      route();
+      return;
+    }
     $("#app").innerHTML = errorCard("暂时无法连接服务", e.message, '<button class="btn btn-primary" onclick="boot()">重新加载</button>');
     return;
   }

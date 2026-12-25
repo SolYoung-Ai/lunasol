@@ -256,6 +256,28 @@ body.nav-open .menu-btn span:nth-child(3){transform:translateY(-5.8px) rotate(-4
 .lock-price span{font-size:12px;color:var(--muted)}
 .lock-actions{display:flex;gap:10px;flex-wrap:wrap;margin-bottom:10px}
 .fav-btn.active{background:var(--brand-soft);border-color:#ffd3ae;color:var(--brand-dark)}
+.detail-actions{display:flex;align-items:center;gap:8px;flex:0 0 auto}
+.detail-actions .btn{padding:8px 13px;font-size:13px}
+
+/* 协议 / 售后文档页 */
+.doc-page{max-width:840px;margin:0 auto;padding-top:30px}
+.doc-back{display:inline-flex;align-items:center;gap:4px;font-size:13px;color:var(--muted);margin-bottom:18px}
+.doc-back:hover{color:var(--ink)}
+.doc-back .ico{width:14px;height:14px;transform:rotate(180deg)}
+.doc-head{padding:0 4px 22px}
+.doc-head h1{margin:14px 0 10px;font-size:clamp(26px,3.4vw,36px);letter-spacing:-.03em;line-height:1.25}
+.doc-meta{margin:0 0 8px;color:var(--ink-2);font-size:14px;line-height:1.75}
+.doc-updated{margin:0;color:var(--muted);font-size:12.5px}
+.doc-body{background:#fff;border:1px solid var(--line);border-radius:22px;padding:12px 34px 20px;box-shadow:var(--shadow-xs)}
+.doc-sec{padding:22px 0;border-bottom:1px dashed var(--line)}
+.doc-sec:last-child{border-bottom:0}
+.doc-sec h2{margin:0 0 10px;font-size:16px;font-weight:700;letter-spacing:-.01em}
+.doc-sec p{margin:0 0 10px;font-size:14px;line-height:1.85;color:var(--ink-2)}
+.doc-sec p:last-child{margin-bottom:0}
+.doc-sec ul{margin:0;padding-left:20px;display:flex;flex-direction:column;gap:8px}
+.doc-sec li{font-size:14px;line-height:1.8;color:var(--ink-2)}
+.doc-body a{color:var(--brand-dark);font-weight:600}
+.doc-body a:hover{text-decoration:underline}
 
 /* 适用 AI 工具 */
 .ai-compat{margin-top:18px;padding:16px 18px 14px;background:#fff;border:1px solid var(--line);border-radius:18px;box-shadow:var(--shadow-xs)}
@@ -302,6 +324,9 @@ body.nav-open .menu-btn span:nth-child(3){transform:translateY(-5.8px) rotate(-4
 .auth-form-panel .btn-block{margin-top:8px;padding-top:14px;padding-bottom:14px}
 .auth-note{display:flex;align-items:center;justify-content:center;gap:6px;margin:18px 0 0;font-size:12px;color:var(--muted)}
 .auth-note .ico{width:13px;height:13px}
+.auth-consent{margin:10px 0 0;text-align:center;font-size:12px;color:var(--muted);line-height:1.7}
+.auth-consent a{color:var(--ink-2);font-weight:600;text-decoration:underline;text-underline-offset:2px}
+.auth-consent a:hover{color:var(--brand-dark)}
 
 /* Profile / me */
 .profile-card{display:flex;align-items:center;gap:22px;flex-wrap:wrap;margin-top:32px;padding:26px 28px;background:#fff;border:1px solid var(--line);border-radius:24px;box-shadow:var(--shadow-xs)}
@@ -444,6 +469,9 @@ tbody tr:hover td{background:#fcfcfd}
 .footer-inner p{margin:0;color:var(--muted);font-size:12.5px}
 .footer-links{display:flex;gap:18px;font-size:13px;color:#5b6070}
 .footer-links a:hover{color:var(--ink)}
+.footer-legal{display:flex;flex-wrap:wrap;align-items:center;gap:6px 8px;margin-top:16px;padding-top:14px;border-top:1px dashed var(--line);font-size:12px;color:var(--muted)}
+.footer-legal a:hover{color:var(--ink)}
+.footer-dot{color:#c6c9d1}
 .toast{position:fixed;left:50%;bottom:30px;transform:translateX(-50%);z-index:100;display:flex;align-items:center;gap:8px;background:rgba(11,13,18,.94);color:#fff;padding:11px 20px;border-radius:999px;font-size:13.5px;font-weight:500;box-shadow:0 14px 40px rgba(0,0,0,.22);animation:toastIn .2s ease;white-space:nowrap;max-width:calc(100vw - 32px)}
 .toast .ico{width:15px;height:15px;color:#4ade80}
 @keyframes toastIn{from{opacity:0;transform:translate(-50%,10px)}to{opacity:1;transform:translate(-50%,0)}}
@@ -497,6 +525,11 @@ tbody tr:hover td{background:#fcfcfd}
   .lock-actions .btn{flex:1}
   .ai-compat{padding:14px 14px 12px}
   .detail-head .fav-btn{padding:7px 11px}
+  .detail-actions .btn{padding:7px 10px}
+  .detail-head{flex-wrap:wrap;gap:8px}
+  .doc-page{padding-top:20px}
+  .doc-body{padding:8px 20px 14px;border-radius:18px}
+  .doc-sec{padding:18px 0}
   .info-grid{grid-template-columns:1fr}
   .form-grid{grid-template-columns:1fr}
   .auth-wrap{padding:24px 0 0}
