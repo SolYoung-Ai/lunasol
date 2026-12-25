@@ -18,6 +18,11 @@ database_name = "lunasol-db"
 database_id = "e8910466-7563-4f73-b613-388b4ce7a701"
 migrations_dir = "migrations"
 
+# 模板封面图存储（后台图片上传，Worker 通过 /api/media/<key> 读取并做边缘缓存）
+[[kv_namespaces]]
+binding = "MEDIA"
+id = "1732ef34663f4faa96ba13b9a84c6306"
+
 [vars]
 # 管理员邮箱（逗号分隔，需先用该邮箱走验证码登录）
 ADMIN_EMAILS = "solyoungwork@gmail.com"

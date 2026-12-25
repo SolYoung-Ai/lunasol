@@ -6,7 +6,7 @@
 
 - 极简响应式单页站，12 个分类各 1 条示例模板（内容与封面图仍为占位，待 SolYoung 提供真实内容后在后台替换）
 - 前端：GitHub Pages 静态站点（`index.html` / `style.css` / `app.js` / `config.js`）
-- 后端：Cloudflare Worker `lunasol-api`（`server/`）+ D1 数据库 `lunasol-db`
+- 后端：Cloudflare Worker `lunasol-api`（`server/`）+ D1 数据库 `lunasol-db` + KV 命名空间 `lunasol-media`（模板封面图存储）
 - 已上线地址：
   - 站点：https://lunasol.work （GitHub Pages 自定义域名，根目录 `CNAME`）
   - API：https://lunasol-api.solyoung.top
@@ -16,6 +16,7 @@
   2. 支付宝电脑/手机网站支付下单 + 异步回调 RSA2 验签，金额/应用校验，幂等到账：积分包发积分、299 元开通永久会员
   3. D1 持久化：users / sessions / email_codes / templates / categories / unlocks / favorites / orders；前端仅存会话 token
   4. 后台管理员鉴权（`ADMIN_EMAILS` 白名单）：模板增删改、分类管理、订单查看
+  5. 后台内容发布工作流：模板库 + 编辑器双栏、搜索筛选；封面图支持点击/拖拽上传（KV 图床 `GET /api/media/<key>`，JPG/PNG/WebP/GIF/AVIF，≤5MB，文件头校验 + 边缘长缓存），也可粘贴外链；提示词字数统计、草稿校验、前台预览
 - 待办：配置支付宝密钥后启用支付（见下方「上线密钥」）；模板真实内容待 SolYoung 提供后在后台替换
 
 ## 页面
@@ -29,10 +30,11 @@
 ```
 index.html / style.css / app.js / config.js   前端（config.js 配置 API 地址）
 server/
-  wrangler.toml      Worker 配置（D1、路由、环境变量）
+  wrangler.toml      Worker 配置（D1、KV、路由、环境变量）
   migrations/        0001_init.sql 建表 · 0002_seed.sql 初始分类与 12 条示例模板
   src/index.js       Worker 入口
   src/app.js         路由与业务接口
+  src/media.js       封面图类型嗅探、key 校验与生成
   src/aliyun.js      阿里云 DirectMail 发信与签名
   src/alipay.js      支付宝 RSA2 签名/验签与下单链接
   src/util.js        哈希、校验、金额解析等
@@ -42,11 +44,11 @@ server/
 
 ## API 一览
 
-- 公开：`GET /api/catalog`、`GET /api/templates/:id`（未解锁不含提示词）、`GET /api/pay/alipay/return`
+- 公开：`GET /api/catalog`、`GET /api/templates/:id`（未解锁不含提示词）、`GET /api/pay/alipay/return`、`GET /api/media/:key`（封面图，长缓存）
 - 登录：`POST /api/auth/email-code`、`POST /api/auth/verify`、`POST /api/auth/logout`
 - 用户：`GET /api/me`、`POST /api/templates/:id/unlock`、`POST /api/templates/:id/favorite`
 - 支付：`POST /api/orders`、`GET /api/orders/:id`、`POST /api/pay/alipay/notify`（支付宝回调）
-- 后台（需管理员会话）：`GET/POST /api/admin/templates`、`PUT/DELETE /api/admin/templates/:id`、`GET/POST /api/admin/categories`、`PUT/DELETE /api/admin/categories/:id`、`GET /api/admin/orders`
+- 后台（需管理员会话）：`GET/POST /api/admin/templates`、`PUT/DELETE /api/admin/templates/:id`、`GET/POST /api/admin/categories`、`PUT/DELETE /api/admin/categories/:id`、`GET /api/admin/orders`、`POST /api/admin/media`（multipart 上传封面图，返回 `/api/media/...`）
 
 ## 本地开发
 
@@ -101,8 +103,8 @@ npx wrangler deploy
 
 1. 用 `ADMIN_EMAILS` 中的邮箱在 `/#/login` 走验证码登录
 2. 导航出现「后台」，进入 `/#/admin`
-3. 模板管理：新增/编辑/删除模板（标题、分类、工具、10–50 积分、封面图 URL 或站内相对路径、中英文提示词、参数、技巧）
-4. 分类管理：新增/编辑/删除分类（有模板的分类不可删）；订单查看：全部订单与用户邮箱、支付状态
+3. 模板管理：左侧模板库支持搜索与按分类筛选；右侧编辑器分「基础信息 / 封面图 / 提示词内容」三段，可点击或拖拽上传封面（自动进图床）、粘贴外链、查看 4:3 预览、字数统计，保存后立即发布并可一键前台预览
+4. 分类管理：左侧分类列表 + 右侧表单（有模板的分类不可删除）；订单管理：按状态筛选与搜索订单号/邮箱/商品
 
 ## 域名与 DNS
 
@@ -120,4 +122,4 @@ npx wrangler deploy
 
 ## 模板真实内容
 
-当前 D1 中仍是 12 条占位示例模板（不编造真实内容）。SolYoung 提供真实提示词与封面图后，直接通过后台逐条编辑替换；封面图支持外部 URL 或随前端一起放在仓库的站内相对路径。
+当前 D1 中仍是 12 条占位示例模板（不编造真实内容）。SolYoung 提供真实提示词与封面图后，直接通过后台逐条编辑替换；封面图可在后台直接上传（存入 KV 图床 `lunasol-media`，通过 `/api/media/...` 访问），也支持外部 URL 或仓库内站内相对路径。

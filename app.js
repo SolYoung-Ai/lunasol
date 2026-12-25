@@ -33,6 +33,12 @@ const ICONS = {
   close: '<path d="m6 6 12 12M18 6 6 18"/>',
   box: '<path d="M4 8.5 12 4l8 4.5v7L12 20l-8-4.5v-7z"/><path d="m4 8.5 8 4.5 8-4.5"/><path d="M12 13v7"/>',
   image: '<rect x="3" y="4" width="18" height="16" rx="3"/><circle cx="8.5" cy="9.5" r="1.5"/><path d="m21 16-4.5-4.5L7 20"/>',
+  refresh: '<path d="M20 11a8 8 0 1 0-2.4 5.8"/><path d="M20 5v6h-6"/>',
+  plus: '<path d="M12 5v14M5 12h14"/>',
+  edit: '<path d="M4 20h4L18.5 9.5l-4-4L4 16v4z"/><path d="m13.5 6.5 4 4"/>',
+  trash: '<path d="M4 7h16"/><path d="M9 7V5h6v2"/><path d="M6.5 7l1 12h9l1-12"/>',
+  upload: '<path d="M12 16V4"/><path d="m7.5 8.5 4.5-4.5 4.5 4.5"/><path d="M5 20h14"/>',
+  eye: '<path d="M2.5 12S6 6 12 6s9.5 6 9.5 6-3.5 6-9.5 6-9.5-6-9.5-6z"/><circle cx="12" cy="12" r="2.6"/>',
 };
 function ico(name, cls = "") {
   return `<svg class="ico ${cls}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${ICONS[name] || ""}</svg>`;
@@ -62,14 +68,15 @@ function clearAuth() {
 
 async function api(path, opts = {}) {
   const headers = {};
-  if (opts.body !== undefined) headers["Content-Type"] = "application/json";
+  const isForm = typeof FormData !== "undefined" && opts.body instanceof FormData;
+  if (opts.body !== undefined && !isForm) headers["Content-Type"] = "application/json";
   if (state.token) headers.Authorization = "Bearer " + state.token;
   let res;
   try {
     res = await fetch(API + path, {
       method: opts.method || "GET",
       headers,
-      body: opts.body !== undefined ? JSON.stringify(opts.body) : undefined,
+      body: opts.body === undefined ? undefined : isForm ? opts.body : JSON.stringify(opts.body),
     });
   } catch {
     throw new Error("网络异常，请稍后重试");
@@ -134,8 +141,14 @@ function coverBg(t) {
   const color = safeColor(t.color);
   return `background:linear-gradient(135deg,${color},${color}99)`;
 }
+// 后台从图床接口上传的图片存为站内相对路径（/api/media/…），展示时拼上 API 域名
+function mediaUrl(u) {
+  const s = String(u || "").trim();
+  return s.startsWith("/api/media/") ? API + s : s;
+}
 function coverHtml(t, extra = "") {
-  const inner = t.cover ? `<img src="${esc(t.cover)}" alt="${esc(t.title)}" loading="lazy">` : esc(t.icon || "");
+  const src = mediaUrl(t.cover);
+  const inner = src ? `<img src="${esc(src)}" alt="${esc(t.title)}" loading="lazy">` : esc(t.icon || "");
   return `<div class="cover ${extra}" style="${coverBg(t)}">${inner}</div>`;
 }
 function card(t) {
@@ -811,7 +824,8 @@ async function admin() {
   setTitle("后台管理");
   if (!state.user) return adminNotice("请先使用管理员邮箱登录");
   if (!state.user.isAdmin) return adminNotice(`当前账号（${state.user.email}）无管理员权限`);
-  $("#app").innerHTML = loadingBlock("加载后台数据…");
+  const prev = state.admin || {};
+  if (!state.admin) $("#app").innerHTML = loadingBlock("加载后台数据…");
   try {
     const [tplRes, catRes, ordRes, catalog] = await Promise.all([
       api("/api/admin/templates"),
@@ -825,8 +839,14 @@ async function admin() {
       templates: tplRes.templates,
       categories: catRes.categories,
       orders: ordRes.orders,
+      tab: prev.tab || "templates",
       editingTpl: null,
       editingCat: null,
+      tplQuery: prev.tplQuery || "",
+      tplCat: "",
+      orderQuery: "",
+      orderStatus: "",
+      coverUploading: false,
     };
     renderAdmin();
   } catch (e) {
@@ -835,44 +855,431 @@ async function admin() {
     $("#app").innerHTML = errorCard("加载失败", e.message, '<button class="btn btn-ghost" onclick="admin()">重试</button>');
   }
 }
+function setAdminTab(tab) {
+  if (!state.admin || state.admin.tab === tab) return;
+  state.admin.tab = tab;
+  renderAdmin();
+}
 function renderAdmin() {
-  const { templates, categories, orders } = state.admin;
-  const catOpts = categories.map((c) => `<option value="${esc(c.id)}">${esc(c.name)}</option>`).join("");
+  const { templates, categories, orders, tab } = state.admin;
   const paidCount = orders.filter((o) => o.status === "paid").length;
   const totalUnlocks = templates.reduce((s, t) => s + (t.unlocks || 0), 0);
-  const tplRows = templates
-    .map(
-      (t) =>
-        `<tr>
-          <td class="mono">#${t.id}</td>
-          <td>${esc(t.title)}</td>
-          <td>${esc(t.catName)}</td>
-          <td>${t.points}</td>
-          <td>${t.unlocks}</td>
-          <td>${t.favs}</td>
-          <td><div class="admin-actions"><button class="btn btn-ghost btn-xs" onclick="editTpl(${t.id})">编辑</button><button class="btn btn-ghost btn-xs" onclick="delTpl(${t.id})">删除</button></div></td>
-        </tr>`,
-    )
+  const totalFavs = templates.reduce((s, t) => s + (t.favs || 0), 0);
+  const withCover = templates.filter((t) => t.cover).length;
+  $("#app").innerHTML = `
+  <div class="page-head admin-head">
+    <div><span class="eyebrow small"><span class="dot"></span>Admin Console</span><h1>内容后台</h1><p>管理员 ${esc(
+      state.user.email,
+    )} · 模板发布、分类与订单管理</p></div>
+    <div class="admin-head-actions">
+      <button class="btn btn-ghost btn-sm" type="button" onclick="admin()">${ico("refresh")} 刷新</button>
+      <a class="btn btn-ghost btn-sm" href="#/category/all">${ico("eye")} 查看前台</a>
+    </div>
+  </div>
+  <div class="stat-grid admin-stats">
+    <div class="stat-card"><div class="stat-top"><span>模板总数</span><i class="stat-ico">${ico("box")}</i></div><strong>${templates.length}</strong><small>${withCover} 个已配封面</small></div>
+    <div class="stat-card"><div class="stat-top"><span>分类总数</span><i class="stat-ico">${ico("sparkle")}</i></div><strong>${categories.length}</strong><small>前台按分类展示</small></div>
+    <div class="stat-card"><div class="stat-top"><span>订单总数</span><i class="stat-ico">${ico("coin")}</i></div><strong>${orders.length}</strong><small>已支付 ${paidCount} 笔</small></div>
+    <div class="stat-card"><div class="stat-top"><span>累计解锁</span><i class="stat-ico">${ico("unlock")}</i></div><strong>${totalUnlocks}</strong><small>累计收藏 ${totalFavs}</small></div>
+  </div>
+  <div class="admin-tabs" role="tablist">
+    <button type="button" role="tab" class="${tab === "templates" ? "on" : ""}" onclick="setAdminTab('templates')">${ico("box")} 模板管理<span class="tab-count">${templates.length}</span></button>
+    <button type="button" role="tab" class="${tab === "categories" ? "on" : ""}" onclick="setAdminTab('categories')">${ico("sparkle")} 分类管理<span class="tab-count">${categories.length}</span></button>
+    <button type="button" role="tab" class="${tab === "orders" ? "on" : ""}" onclick="setAdminTab('orders')">${ico("clock")} 订单管理<span class="tab-count">${orders.length}</span></button>
+  </div>
+  ${
+    tab === "templates"
+      ? `<div class="tpl-layout">
+    <aside class="admin-panel tpl-side">
+      <div class="tpl-side-head">
+        <div><h3>模板库</h3><p id="tpl-count-text">${tplCountText()}</p></div>
+        <button class="btn btn-dark btn-sm" type="button" onclick="newTpl()">${ico("plus")} 新建模板</button>
+      </div>
+      <div class="tpl-filters">
+        <div class="inline-search">${ico("search")}<input id="tpl-q" type="search" placeholder="搜索标题 / 适用工具" value="${esc(
+          state.admin.tplQuery,
+        )}" oninput="setTplQuery(this.value)" autocomplete="off"></div>
+        <select id="tpl-cat-filter" aria-label="按分类筛选" onchange="setTplCat(this.value)"><option value="">全部分类</option>${categories
+          .map((c) => `<option value="${esc(c.id)}" ${state.admin.tplCat === c.id ? "selected" : ""}>${esc(c.icon ? c.icon + " " : "")}${esc(c.name)}</option>`)
+          .join("")}</select>
+      </div>
+      <div class="tpl-list" id="tpl-list">${tplListHtml()}</div>
+    </aside>
+    <section class="admin-panel tpl-editor" id="tpl-editor">${tplEditorHtml()}</section>
+  </div>`
+      : tab === "categories"
+        ? `<div class="cat-layout">
+    <section class="admin-panel">
+      <div class="panel-head"><div><h3>分类列表</h3><p>共 ${categories.length} 个分类 · 有模板的分类不可删除</p></div><button class="btn btn-dark btn-sm" type="button" onclick="resetCatForm()">${ico(
+        "plus",
+      )} 新增分类</button></div>
+      <div class="cat-list" id="cat-list">${catListHtml()}</div>
+    </section>
+    <section class="admin-panel" id="cat-editor">${catEditorHtml()}</section>
+  </div>`
+        : orderTabHtml()
+  }`;
+}
+
+/* ---- 模板列表 / 编辑器 ---- */
+
+function tplCountText() {
+  if (!state.admin) return "";
+  const total = state.admin.templates.length;
+  const n = filteredTemplates().length;
+  return n === total ? `共 ${total} 个模板` : `筛选出 ${n} / ${total} 个模板`;
+}
+function filteredTemplates() {
+  const a = state.admin;
+  if (!a) return [];
+  const q = a.tplQuery.trim().toLowerCase();
+  return a.templates.filter((t) => {
+    if (a.tplCat && t.cat !== a.tplCat) return false;
+    if (!q) return true;
+    return `${t.title} ${t.tool} ${t.catName}`.toLowerCase().includes(q);
+  });
+}
+function tplListHtml() {
+  const a = state.admin;
+  const list = filteredTemplates();
+  if (!list.length) {
+    return `<div class="tpl-empty">${ico("image")}<p>没有符合条件的模板</p><button type="button" class="btn btn-ghost btn-xs" onclick="newTpl()">新建模板</button></div>`;
+  }
+  return list
+    .map((t) => {
+      const src = mediaUrl(t.cover);
+      return `<div class="tpl-item${a.editingTpl === t.id ? " on" : ""}">
+        <button type="button" class="tpl-item-main" onclick="editTpl(${t.id})">
+          <span class="tpl-thumb" style="${coverBg(t)}">${src ? `<img src="${esc(src)}" alt="" loading="lazy">` : esc(t.icon || "")}</span>
+          <span class="tpl-info">
+            <strong>${esc(t.title)}</strong>
+            <small>${esc(t.catName)} · ${esc(t.tool || "通用")} · ${t.points} 积分</small>
+            <small class="tpl-stats">解锁 ${t.unlocks} · 收藏 ${t.favs}</small>
+          </span>
+        </button>
+        <div class="tpl-item-actions">
+          <a class="icon-btn" href="#/template/${t.id}" target="_blank" rel="noopener" title="前台预览" aria-label="前台预览">${ico("eye")}</a>
+          <button type="button" class="icon-btn danger" onclick="delTpl(${t.id})" title="删除模板" aria-label="删除模板">${ico("trash")}</button>
+        </div>
+      </div>`;
+    })
     .join("");
-  const catRows = categories
+}
+function refreshTplList() {
+  const box = $("#tpl-list");
+  if (box) box.innerHTML = tplListHtml();
+  const count = $("#tpl-count-text");
+  if (count) count.textContent = tplCountText();
+}
+function setTplQuery(v) {
+  if (!state.admin) return;
+  state.admin.tplQuery = v;
+  refreshTplList();
+}
+function setTplCat(v) {
+  if (!state.admin) return;
+  state.admin.tplCat = v;
+  refreshTplList();
+}
+function tplEditorHtml() {
+  const a = state.admin;
+  const editing = a.editingTpl ? a.templates.find((x) => x.id === a.editingTpl) : null;
+  const t = editing || { points: 20, cat: a.categories[0] ? a.categories[0].id : "" };
+  const catOpts = a.categories
     .map(
       (c) =>
-        `<tr>
-          <td class="mono">${esc(c.id)}</td>
-          <td>${esc(c.icon)} ${esc(c.name)}</td>
-          <td><span class="status" style="background:${safeColor(c.color)};color:#fff">${esc(c.color)}</span></td>
-          <td>${c.sortOrder}</td>
-          <td>${c.templateCount}</td>
-          <td><div class="admin-actions"><button class="btn btn-ghost btn-xs" onclick="editCat('${esc(
-            c.id,
-          )}')">编辑</button><button class="btn btn-ghost btn-xs" onclick="delCat('${esc(c.id)}')">删除</button></div></td>
-        </tr>`,
+        `<option value="${esc(c.id)}" ${t.cat === c.id ? "selected" : ""}>${esc(c.icon ? c.icon + " " : "")}${esc(c.name)}</option>`,
     )
     .join("");
-  const orderRows = orders
+  const cover = t.cover || "";
+  const toolList = AI_TOOLS.map((x) => `<option value="${esc(x.name)}"></option>`).join("");
+  return `<form id="tpl-form" onsubmit="return saveTpl(event)" novalidate>
+    <div class="editor-head">
+      <div><h3>${editing ? `编辑模板 #${editing.id}` : "发布新模板"}</h3><p>${
+        editing ? "保存后立即更新前台展示内容" : "填写基础信息、上传封面并填写提示词，发布后立即在前台可见"
+      }</p></div>
+      ${editing ? `<a class="btn btn-ghost btn-sm" href="#/template/${editing.id}" target="_blank" rel="noopener">${ico("eye")} 预览</a>` : ""}
+    </div>
+    <div class="editor-section">
+      <h4><span>01</span>基础信息</h4>
+      <div class="form-grid">
+        <label class="field span-2"><span>模板标题 <em>*</em></span><input id="t-title" required maxlength="100" placeholder="例如：电商主图 · 高转化模板" value="${esc(
+          t.title || "",
+        )}"></label>
+        <label class="field"><span>分类 <em>*</em></span><select id="t-cat">${catOpts}</select></label>
+        <label class="field"><span>适用工具</span><input id="t-tool" list="t-tool-list" maxlength="40" placeholder="如：即梦 / Midjourney" value="${esc(
+          t.tool || "",
+        )}"><datalist id="t-tool-list">${toolList}</datalist></label>
+        <label class="field"><span>积分价格（10–50）<em>*</em></span><input id="t-points" type="number" min="10" max="50" step="1" required value="${esc(
+          t.points == null ? 20 : t.points,
+        )}"></label>
+      </div>
+    </div>
+    <div class="editor-section">
+      <h4><span>02</span>封面图</h4>
+      <div class="cover-field">
+        <div class="cover-drop${cover ? " has-img" : ""}" id="cover-drop" role="button" tabindex="0" aria-label="上传封面图"
+          onclick="pickCover()" ondragover="coverDrag(event,true)" ondragleave="coverDrag(event,false)" ondrop="coverDrop(event)"
+          onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();pickCover();}">
+          <div class="cover-preview" id="cover-preview">${
+            cover ? `<img src="${esc(mediaUrl(cover))}" alt="封面预览">` : `<div class="cover-empty">${ico("image")}<span>点击或拖拽图片到此处</span></div>`
+          }</div>
+          <div class="cover-mask" id="cover-mask" hidden><span class="spinner"></span><span>上传中…</span></div>
+        </div>
+        <div class="cover-side">
+          <div class="cover-btns">
+            <button type="button" class="btn btn-dark btn-sm" onclick="pickCover()">${ico("upload")} 选择图片</button>
+            <button type="button" class="btn btn-ghost btn-sm" onclick="clearCover()">移除</button>
+          </div>
+          <p class="muted small">支持 JPG / PNG / WebP / GIF / AVIF，单张 ≤ 5MB，建议 4:3（如 1200×900）。上传后自动保存至图床；不传封面则使用分类图标与主题色占位。</p>
+          <label class="field"><span>或填写图片链接</span><input id="t-cover" maxlength="500" placeholder="https://… 或 /api/media/…" value="${esc(
+            cover,
+          )}" oninput="setCoverPreview(this.value)"></label>
+          <input type="file" id="t-cover-file" accept="image/jpeg,image/png,image/webp,image/gif,image/avif" hidden onchange="uploadCover(this)">
+        </div>
+      </div>
+    </div>
+    <div class="editor-section">
+      <h4><span>03</span>提示词内容</h4>
+      <div class="form-grid">
+        <label class="field span-2"><span>中文提示词 <em>*</em><small class="char-count" id="t-zh-count">${(
+          t.promptZh || ""
+        ).length}/20000</small></span><textarea id="t-zh" required maxlength="20000" rows="5" placeholder="填写完整中文提示词…" oninput="tplCount()">${esc(
+          t.promptZh || "",
+        )}</textarea></label>
+        <label class="field span-2"><span>英文提示词<small class="char-count" id="t-en-count">${(
+          t.promptEn || ""
+        ).length}/20000</small></span><textarea id="t-en" maxlength="20000" rows="5" placeholder="填写英文提示词（可选）…" oninput="tplCount()">${esc(
+          t.promptEn || "",
+        )}</textarea></label>
+        <label class="field"><span>参数建议</span><textarea id="t-params" maxlength="5000" rows="2" placeholder="如：比例 3:4 / 写实风格 / 光线柔和…">${esc(
+          t.params || "",
+        )}</textarea></label>
+        <label class="field"><span>使用技巧</span><textarea id="t-tips" maxlength="5000" rows="2" placeholder="填写使用技巧…">${esc(
+          t.tips || "",
+        )}</textarea></label>
+      </div>
+    </div>
+    <div class="editor-actions">
+      <button class="btn btn-primary btn-lg" type="submit" id="tpl-save-btn">${ico("check")} ${editing ? "保存修改" : "发布模板"}</button>
+      <button type="button" class="btn btn-ghost" onclick="resetTplForm()">${editing ? "取消编辑" : "清空"}</button>
+      <span class="muted small">保存后立即生效</span>
+    </div>
+  </form>`;
+}
+function renderTplEditor() {
+  const box = $("#tpl-editor");
+  if (box) box.innerHTML = tplEditorHtml();
+}
+function tplCount() {
+  const zh = $("#t-zh");
+  const en = $("#t-en");
+  const zc = $("#t-zh-count");
+  const ec = $("#t-en-count");
+  if (zh && zc) zc.textContent = `${zh.value.length}/20000`;
+  if (en && ec) ec.textContent = `${en.value.length}/20000`;
+}
+function newTpl() {
+  if (!state.admin) return;
+  state.admin.editingTpl = null;
+  refreshTplList();
+  renderTplEditor();
+  const title = $("#t-title");
+  if (title) title.focus({ preventScroll: true });
+  const editor = $("#tpl-editor");
+  if (editor && window.innerWidth <= 980) editor.scrollIntoView({ behavior: "smooth", block: "start" });
+}
+
+/* ---- 封面上传 ---- */
+
+const COVER_TYPES = ["image/jpeg", "image/png", "image/webp", "image/gif", "image/avif"];
+const COVER_MAX_BYTES = 5 * 1024 * 1024;
+
+function setCoverPreview(url) {
+  const preview = $("#cover-preview");
+  const drop = $("#cover-drop");
+  if (!preview || !drop) return;
+  const src = mediaUrl(url);
+  if (src) {
+    preview.innerHTML = `<img src="${esc(src)}" alt="封面预览">`;
+    drop.classList.add("has-img");
+  } else {
+    preview.innerHTML = `<div class="cover-empty">${ico("image")}<span>点击或拖拽图片到此处</span></div>`;
+    drop.classList.remove("has-img");
+  }
+}
+function pickCover() {
+  if (state.admin && state.admin.coverUploading) return;
+  const input = $("#t-cover-file");
+  if (input) input.click();
+}
+function coverDrag(e, on) {
+  if (!e) return;
+  e.preventDefault();
+  const drop = $("#cover-drop");
+  if (drop) drop.classList.toggle("dragging", !!on);
+}
+function coverDrop(e) {
+  if (!e) return;
+  e.preventDefault();
+  coverDrag(e, false);
+  const file = e.dataTransfer && e.dataTransfer.files && e.dataTransfer.files[0];
+  if (file) uploadCoverFile(file);
+}
+function clearCover() {
+  if (state.admin && state.admin.coverUploading) return;
+  const input = $("#t-cover");
+  if (input) input.value = "";
+  setCoverPreview("");
+}
+function uploadCover(input) {
+  const file = input && input.files && input.files[0];
+  if (input) input.value = "";
+  if (file) uploadCoverFile(file);
+}
+async function uploadCoverFile(file) {
+  if (!file) return;
+  if (!COVER_TYPES.includes(file.type)) return toast("仅支持 JPG / PNG / WebP / GIF / AVIF 图片");
+  if (file.size > COVER_MAX_BYTES) return toast("图片不能超过 5MB");
+  const a = state.admin;
+  if (!a || a.coverUploading) return;
+  a.coverUploading = true;
+  const prev = $("#t-cover") ? $("#t-cover").value : "";
+  const drop = $("#cover-drop");
+  const mask = $("#cover-mask");
+  const blob = URL.createObjectURL(file);
+  setCoverPreview(blob);
+  if (mask) mask.hidden = false;
+  if (drop) drop.classList.add("uploading");
+  const fd = new FormData();
+  fd.append("file", file);
+  try {
+    const res = await api("/api/admin/media", { method: "POST", body: fd });
+    if (!state.admin || state.admin !== a) return;
+    const input = $("#t-cover");
+    if (input) input.value = res.url;
+    setCoverPreview(res.url);
+    toast("封面上传成功");
+  } catch (err) {
+    if (state.admin === a) setCoverPreview(prev);
+    if (err.status === 401) return (location.hash = "#/login");
+    toast(err.message);
+  } finally {
+    URL.revokeObjectURL(blob);
+    a.coverUploading = false;
+    if (mask) mask.hidden = true;
+    if (drop) drop.classList.remove("uploading");
+  }
+}
+
+/* ---- 分类管理 ---- */
+
+function catListHtml() {
+  const { categories, editingCat } = state.admin;
+  if (!categories.length) return `<div class="tpl-empty">${ico("sparkle")}<p>暂无分类，点击右上角新增</p></div>`;
+  return categories
     .map(
-      (o) =>
-        `<tr>
+      (c) => `<div class="cat-item${editingCat === c.id ? " on" : ""}">
+        <span class="cat-badge" style="background:${safeColor(c.color)}">${esc(c.icon || "◆")}</span>
+        <span class="cat-meta"><strong>${esc(c.name)}</strong><small><code>${esc(c.id)}</code> · 排序 ${c.sortOrder} · ${c.templateCount} 个模板</small></span>
+        <button type="button" class="icon-btn" onclick="editCat('${esc(c.id)}')" title="编辑分类" aria-label="编辑分类">${ico("edit")}</button>
+        <button type="button" class="icon-btn danger" onclick="delCat('${esc(c.id)}')" title="${c.templateCount > 0 ? "有模板的分类不可删除" : "删除分类"}" aria-label="删除分类" ${
+          c.templateCount > 0 ? "disabled" : ""
+        }>${ico("trash")}</button>
+      </div>`,
+    )
+    .join("");
+}
+function catEditorHtml() {
+  const a = state.admin;
+  const editing = a.editingCat ? a.categories.find((c) => c.id === a.editingCat) : null;
+  const c = editing || {};
+  return `<form onsubmit="return saveCat(event)" novalidate>
+    <div class="editor-head">
+      <div><h3>${editing ? `编辑分类 #${editing.id}` : "新增分类"}</h3><p>${
+        editing ? "分类标识创建后不可修改，名称、图标与颜色可随时调整" : "分类标识创建后不可修改；排序越小越靠前"
+      }</p></div>
+      ${editing ? `<button type="button" class="btn btn-ghost btn-sm" onclick="resetCatForm()">${ico("plus")} 新增分类</button>` : ""}
+    </div>
+    <div class="form-grid">
+      <label class="field span-2"><span>分类标识（2–32 位小写字母 / 数字 / -）</span><input id="c-id" ${
+        editing ? "disabled" : ""
+      } required placeholder="如：poster" maxlength="32" value="${esc(c.id || "")}"></label>
+      <label class="field"><span>分类名称 <em>*</em></span><input id="c-name" required maxlength="30" placeholder="如：海报设计" value="${esc(
+        c.name || "",
+      )}"></label>
+      <label class="field"><span>图标（emoji）</span><input id="c-icon" maxlength="16" placeholder="如：🎨" value="${esc(c.icon || "")}"></label>
+      <label class="field"><span>颜色</span><div class="color-field"><input id="c-color" maxlength="16" placeholder="#f59e0b" value="${esc(
+        c.color || "",
+      )}" oninput="syncCatColor(this.value)"><input id="c-color-pick" type="color" aria-label="选择颜色" value="${safeColor(
+        c.color || "#f59e0b",
+      )}" oninput="document.getElementById('c-color').value=this.value"></div></label>
+      <label class="field"><span>排序（可留空）</span><input id="c-sort" type="number" min="0" max="9999" placeholder="数字越小越靠前" value="${
+        c.sortOrder == null ? "" : esc(c.sortOrder)
+      }"></label>
+    </div>
+    <div class="editor-actions">
+      <button class="btn btn-primary" type="submit">${ico("check")} 保存分类</button>
+      <button type="button" class="btn btn-ghost" onclick="resetCatForm()">${editing ? "取消编辑" : "清空"}</button>
+    </div>
+  </form>`;
+}
+function syncCatColor(v) {
+  const pick = $("#c-color-pick");
+  if (pick && /^#[0-9a-fA-F]{6}$/.test(v)) pick.value = v;
+}
+function refreshCatViews() {
+  const list = $("#cat-list");
+  if (list) list.innerHTML = catListHtml();
+  const editor = $("#cat-editor");
+  if (editor) editor.innerHTML = catEditorHtml();
+}
+
+/* ---- 订单管理 ---- */
+
+function orderTabHtml() {
+  const { orders, orderQuery, orderStatus } = state.admin;
+  const paid = orders.filter((o) => o.status === "paid");
+  const pending = orders.filter((o) => o.status === "pending");
+  const paidAmount = paid.reduce((s, o) => s + Number(o.price || 0), 0);
+  const segs = [
+    ["", "全部"],
+    ["paid", "已支付"],
+    ["pending", "待支付"],
+    ["closed", "已关闭"],
+  ];
+  return `<section class="admin-panel">
+    <div class="panel-head"><div><h3>订单记录</h3><p>共 ${orders.length} 笔 · 已支付 ${paid.length} 笔 · 待支付 ${pending.length} 笔 · 已支付金额 ¥${paidAmount.toFixed(
+      2,
+    )}</p></div></div>
+    <div class="tpl-filters order-filters">
+      <div class="inline-search">${ico("search")}<input id="order-q" type="search" placeholder="搜索订单号 / 邮箱 / 商品" value="${esc(
+        orderQuery,
+      )}" oninput="setOrderQuery(this.value)" autocomplete="off"></div>
+      <div class="seg" id="order-seg">${segs
+        .map(
+          ([val, label]) =>
+            `<button type="button" data-status="${val}" class="${orderStatus === val ? "on" : ""}" onclick="setOrderStatus('${val}')">${label}</button>`,
+        )
+        .join("")}</div>
+    </div>
+    <div id="order-list">${orderTableHtml()}</div>
+  </section>`;
+}
+function orderTableHtml() {
+  const a = state.admin;
+  const q = a.orderQuery.trim().toLowerCase();
+  const list = a.orders.filter((o) => {
+    if (a.orderStatus && o.status !== a.orderStatus) return false;
+    if (!q) return true;
+    return `${o.id} ${o.email} ${o.name}`.toLowerCase().includes(q);
+  });
+  if (!list.length) return `<div class="tpl-empty">${ico("clock")}<p>没有符合条件的订单</p></div>`;
+  return `<div class="table-wrap"><table>
+    <thead><tr><th>订单号</th><th>用户</th><th>商品</th><th>金额</th><th>状态</th><th>时间</th></tr></thead>
+    <tbody>${list
+      .map(
+        (o) => `<tr>
           <td class="mono">${esc(o.id)}</td>
           <td>${esc(o.email)}</td>
           <td>${esc(o.name)}</td>
@@ -880,138 +1287,91 @@ function renderAdmin() {
           <td>${statusBadge(o.status)}</td>
           <td class="muted">${esc(o.time)}</td>
         </tr>`,
-    )
-    .join("");
-  $("#app").innerHTML = `
-  <div class="page-head">
-    <div><span class="eyebrow small"><span class="dot"></span>Admin</span><h1>后台管理</h1><p>管理员 ${esc(
-      state.user.email,
-    )} · 模板内容、分类与订单管理</p></div>
-  </div>
-  <div class="stat-grid">
-    <div class="stat-card"><span>模板总数</span><strong>${templates.length}</strong></div>
-    <div class="stat-card"><span>分类总数</span><strong>${categories.length}</strong></div>
-    <div class="stat-card"><span>订单总数</span><strong>${orders.length}</strong><small>已支付 ${paidCount} 笔</small></div>
-    <div class="stat-card"><span>累计解锁</span><strong>${totalUnlocks}</strong></div>
-  </div>
-
-  <section class="section" style="margin-top:32px">
-    <div class="section-head"><div><h2>模板管理</h2><p>新增或编辑模板内容、积分价格与封面图</p></div></div>
-    <form class="panel" onsubmit="return saveTpl(event)">
-      <div class="panel-head"><div><h3 id="tpl-form-title">新增模板</h3><p>封面图支持外部 URL 或随前端放置的站内相对路径，可留空使用图标封面</p></div></div>
-      <input type="hidden" id="tid" value="">
-      <div class="form-grid">
-        <label class="field span-2"><span>标题</span><input id="t-title" required placeholder="例如：电商主图 · 高转化模板" maxlength="100"></label>
-        <label class="field"><span>分类</span><select id="t-cat">${catOpts}</select></label>
-        <label class="field"><span>适用工具</span><input id="t-tool" placeholder="如：即梦 / Midjourney" maxlength="40"></label>
-        <label class="field"><span>积分价格（10–50）</span><input id="t-points" type="number" min="10" max="50" value="20" required placeholder="10–50"></label>
-        <label class="field"><span>封面图 URL / 站内路径</span><input id="t-cover" placeholder="可留空" maxlength="500"></label>
-        <label class="field span-2"><span>中文提示词</span><textarea id="t-zh" required rows="4" placeholder="填写中文提示词"></textarea></label>
-        <label class="field span-2"><span>英文提示词</span><textarea id="t-en" rows="4" placeholder="填写英文提示词"></textarea></label>
-        <label class="field"><span>参数建议</span><input id="t-params" placeholder="如：比例 3:4 / 写实风格" maxlength="5000"></label>
-        <label class="field"><span>使用技巧</span><input id="t-tips" placeholder="填写使用技巧" maxlength="5000"></label>
-      </div>
-      <div class="form-actions">
-        <button class="btn btn-primary" type="submit">保存模板</button>
-        <button type="button" class="btn btn-ghost" onclick="resetTplForm()">清空</button>
-      </div>
-    </form>
-    <div class="admin-table-wrap"><div class="table-wrap"><table>
-      <thead><tr><th>ID</th><th>标题</th><th>分类</th><th>积分</th><th>解锁</th><th>收藏</th><th>操作</th></tr></thead>
-      <tbody>${tplRows || '<tr><td colspan="7" class="muted">暂无模板</td></tr>'}</tbody>
-    </table></div></div>
-  </section>
-
-  <section class="section">
-    <div class="section-head"><div><h2>分类管理</h2><p>维护分类名称、图标、颜色与排序；有模板的分类不可删除</p></div></div>
-    <form class="panel" onsubmit="return saveCat(event)">
-      <div class="panel-head"><div><h3 id="cat-form-title">新增分类</h3><p>分类标识用于模板归类，创建后不可修改</p></div></div>
-      <div class="form-grid">
-        <label class="field"><span>分类标识（小写字母 / 数字 / -）</span><input id="c-id" placeholder="如：poster" maxlength="32"></label>
-        <label class="field"><span>分类名称</span><input id="c-name" required placeholder="如：海报设计" maxlength="30"></label>
-        <label class="field"><span>图标（emoji）</span><input id="c-icon" placeholder="如：🎨" maxlength="16"></label>
-        <label class="field"><span>颜色（十六进制）</span><input id="c-color" placeholder="如：#f59e0b" maxlength="16"></label>
-        <label class="field"><span>排序（可留空）</span><input id="c-sort" type="number" min="0" max="9999" placeholder="数字越小越靠前"></label>
-      </div>
-      <div class="form-actions">
-        <button class="btn btn-primary" type="submit">保存分类</button>
-        <button type="button" class="btn btn-ghost" onclick="resetCatForm()">清空</button>
-      </div>
-    </form>
-    <div class="admin-table-wrap"><div class="table-wrap"><table>
-      <thead><tr><th>标识</th><th>名称</th><th>颜色</th><th>排序</th><th>模板数</th><th>操作</th></tr></thead>
-      <tbody>${catRows || '<tr><td colspan="6" class="muted">暂无分类</td></tr>'}</tbody>
-    </table></div></div>
-  </section>
-
-  <section class="section">
-    <div class="section-head"><div><h2>订单查看</h2><p>最近 ${orders.length} 笔订单及支付状态</p></div></div>
-    <div class="admin-table-wrap"><div class="table-wrap"><table>
-      <thead><tr><th>订单号</th><th>用户</th><th>商品</th><th>金额</th><th>状态</th><th>时间</th></tr></thead>
-      <tbody>${orderRows || '<tr><td colspan="6" class="muted">暂无订单</td></tr>'}</tbody>
-    </table></div></div>
-  </section>`;
+      )
+      .join("")}</tbody>
+  </table></div>`;
+}
+function setOrderQuery(v) {
+  if (!state.admin) return;
+  state.admin.orderQuery = v;
+  const box = $("#order-list");
+  if (box) box.innerHTML = orderTableHtml();
+}
+function setOrderStatus(s) {
+  if (!state.admin) return;
+  state.admin.orderStatus = s;
+  document.querySelectorAll("#order-seg button").forEach((b) => b.classList.toggle("on", b.dataset.status === s));
+  const box = $("#order-list");
+  if (box) box.innerHTML = orderTableHtml();
 }
 function resetTplForm() {
-  $("#tid").value = "";
-  $("#t-title").value = "";
-  $("#t-tool").value = "";
-  $("#t-points").value = "20";
-  $("#t-cover").value = "";
-  $("#t-zh").value = "";
-  $("#t-en").value = "";
-  $("#t-params").value = "";
-  $("#t-tips").value = "";
-  if (state.admin) state.admin.editingTpl = null;
-  const title = $("#tpl-form-title");
-  if (title) title.textContent = "新增模板";
+  if (!state.admin) return;
+  state.admin.editingTpl = null;
+  refreshTplList();
+  renderTplEditor();
 }
 function editTpl(id) {
+  if (!state.admin) return;
   const t = state.admin.templates.find((x) => x.id === id);
   if (!t) return;
   state.admin.editingTpl = id;
-  $("#tpl-form-title").textContent = `编辑模板 #${id}`;
-  $("#tid").value = String(id);
-  $("#t-title").value = t.title;
-  $("#t-cat").value = t.cat;
-  $("#t-tool").value = t.tool;
-  $("#t-points").value = t.points;
-  $("#t-cover").value = t.cover;
-  $("#t-zh").value = t.promptZh;
-  $("#t-en").value = t.promptEn;
-  $("#t-params").value = t.params;
-  $("#t-tips").value = t.tips;
-  $("#tid").scrollIntoView({ behavior: "smooth", block: "center" });
+  refreshTplList();
+  renderTplEditor();
+  const editor = $("#tpl-editor");
+  if (editor && window.innerWidth <= 980) editor.scrollIntoView({ behavior: "smooth", block: "start" });
 }
 async function saveTpl(e) {
   e.preventDefault();
-  const id = $("#tid").value;
+  const a = state.admin;
+  if (!a) return false;
+  if (a.coverUploading) {
+    toast("封面正在上传，请稍候");
+    return false;
+  }
+  const btn = $("#tpl-save-btn");
+  const id = a.editingTpl;
   const body = {
-    title: $("#t-title").value,
+    title: $("#t-title").value.trim(),
     cat: $("#t-cat").value,
-    tool: $("#t-tool").value,
+    tool: $("#t-tool").value.trim(),
     points: Number($("#t-points").value),
-    cover: $("#t-cover").value,
+    cover: $("#t-cover").value.trim(),
     promptZh: $("#t-zh").value,
     promptEn: $("#t-en").value,
     params: $("#t-params").value,
     tips: $("#t-tips").value,
   };
+  if (!body.title) return toast("请填写模板标题"), false;
+  if (!body.promptZh.trim()) return toast("请填写中文提示词"), false;
+  if (!Number.isInteger(body.points) || body.points < 10 || body.points > 50) return toast("积分价格需为 10–50 的整数"), false;
+  if (btn) btn.disabled = true;
+  let savedId = id;
   try {
-    if (id) await api("/api/admin/templates/" + id, { method: "PUT", body });
-    else await api("/api/admin/templates", { method: "POST", body });
-    toast("模板已保存");
-    admin();
+    const res = id
+      ? await api("/api/admin/templates/" + id, { method: "PUT", body })
+      : await api("/api/admin/templates", { method: "POST", body });
+    if (res && res.template) savedId = res.template.id;
+    toast(id ? "模板已更新" : "模板已发布");
+    await admin();
+    if (state.admin && savedId && state.admin.templates.some((t) => t.id === savedId)) {
+      state.admin.editingTpl = savedId;
+      refreshTplList();
+      renderTplEditor();
+    }
   } catch (err) {
+    if (btn) btn.disabled = false;
+    if (err.status === 401) return (location.hash = "#/login"), false;
     toast(err.message);
   }
   return false;
 }
 async function delTpl(id) {
-  if (!confirm("确认删除该模板？用户已解锁记录也会一并删除。")) return;
+  const t = state.admin && state.admin.templates.find((x) => x.id === id);
+  if (!confirm(`确认删除模板「${t ? t.title : "#" + id}」？\n用户已解锁记录与收藏会一并删除，且无法恢复。`)) return;
   try {
     await api("/api/admin/templates/" + id, { method: "DELETE" });
-    toast("已删除");
+    if (state.admin && state.admin.editingTpl === id) state.admin.editingTpl = null;
+    toast("模板已删除");
     admin();
   } catch (err) {
     if (err.status === 401) return (location.hash = "#/login");
@@ -1021,43 +1381,37 @@ async function delTpl(id) {
 function resetCatForm() {
   if (!state.admin) return;
   state.admin.editingCat = null;
-  $("#cat-form-title").textContent = "新增分类";
-  $("#c-id").disabled = false;
-  $("#c-id").value = "";
-  $("#c-name").value = "";
-  $("#c-icon").value = "";
-  $("#c-color").value = "";
-  $("#c-sort").value = "";
+  refreshCatViews();
 }
 function editCat(id) {
+  if (!state.admin) return;
   const c = state.admin.categories.find((x) => x.id === id);
   if (!c) return;
   state.admin.editingCat = id;
-  $("#cat-form-title").textContent = `编辑分类 #${id}`;
-  $("#c-id").value = c.id;
-  $("#c-id").disabled = true;
-  $("#c-name").value = c.name;
-  $("#c-icon").value = c.icon;
-  $("#c-color").value = c.color;
-  $("#c-sort").value = c.sortOrder;
-  $("#c-id").scrollIntoView({ behavior: "smooth", block: "center" });
+  refreshCatViews();
+  const editor = $("#cat-editor");
+  if (editor && window.innerWidth <= 980) editor.scrollIntoView({ behavior: "smooth", block: "start" });
 }
 async function saveCat(e) {
   e.preventDefault();
-  const editing = state.admin && state.admin.editingCat;
+  const a = state.admin;
+  if (!a) return false;
+  const editing = a.editingCat;
   const body = {
-    id: $("#c-id").value,
-    name: $("#c-name").value,
-    icon: $("#c-icon").value,
-    color: $("#c-color").value,
+    id: $("#c-id").value.trim(),
+    name: $("#c-name").value.trim(),
+    icon: $("#c-icon").value.trim(),
+    color: $("#c-color").value.trim(),
     sortOrder: $("#c-sort").value === "" ? undefined : Number($("#c-sort").value),
   };
+  if (!editing && !body.id) return toast("请填写分类标识"), false;
   try {
     if (editing) await api("/api/admin/categories/" + encodeURIComponent(editing), { method: "PUT", body });
     else await api("/api/admin/categories", { method: "POST", body });
     toast("分类已保存");
-    admin();
+    await admin();
   } catch (err) {
+    if (err.status === 401) return (location.hash = "#/login"), false;
     toast(err.message);
   }
   return false;
@@ -1066,7 +1420,7 @@ async function delCat(id) {
   if (!confirm("确认删除该分类？")) return;
   try {
     await api("/api/admin/categories/" + encodeURIComponent(id), { method: "DELETE" });
-    toast("已删除");
+    toast("分类已删除");
     admin();
   } catch (err) {
     if (err.status === 401) return (location.hash = "#/login");

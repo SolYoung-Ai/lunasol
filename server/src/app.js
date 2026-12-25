@@ -13,6 +13,7 @@ import {
 } from "./util.js";
 import { sendVerificationEmail, mailConfigured } from "./aliyun.js";
 import { verifyAlipayNotifySign, buildAlipayPayUrl, alipayConfigured } from "./alipay.js";
+import { MAX_MEDIA_BYTES, sniffImageType, isValidMediaKey, buildMediaKey } from "./media.js";
 
 const SESSION_TTL_MS = 30 * 24 * 3600 * 1000;
 const CODE_TTL_MS = 10 * 60 * 1000;
@@ -80,6 +81,11 @@ export async function handleRequest(request, env) {
     if (path === "/api/health" && method === "GET") return json({ ok: true });
     if (path === "/api/catalog" && method === "GET") return json(await getCatalog(env));
 
+    // ---- 图片（模板封面，公开只读）----
+    if (parts[1] === "media" && parts.length >= 4 && (method === "GET" || method === "HEAD")) {
+      return await handleGetMedia(request, env, parts.slice(2).join("/"), cors, method === "HEAD");
+    }
+
     if (path === "/api/auth/email-code" && method === "POST") return json(await handleSendCode(request, env));
     if (path === "/api/auth/verify" && method === "POST") return json(await handleVerify(request, env));
     if (path === "/api/auth/logout" && method === "POST") return json(await handleLogout(request, env));
@@ -146,6 +152,10 @@ export async function handleRequest(request, env) {
     if (path === "/api/admin/orders" && method === "GET") {
       await requireAdmin(request, env);
       return json({ orders: await adminListOrders(env, url) });
+    }
+    if (path === "/api/admin/media" && method === "POST") {
+      await requireAdmin(request, env);
+      return json(await adminUploadMedia(request, env), 201);
     }
 
     throw new HttpError(404, "接口不存在");
@@ -796,4 +806,72 @@ async function adminListOrders(env, url) {
   }));
 }
 
-export const __test = { PLANS, allowedOrigin };
+/* ---------------- 图片存储（KV + 边缘缓存） ---------------- */
+
+async function handleGetMedia(request, env, key, cors, headOnly = false) {
+  if (!isValidMediaKey(key)) throw new HttpError(404, "图片不存在");
+  if (!env.MEDIA) throw new HttpError(503, "图片存储尚未配置");
+  const cache = typeof caches !== "undefined" && caches.default ? caches.default : null;
+  let cacheKey = null;
+  if (cache) {
+    cacheKey = new Request(new URL(request.url).toString(), { method: "GET" });
+    const hit = await cache.match(cacheKey);
+    if (hit) return headOnly ? new Response(null, { status: hit.status, headers: hit.headers }) : hit;
+  }
+  const stored = await env.MEDIA.getWithMetadata(key, "arrayBuffer");
+  const value = stored && stored.value;
+  if (!value) throw new HttpError(404, "图片不存在");
+  const meta = (stored && stored.metadata) || {};
+  const headers = {
+    ...cors,
+    "Content-Type": meta.contentType || "application/octet-stream",
+    "Content-Length": String(value.byteLength),
+    "Cache-Control": "public, max-age=31536000, immutable",
+    "X-Content-Type-Options": "nosniff",
+    "Content-Disposition": "inline",
+  };
+  const res = new Response(headOnly ? null : value, { status: 200, headers });
+  if (cache && cacheKey) {
+    try {
+      // 用独立副本写入边缘缓存，避免与返回给浏览器的响应争用同一 body 流
+      const cached = new Response(value.slice(0), { status: 200, headers: res.headers });
+      await cache.put(cacheKey, cached);
+    } catch {
+      /* 缓存失败不影响图片返回 */
+    }
+  }
+  return res;
+}
+
+async function adminUploadMedia(request, env) {
+  if (!env.MEDIA) throw new HttpError(503, "图片存储尚未配置，请联系管理员");
+  const contentType = String(request.headers.get("Content-Type") || "").toLowerCase();
+  if (!contentType.includes("multipart/form-data")) throw new HttpError(400, "请以表单方式上传图片");
+  let form;
+  try {
+    form = await request.formData();
+  } catch {
+    throw new HttpError(400, "上传数据格式不正确");
+  }
+  const file = form.get("file");
+  if (!file || typeof file === "string" || typeof file.arrayBuffer !== "function") {
+    throw new HttpError(400, "请选择要上传的图片");
+  }
+  if (file.size > MAX_MEDIA_BYTES) throw new HttpError(400, "图片不能超过 5MB");
+  if (!file.size) throw new HttpError(400, "图片内容为空");
+  const bytes = new Uint8Array(await file.arrayBuffer());
+  const kind = sniffImageType(bytes);
+  if (!kind) throw new HttpError(400, "仅支持 JPG / PNG / WebP / GIF / AVIF 图片");
+  const key = buildMediaKey(kind.ext);
+  try {
+    await env.MEDIA.put(key, bytes.buffer, {
+      metadata: { contentType: kind.mime, size: bytes.byteLength },
+    });
+  } catch (e) {
+    console.error("[lunasol] media put failed", e);
+    throw new HttpError(503, "图片上传失败，请稍后重试");
+  }
+  return { url: `/api/media/${key}`, key, size: bytes.byteLength, type: kind.mime };
+}
+
+export const __test = { PLANS, allowedOrigin, adminUploadMedia };
