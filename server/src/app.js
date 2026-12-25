@@ -181,21 +181,28 @@ export async function handleRequest(request, env) {
 
 /* ---------------- 目录 / 模板 ---------------- */
 
+// 解锁/收藏数一律以明细表实时统计为准，避免模板表上的冗余计数（历史占位数据）与真实记录不一致
+const TPL_COUNT_COLUMNS = `(SELECT COUNT(*) FROM unlocks u WHERE u.template_id = t.id) AS unlock_count,
+       (SELECT COUNT(*) FROM favorites f WHERE f.template_id = t.id) AS fav_count`;
+
 async function getCatalog(env) {
   const [cats, tpls] = await Promise.all([
     env.DB.prepare("SELECT id, name, icon, color FROM categories ORDER BY sort_order ASC, id ASC").all(),
     env.DB.prepare(
-      `SELECT t.id, t.cat, c.name AS catName, t.title, t.tool, t.ratio, t.tags, t.points, t.cover, t.icon, t.color, t.unlocks, t.favs, t.created
+      `SELECT t.id, t.cat, c.name AS catName, t.title, t.tool, t.ratio, t.tags, t.points, t.cover, t.icon, t.color, t.created,
+         ${TPL_COUNT_COLUMNS}
        FROM templates t LEFT JOIN categories c ON c.id = t.cat
-       ORDER BY t.unlocks DESC, t.id DESC`,
+       ORDER BY unlock_count DESC, t.id DESC`,
     ).all(),
   ]);
   return {
     categories: cats.results || [],
-    templates: (tpls.results || []).map((t) => ({
+    templates: (tpls.results || []).map(({ unlock_count, fav_count, ...t }) => ({
       ...t,
       tags: parseTags(t.tags),
       points: TEMPLATE_POINTS,
+      unlocks: unlock_count || 0,
+      favs: fav_count || 0,
       catName: t.catName || "",
     })),
     plans: publicPlans(),
@@ -206,7 +213,10 @@ async function getTemplate(request, env, idParam) {
   const id = Number(idParam);
   if (!Number.isInteger(id) || id <= 0) throw new HttpError(404, "模板不存在");
   const t = await env.DB.prepare(
-    `SELECT t.*, c.name AS catName, c.icon AS catIcon, c.color AS catColor
+    `SELECT t.id, t.cat, t.title, t.tool, t.ratio, t.tags, t.points, t.cover, t.icon, t.color,
+       t.prompt_zh, t.prompt_en, t.params, t.tips, t.created,
+       c.name AS catName, c.icon AS catIcon, c.color AS catColor,
+       ${TPL_COUNT_COLUMNS}
      FROM templates t LEFT JOIN categories c ON c.id = t.cat WHERE t.id = ?`,
   )
     .bind(id)
@@ -243,8 +253,8 @@ async function getTemplate(request, env, idParam) {
     tags: parseTags(t.tags),
     points: TEMPLATE_POINTS,
     cover: t.cover,
-    unlocks: t.unlocks,
-    favs: t.favs,
+    unlocks: t.unlock_count || 0,
+    favs: t.fav_count || 0,
     created: t.created,
     locked: !unlocked,
     favorited,
@@ -281,7 +291,6 @@ async function unlockTemplate(request, env, idParam) {
     env.DB.prepare(
       "INSERT OR IGNORE INTO unlocks (user_id, template_id, created_at) SELECT ?, ?, ? WHERE changes() > 0",
     ).bind(user.id, id, now),
-    env.DB.prepare("UPDATE templates SET unlocks = unlocks + 1 WHERE id = ? AND changes() > 0").bind(id),
   ]);
   const changed = results[0] && results[0].meta ? results[0].meta.changes : 0;
   if (!changed) {
@@ -308,22 +317,14 @@ async function toggleFavorite(request, env, idParam) {
     .first();
   const now = Date.now();
   if (existing) {
-    await env.DB.batch([
-      env.DB.prepare("DELETE FROM favorites WHERE user_id = ? AND template_id = ?").bind(user.id, id),
-      env.DB.prepare("UPDATE templates SET favs = MAX(favs - 1, 0) WHERE id = ? AND changes() > 0").bind(id),
-    ]);
+    await env.DB.prepare("DELETE FROM favorites WHERE user_id = ? AND template_id = ?").bind(user.id, id).run();
   } else {
-    await env.DB.batch([
-      env.DB.prepare("INSERT OR IGNORE INTO favorites (user_id, template_id, created_at) VALUES (?, ?, ?)").bind(
-        user.id,
-        id,
-        now,
-      ),
-      env.DB.prepare("UPDATE templates SET favs = favs + 1 WHERE id = ? AND changes() > 0").bind(id),
-    ]);
+    await env.DB.prepare("INSERT OR IGNORE INTO favorites (user_id, template_id, created_at) VALUES (?, ?, ?)")
+      .bind(user.id, id, now)
+      .run();
   }
-  const fresh = await env.DB.prepare("SELECT favs FROM templates WHERE id = ?").bind(id).first();
-  return { favorited: !existing, favs: fresh ? fresh.favs : 0 };
+  const fresh = await env.DB.prepare("SELECT COUNT(*) AS c FROM favorites WHERE template_id = ?").bind(id).first();
+  return { favorited: !existing, favs: fresh ? fresh.c || 0 : 0 };
 }
 
 /* ---------------- 认证 ---------------- */
@@ -783,15 +784,18 @@ function adminTemplateView(t) {
     promptEn: t.prompt_en,
     params: t.params,
     tips: t.tips,
-    unlocks: t.unlocks,
-    favs: t.favs,
+    unlocks: t.unlock_count || 0,
+    favs: t.fav_count || 0,
     created: t.created,
   };
 }
 
 async function adminListTemplates(env) {
   const rows = await env.DB.prepare(
-    `SELECT t.*, c.name AS catName FROM templates t LEFT JOIN categories c ON c.id = t.cat
+    `SELECT t.id, t.cat, t.title, t.tool, t.ratio, t.tags, t.points, t.cover, t.icon, t.color,
+       t.prompt_zh, t.prompt_en, t.params, t.tips, t.created, c.name AS catName,
+       ${TPL_COUNT_COLUMNS}
+     FROM templates t LEFT JOIN categories c ON c.id = t.cat
      ORDER BY t.id DESC`,
   ).all();
   return (rows.results || []).map(adminTemplateView);
@@ -799,7 +803,10 @@ async function adminListTemplates(env) {
 
 async function fetchAdminTemplate(env, id) {
   const t = await env.DB.prepare(
-    `SELECT t.*, c.name AS catName FROM templates t LEFT JOIN categories c ON c.id = t.cat WHERE t.id = ?`,
+    `SELECT t.id, t.cat, t.title, t.tool, t.ratio, t.tags, t.points, t.cover, t.icon, t.color,
+       t.prompt_zh, t.prompt_en, t.params, t.tips, t.created, c.name AS catName,
+       ${TPL_COUNT_COLUMNS}
+     FROM templates t LEFT JOIN categories c ON c.id = t.cat WHERE t.id = ?`,
   )
     .bind(id)
     .first();
