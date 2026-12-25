@@ -4,7 +4,7 @@
 
 ## 当前状态
 
-- 首页 Hero 下方展示「适配生图 AI · 全模型通用」横向无限轮播条（展示 GPT / 即梦 AI / Gemini / Midjourney / Stable Diffusion / 通义万相 / 豆包 / 可图 Kolors / 腾讯混元 / FLUX / Ideogram / Recraft / Grok / Adobe Firefly 等 14 个主流工具 logo，并以「＋ 更多生图模型」结尾，文案不设上限、强调所有生图模型通用），鼠标悬停暂停，支持减少动态效果偏好；模板详情页不再重复展示适配模型区块，统计项显示「全模型 适配 AI 工具」
+- 首页 Hero 下方展示「适配生图 AI · 全模型通用」横向无限轮播条（展示 GPT / 即梦 AI / Gemini / Midjourney / Stable Diffusion / 通义万相 / 豆包 / 可图 Kolors / 腾讯混元 / FLUX / Ideogram / Recraft / Grok / Adobe Firefly / 文心一格 / 讯飞星火 / 智谱 CogView / 商汤秒画 / 美图 WHEE / 阶跃 Step-1X / 天工 AI / 无界 AI / HiDream / Imagen / Leonardo AI / Krea / Luma Photon / Playground / NightCafe / DeepAI / BlueWillow / Craiyon / 微软 Designer 共 33 个生图模型与工具，文案不设上限、强调所有生图模型通用），鼠标悬停暂停，支持减少动态效果偏好；模板详情页不再重复展示适配模型区块，统计项显示「全模型 适配 AI 工具」
 - 极简响应式单页站，7 个设计分类（电商主图 / 商品详情页 / 海报设计 / 产品包装 / Logo 与品牌 / 社交媒体图 / 产品精修），模板由后台手动上传发布（当前仅保留电商主图 1 条示例模板，内容与封面图待 SolYoung 在后台替换）
 - 前端：GitHub Pages 静态站点（`index.html` / `style.css` / `app.js` / `config.js`）
 - 后端：Cloudflare Worker `lunasol-api`（`server/`）+ D1 数据库 `lunasol-db` + KV 命名空间 `lunasol-media`（模板封面图存储）
