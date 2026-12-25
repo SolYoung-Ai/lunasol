@@ -158,7 +158,7 @@ function card(t) {
       isUn ? '<span class="badge-unlocked">已解锁</span>' : `<span class="badge-price">${t.points} 积分</span>`
     }</span></div>
     <div class="card-body">
-      <div class="card-cat"><span>${esc(t.catName)}</span>${t.tool ? `<span class="dot-sep">·</span><span>${esc(t.tool)}</span>` : ""}</div>
+      <div class="card-cat"><span>${esc(t.catName)}</span>${toolLabel(t.tool) ? `<span class="dot-sep">·</span><span>${esc(toolLabel(t.tool))}</span>` : ""}</div>
       <h3>${esc(t.title)}</h3>
       <div class="card-foot"><span>解锁 ${t.unlocks}</span><span>收藏 ${t.favs}</span></div>
     </div>
@@ -349,54 +349,57 @@ function category(id, q, sort) {
 
 /* ---------------- 模板详情 ---------------- */
 
-// 适配的主流 AI 工具（kind：图像 / 视频，用于详情页展示与推荐标注）
+// 适配的主流生图 AI 工具（只做设计提示词，不列视频模型）；logo 为自托管的真实品牌图标
 const AI_TOOLS = [
-  { name: "GPT-4o", kind: "图像", tone: "#10a37f", alias: ["gpt", "chatgpt", "openai"] },
-  { name: "即梦 AI", kind: "图像", tone: "#5b5bf5", alias: ["即梦", "seedream", "seedance"] },
-  { name: "Midjourney", kind: "图像", tone: "#3b5bdb", alias: ["midjourney"] },
-  { name: "DALL·E 3", kind: "图像", tone: "#10a37f", alias: ["dall"] },
-  { name: "Stable Diffusion", kind: "图像", tone: "#9333ea", alias: ["stable diffusion", "sd"] },
-  { name: "通义万相", kind: "图像", tone: "#7c3aed", alias: ["通义", "万相", "wanx"] },
-  { name: "Nano Banana", kind: "图像", tone: "#eab308", alias: ["nano banana", "gemini"] },
-  { name: "FLUX", kind: "图像", tone: "#0ea5e9", alias: ["flux"] },
-  { name: "可灵 Kling", kind: "视频", tone: "#111827", alias: ["可灵", "kling"] },
-  { name: "Sora", kind: "视频", tone: "#0f172a", alias: ["sora"] },
-  { name: "Runway", kind: "视频", tone: "#16a34a", alias: ["runway"] },
-  { name: "海螺 AI", kind: "视频", tone: "#f97316", alias: ["海螺", "hailuo", "minimax"] },
-  { name: "Vidu", kind: "视频", tone: "#06b6d4", alias: ["vidu"] },
-  { name: "Luma", kind: "视频", tone: "#6366f1", alias: ["luma"] },
-  { name: "Pika", kind: "视频", tone: "#ec4899", alias: ["pika"] },
+  { name: "GPT", logo: "assets/ai/gpt.svg", alias: ["gpt", "chatgpt", "openai", "dall"] },
+  { name: "即梦 AI", logo: "assets/ai/jimeng.png", alias: ["即梦", "seedream", "dreamina"] },
+  { name: "Gemini", logo: "assets/ai/gemini.svg", alias: ["gemini", "nano banana", "banana"] },
+  { name: "Midjourney", logo: "assets/ai/midjourney.svg", alias: ["midjourney", "mj"] },
+  { name: "Stable Diffusion", logo: "assets/ai/stable-diffusion.svg", alias: ["stable diffusion", "stability", "sd"] },
+  { name: "通义万相", logo: "assets/ai/tongyi.png", alias: ["通义", "万相", "wanx", "qwen-image"] },
+  { name: "豆包", logo: "assets/ai/doubao.svg", alias: ["豆包", "doubao"] },
+  { name: "可图 Kolors", logo: "assets/ai/kolors.svg", alias: ["可图", "kolors"] },
+  { name: "腾讯混元", logo: "assets/ai/hunyuan.svg", alias: ["混元", "hunyuan"] },
+  { name: "FLUX", logo: "assets/ai/flux.svg", alias: ["flux"] },
+  { name: "Ideogram", logo: "assets/ai/ideogram.svg", alias: ["ideogram"] },
+  { name: "Recraft", logo: "assets/ai/recraft.svg", alias: ["recraft"] },
+  { name: "Grok", logo: "assets/ai/grok.svg", alias: ["grok", "xai"] },
+  { name: "Adobe Firefly", logo: "assets/ai/firefly.svg", alias: ["firefly", "adobe"] },
 ];
+// 旧占位数据里出现过的视频模型，目前站点只做设计提示词，不再展示为推荐工具
+const LEGACY_VIDEO_TOOL = /^(可灵|kling|sora|runway|海螺|hailuo|vidu|luma|pika|pixverse|veo|seedance)/i;
+function toolLabel(tool) {
+  const s = String(tool || "").trim();
+  return s && !LEGACY_VIDEO_TOOL.test(s) ? s : "";
+}
 function matchTool(tool) {
   const norm = String(tool || "").trim().toLowerCase();
-  if (!norm) return null;
+  if (!norm || LEGACY_VIDEO_TOOL.test(norm)) return null;
   return AI_TOOLS.find((x) => x.alias.some((a) => norm.includes(a) || a.includes(norm))) || null;
 }
 function aiCompatHtml(tool) {
-  const primary = matchTool(tool);
-  const custom = tool && !primary ? { name: tool, kind: "图像", tone: "#f97316" } : null;
+  const raw = String(tool || "").trim();
+  const primary = matchTool(raw);
+  const custom = raw && !primary && !LEGACY_VIDEO_TOOL.test(raw) ? { name: raw, logo: "" } : null;
   const chip = (x, isPrimary) =>
-    `<span class="ai-tool${isPrimary ? " is-primary" : ""}"><i class="ai-dot" style="background:${safeColor(x.tone)}"></i>${esc(
-      x.name,
-    )}${isPrimary ? '<em class="ai-rec">推荐</em>' : ""}</span>`;
-  const rows = ["图像", "视频"]
-    .map((kind) => {
-      const list = AI_TOOLS.filter((x) => x.kind === kind);
-      if (primary && primary.kind === kind) list.sort((a, b) => (a === primary ? -1 : b === primary ? 1 : 0));
-      const chips = [];
-      if (kind === "图像" && custom) chips.push(chip(custom, true));
-      chips.push(...list.map((x) => chip(x, x === primary)));
-      return `<div class="ai-row"><span class="ai-row-label">${kind}</span><div class="ai-chips">${chips.join("")}</div></div>`;
-    })
-    .join("");
+    `<span class="ai-tool${isPrimary ? " is-primary" : ""}">${
+      x.logo
+        ? `<img class="ai-logo" src="${esc(x.logo)}" alt="" width="18" height="18" loading="lazy">`
+        : `<i class="ai-dot"></i>`
+    }${esc(x.name)}${isPrimary ? '<em class="ai-rec">推荐</em>' : ""}</span>`;
+  const list = [...AI_TOOLS];
+  if (primary) list.sort((a, b) => (a === primary ? -1 : b === primary ? 1 : 0));
+  const chips = [];
+  if (custom) chips.push(chip(custom, true));
+  chips.push(...list.map((x) => chip(x, x === primary)));
   const total = AI_TOOLS.length + (custom ? 1 : 0);
   return `<section class="ai-compat">
     <div class="ai-compat-head">
-      <div><h3>${ico("sparkle")}适配主流 AI 工具</h3><p>一套提示词，多平台通用；复制后粘贴到对应工具即可生成</p></div>
+      <div><h3>${ico("sparkle")}适配主流生图 AI 工具</h3><p>一套设计提示词，多平台通用；复制后粘贴到对应生图工具即可</p></div>
       <span class="ai-count">${total}+ 模型</span>
     </div>
-    ${rows}
-    <p class="ai-compat-note">${ico("check")} 已按主流模型语法优化，标注「推荐」为当前模板的首选工具</p>
+    <div class="ai-chips ai-chips-all">${chips.join("")}</div>
+    <p class="ai-compat-note">${ico("check")} 已按主流生图模型语法优化，「推荐」为当前模板首选工具</p>
   </section>`;
 }
 
@@ -418,7 +421,7 @@ async function detail(id) {
   const un = !t.locked;
   const u = state.user;
   const catLink = `#/category/${encodeURIComponent(t.cat)}`;
-  const customTool = t.tool && !matchTool(t.tool);
+  const customTool = toolLabel(t.tool) && !matchTool(t.tool);
   const statsHtml = `<div class="detail-media-meta">
       <div><strong id="stat-unlocks">${t.unlocks}</strong><span>人已解锁</span></div>
       <div><strong id="stat-favs">${t.favs}</strong><span>人收藏</span></div>
@@ -440,7 +443,7 @@ async function detail(id) {
       <div class="detail-head">
         <div class="detail-tags">
           <a class="tag" href="${catLink}">${esc(t.catName)}</a>
-          ${t.tool ? `<span class="tag tag-soft">${esc(t.tool)}</span>` : ""}
+          ${toolLabel(t.tool) ? `<span class="tag tag-soft">${esc(toolLabel(t.tool))}</span>` : ""}
           ${un ? '<span class="tag tag-success">已解锁</span>' : '<span class="tag tag-warm">未解锁</span>'}
         </div>
         <button id="fav-btn" class="btn btn-ghost fav-btn ${t.favorited ? "active" : ""}" onclick="fav(${t.id})" aria-label="收藏模板">${ico(
@@ -1007,7 +1010,7 @@ function tplEditorHtml() {
           t.title || "",
         )}"></label>
         <label class="field"><span>分类 <em>*</em></span><select id="t-cat">${catOpts}</select></label>
-        <label class="field"><span>适用工具</span><input id="t-tool" list="t-tool-list" maxlength="40" placeholder="如：即梦 / Midjourney" value="${esc(
+        <label class="field"><span>适用工具</span><input id="t-tool" list="t-tool-list" maxlength="40" placeholder="如：GPT / 即梦 / Gemini" value="${esc(
           t.tool || "",
         )}"><datalist id="t-tool-list">${toolList}</datalist></label>
         <label class="field"><span>积分价格（10–50）<em>*</em></span><input id="t-points" type="number" min="10" max="50" step="1" required value="${esc(
