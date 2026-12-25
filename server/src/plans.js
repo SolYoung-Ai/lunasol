@@ -1,4 +1,6 @@
 // 商业模式固定：10 元 = 100 积分，30 元 = 350，50 元 = 600（预留），299 元永久订阅。
+// 所有设计模板统一定价 20 积分。
+export const TEMPLATE_POINTS = 20;
 export const PLANS = [
   { id: "p100", name: "入门积分包", price: 10, priceCents: 1000, points: 100, forever: false },
   { id: "p350", name: "进阶积分包", price: 30, priceCents: 3000, points: 350, forever: false },

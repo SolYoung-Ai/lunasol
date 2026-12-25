@@ -237,7 +237,7 @@ function home() {
     </form>
     <div class="hero-points">
       <span>${ico("check")} ${totalTpl} 个模板持续更新</span>
-      <span>${ico("check")} 单模板 10–50 积分解锁</span>
+      <span>${ico("check")} 所有模板统一 20 积分解锁</span>
       <span>${ico("check")} 299 元永久订阅全站</span>
     </div>
   </section>
@@ -273,7 +273,7 @@ function pricingHtml() {
           ${
             hot
               ? `<li>${ico("check")} 解锁全站全部提示词</li><li>${ico("check")} 后续新增模板同步覆盖</li><li>${ico("check")} 永久有效，无需续费</li>`
-              : `<li>${ico("check")} 到账 ${p.points} 积分</li><li>${ico("check")} 单模板 10–50 积分解锁</li><li>${ico("check")} 解锁模板永久可见</li>`
+              : `<li>${ico("check")} 到账 ${p.points} 积分</li><li>${ico("check")} 单模板 20 积分解锁</li><li>${ico("check")} 解锁模板永久可见</li>`
           }
         </ul>
         <button class="btn ${hot ? "btn-light" : "btn-ghost"} btn-block" onclick="buy('${esc(p.id)}')">支付宝购买</button>
@@ -283,7 +283,7 @@ function pricingHtml() {
 }
 function faqHtml() {
   return `<h2>常见问题</h2>
-    <div class="faq-item"><h3>积分怎么获得？</h3><p>购买积分包后自动到账：10 元 = 100 积分、30 元 = 350 积分、50 元 = 600 积分。</p></div>
+    <div class="faq-item"><h3>积分怎么获得？</h3><p>购买积分包后自动到账：10 元 = 100 积分、30 元 = 350 积分、50 元 = 600 积分；所有设计模板统一 20 积分即可解锁。</p></div>
     <div class="faq-item"><h3>解锁模板后有效期多久？</h3><p>单模板解锁后永久可见，可反复查看并一键复制中英文提示词。</p></div>
     <div class="faq-item"><h3>永久订阅和积分包有什么区别？</h3><p>永久订阅 299 元一次开通，解锁全站全部提示词并覆盖后续新增；积分包按需购买，用于单独解锁模板。</p></div>`;
 }
@@ -295,7 +295,7 @@ function pricingPage() {
   <div class="page-head center">
     <span class="eyebrow small"><span class="dot"></span>定价</span>
     <h1>简单透明的价格</h1>
-    <p>积分包按需解锁单模板，永久订阅一次解锁全站。</p>
+    <p>所有设计模板统一 20 积分解锁，永久订阅一次解锁全站。</p>
     ${
       u
         ? `<div class="balance-banner">${ico("coin")} <span>当前${u.forever ? "已开通永久会员" : `积分余额 <strong>${u.points}</strong> 积分`}</span></div>`
@@ -1013,9 +1013,7 @@ function tplEditorHtml() {
         <label class="field"><span>适用工具</span><input id="t-tool" list="t-tool-list" maxlength="40" placeholder="如：GPT / 即梦 / Gemini" value="${esc(
           t.tool || "",
         )}"><datalist id="t-tool-list">${toolList}</datalist></label>
-        <label class="field"><span>积分价格（10–50）<em>*</em></span><input id="t-points" type="number" min="10" max="50" step="1" required value="${esc(
-          t.points == null ? 20 : t.points,
-        )}"></label>
+        <label class="field"><span>积分价格（全站统一 20 积分）</span><input id="t-points" type="number" value="20" readonly aria-readonly="true" tabindex="-1"></label>
       </div>
     </div>
     <div class="editor-section">
@@ -1337,7 +1335,7 @@ async function saveTpl(e) {
     title: $("#t-title").value.trim(),
     cat: $("#t-cat").value,
     tool: $("#t-tool").value.trim(),
-    points: Number($("#t-points").value),
+    points: 20,
     cover: $("#t-cover").value.trim(),
     promptZh: $("#t-zh").value,
     promptEn: $("#t-en").value,
@@ -1346,7 +1344,6 @@ async function saveTpl(e) {
   };
   if (!body.title) return toast("请填写模板标题"), false;
   if (!body.promptZh.trim()) return toast("请填写中文提示词"), false;
-  if (!Number.isInteger(body.points) || body.points < 10 || body.points > 50) return toast("积分价格需为 10–50 的整数"), false;
   if (btn) btn.disabled = true;
   let savedId = id;
   try {

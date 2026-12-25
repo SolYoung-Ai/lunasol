@@ -1,4 +1,4 @@
-import { PLANS, findPlan, publicPlans } from "./plans.js";
+import { PLANS, findPlan, publicPlans, TEMPLATE_POINTS } from "./plans.js";
 import {
   normalizeEmail,
   isValidEmail,
@@ -179,7 +179,7 @@ async function getCatalog(env) {
   ]);
   return {
     categories: cats.results || [],
-    templates: (tpls.results || []).map((t) => ({ ...t, catName: t.catName || "" })),
+    templates: (tpls.results || []).map((t) => ({ ...t, points: TEMPLATE_POINTS, catName: t.catName || "" })),
     plans: publicPlans(),
   };
 }
@@ -221,7 +221,7 @@ async function getTemplate(request, env, idParam) {
     color: t.color || t.catColor || "#111827",
     title: t.title,
     tool: t.tool,
-    points: t.points,
+    points: TEMPLATE_POINTS,
     cover: t.cover,
     unlocks: t.unlocks,
     favs: t.favs,
@@ -249,7 +249,7 @@ async function unlockTemplate(request, env, idParam) {
   const fresh = await env.DB.prepare("SELECT points, forever FROM users WHERE id = ?").bind(user.id).first();
   if (!fresh) throw new HttpError(401, "请先登录");
   if (fresh.forever) return { ok: true, already: true, user: await loadMe(env, user.id) };
-  if (fresh.points < t.points) throw new HttpError(402, "积分不足，请先充值");
+  if (fresh.points < TEMPLATE_POINTS) throw new HttpError(402, "积分不足，请先充值");
 
   const now = Date.now();
   const results = await env.DB.batch([
@@ -257,7 +257,7 @@ async function unlockTemplate(request, env, idParam) {
       `UPDATE users SET points = points - ?, updated_at = ?
        WHERE id = ? AND forever = 0 AND points >= ?
          AND NOT EXISTS (SELECT 1 FROM unlocks WHERE user_id = ? AND template_id = ?)`,
-    ).bind(t.points, now, user.id, t.points, user.id, id),
+    ).bind(TEMPLATE_POINTS, now, user.id, TEMPLATE_POINTS, user.id, id),
     env.DB.prepare(
       "INSERT OR IGNORE INTO unlocks (user_id, template_id, created_at) SELECT ?, ?, ? WHERE changes() > 0",
     ).bind(user.id, id, now),
@@ -270,7 +270,7 @@ async function unlockTemplate(request, env, idParam) {
       .bind(user.id, id)
       .first();
     if (again || (after && after.forever)) return { ok: true, already: true, user: await loadMe(env, user.id) };
-    if (after && after.points < t.points) throw new HttpError(402, "积分不足，请先充值");
+    if (after && after.points < TEMPLATE_POINTS) throw new HttpError(402, "积分不足，请先充值");
     throw new HttpError(409, "解锁失败，请重试");
   }
   return { ok: true, user: await loadMe(env, user.id) };
@@ -608,7 +608,7 @@ function adminTemplateView(t) {
     catName: t.catName || "",
     title: t.title,
     tool: t.tool,
-    points: t.points,
+    points: TEMPLATE_POINTS,
     cover: t.cover,
     icon: t.icon,
     color: t.color,
@@ -651,10 +651,8 @@ async function validateTemplateBody(env, body) {
   const cat = field(body, "cat", 32, { required: true, label: "分类" });
   const catRow = await env.DB.prepare("SELECT id, icon, color FROM categories WHERE id = ?").bind(cat).first();
   if (!catRow) throw new HttpError(400, "分类不存在");
-  const points = Number(body.points);
-  if (!Number.isInteger(points) || points < 10 || points > 50) {
-    throw new HttpError(400, "积分价格需为 10–50 的整数");
-  }
+  // 所有设计模板统一定价 20 积分，忽略请求里的价格
+  const points = TEMPLATE_POINTS;
   const tool = field(body, "tool", 40, { label: "适用工具" });
   const cover = field(body, "cover", 500, { label: "封面图" });
   if (cover && !/^https?:\/\//i.test(cover) && (!/^[A-Za-z0-9_./-]+$/.test(cover) || cover.startsWith("//"))) {

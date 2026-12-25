@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { PLANS, findPlan, publicPlans } from "../src/plans.js";
+import { PLANS, findPlan, publicPlans, TEMPLATE_POINTS } from "../src/plans.js";
 import { isValidEmail, normalizeEmail, yuanToCents, safeEqual, sha256Hex, hmacSha256Hex } from "../src/util.js";
 import { codeMailContent, sendVerificationEmail, mailConfigured } from "../src/aliyun.js";
 
@@ -18,6 +18,7 @@ test("套餐价格与商业模式保持不变", () => {
   assert.equal(findPlan("nope"), null);
   assert.equal(publicPlans().length, 4);
   assert.equal("priceCents" in publicPlans()[0], false);
+  assert.equal(TEMPLATE_POINTS, 20);
 });
 
 test("yuanToCents 严格解析金额", () => {
