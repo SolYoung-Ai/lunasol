@@ -1235,25 +1235,6 @@ async function me(orderId) {
   </div>
   ${orderId ? `<p class="notice" id="order-status">正在确认订单 ${esc(orderId)} 的支付结果…</p>` : ""}
   <section class="section">
-    <div class="section-head"><div><h2>账号安全</h2><p>登录密码与邮箱验证</p></div></div>
-    <div class="security-card">
-      <div class="security-main">
-        <span class="security-ico">${ico("shield")}</span>
-        <div>
-          <strong>${u.hasPassword ? "已设置登录密码" : "尚未设置登录密码"}</strong>
-          <p>${
-            u.hasPassword
-              ? "可直接用邮箱 + 密码登录；修改密码前需验证邮箱验证码"
-              : "当前仅支持邮箱验证码登录；验证邮箱后设置密码，以后登录无需再收验证码"
-          }</p>
-        </div>
-      </div>
-      <a class="btn ${u.hasPassword ? "btn-ghost" : "btn-primary"} btn-sm" href="#/reset-password">${
-        u.hasPassword ? "修改密码" : "设置密码"
-      }</a>
-    </div>
-  </section>
-  <section class="section">
     <div class="section-head"><div><h2>已解锁</h2><p>${unlockedTs.length} 个模板</p></div></div>
     ${
       unlockedTs.length
