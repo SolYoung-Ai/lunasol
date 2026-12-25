@@ -540,31 +540,10 @@ const AI_TOOLS = [
   { name: "Recraft", logo: "assets/ai/recraft.svg", alias: ["recraft"] },
   { name: "Grok", logo: "assets/ai/grok.svg", alias: ["grok", "xai"] },
   { name: "Adobe Firefly", logo: "assets/ai/firefly.svg", alias: ["firefly", "adobe"] },
-  { name: "文心一格", alias: ["文心", "ernie", "yige", "百度"] },
-  { name: "讯飞星火", alias: ["星火", "spark", "讯飞"] },
-  { name: "智谱 CogView", alias: ["智谱", "cogview", "zhipu", "glm", "清言"] },
-  { name: "商汤秒画", alias: ["秒画", "sensemirage", "商汤"] },
-  { name: "美图 WHEE", alias: ["美图", "whee", "meitu"] },
-  { name: "阶跃 Step-1X", alias: ["阶跃", "stepfun", "step"] },
-  { name: "天工 AI", alias: ["天工", "skywork", "昆仑万维"] },
-  { name: "无界 AI", alias: ["无界", "wujie"] },
-  { name: "HiDream", alias: ["hidream", "智象"] },
-  { name: "Imagen", alias: ["imagen", "google imagen"] },
-  { name: "Leonardo AI", alias: ["leonardo"] },
-  { name: "Krea", alias: ["krea"] },
-  { name: "Luma Photon", alias: ["luma", "photon"] },
-  { name: "Playground", alias: ["playground"] },
-  { name: "NightCafe", alias: ["nightcafe"] },
-  { name: "DeepAI", alias: ["deepai"] },
-  { name: "BlueWillow", alias: ["bluewillow"] },
-  { name: "Craiyon", alias: ["craiyon"] },
-  { name: "微软 Designer", alias: ["designer", "bing", "微软"] },
 ];
 function aiMarqueeHtml() {
   const chip = (x) =>
-    `<span class="ai-pill">${
-      x.logo ? `<img class="ai-logo" src="${esc(x.logo)}" alt="" width="18" height="18" loading="lazy">` : ""
-    }${esc(x.name)}</span>`;
+    `<span class="ai-pill"><img class="ai-logo" src="${esc(x.logo)}" alt="" width="18" height="18" loading="lazy">${esc(x.name)}</span>`;
   const group = (hidden) =>
     `<div class="ai-marquee-group"${hidden ? ' aria-hidden="true"' : ""}>${AI_TOOLS.map(chip).join("")}</div>`;
   return `<section class="ai-marquee" aria-label="适配所有生图 AI 工具，不限模型">
