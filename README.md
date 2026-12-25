@@ -8,14 +8,15 @@
 - 前端：GitHub Pages 静态站点（`index.html` / `style.css` / `app.js` / `config.js`）
 - 后端：Cloudflare Worker `lunasol-api`（`server/`）+ D1 数据库 `lunasol-db`
 - 已上线地址：
-  - 站点：https://solyoung-ai.github.io/lunasol/
+  - 站点：https://lunasol.work （GitHub Pages 自定义域名，根目录 `CNAME`）
   - API：https://lunasol-api.solyoung.top
+  - 发信：`LunaSol <lunasol@mail.lunasol.work>`（阿里云 DirectMail，域名 `mail.lunasol.work` 已验证）
 - 已完成接入：
-  1. 阿里云邮件推送（DirectMail）邮箱验证码登录：发码限频、10 分钟有效、单次使用、错误次数限制、30 天会话
+  1. 阿里云邮件推送（DirectMail）邮箱验证码登录：发码限频、10 分钟有效、单次使用、错误次数限制、30 天会话（线上已启用）
   2. 支付宝电脑/手机网站支付下单 + 异步回调 RSA2 验签，金额/应用校验，幂等到账：积分包发积分、299 元开通永久会员
   3. D1 持久化：users / sessions / email_codes / templates / categories / unlocks / favorites / orders；前端仅存会话 token
   4. 后台管理员鉴权（`ADMIN_EMAILS` 白名单）：模板增删改、分类管理、订单查看
-- 待配置线上密钥后启用登录与支付（见下方「上线密钥」）；待绑定正式域名（见「域名绑定」）
+- 待办：配置支付宝密钥后启用支付（见下方「上线密钥」）；模板真实内容待 SolYoung 提供后在后台替换
 
 ## 页面
 
@@ -64,16 +65,13 @@ npm test               # 单元测试
 
 本地联调时把 `config.js` 的 `apiBase` 临时改成 `http://127.0.0.1:8787`（`SITE_ORIGINS` 已放行 localhost）。
 
-## 上线密钥（需 SolYoung 提供/配置）
+## 上线密钥
 
-已在线上配置：`AUTH_SECRET`（随机生成）、`ADMIN_EMAILS=solyoungwork@gmail.com`、`SITE_URL`、`SITE_ORIGINS`、`ALIPAY_GATEWAY`。
+已在线上配置：`AUTH_SECRET`、`ADMIN_EMAILS=solyoungwork@gmail.com`、`SITE_URL=https://lunasol.work`、`SITE_ORIGINS`、`ALIPAY_GATEWAY`、`ALIYUN_MAIL_ACCESS_KEY_ID` / `ALIYUN_MAIL_ACCESS_KEY_SECRET`（RAM 用户 `lunasol-mail`，仅授予 `AliyunDirectMailFullAccess`）、`ALIYUN_MAIL_ACCOUNT=lunasol@mail.lunasol.work`。
 
-还需在 `server/` 下执行（值来自阿里云 / 支付宝开放平台）：
+还需在 `server/` 下执行（值来自支付宝开放平台）：
 
 ```bash
-npx wrangler secret put ALIYUN_MAIL_ACCESS_KEY_ID
-npx wrangler secret put ALIYUN_MAIL_ACCESS_KEY_SECRET
-npx wrangler secret put ALIYUN_MAIL_ACCOUNT          # 发信地址（需在 DirectMail 控制台验证）
 npx wrangler secret put ALIPAY_APP_ID
 npx wrangler secret put ALIPAY_PRIVATE_KEY           # 应用私钥（PKCS8 或 PKCS1 PEM）
 npx wrangler secret put ALIPAY_PUBLIC_KEY            # 支付宝公钥（不是应用公钥）
@@ -106,15 +104,19 @@ npx wrangler deploy
 3. 模板管理：新增/编辑/删除模板（标题、分类、工具、10–50 积分、封面图 URL 或站内相对路径、中英文提示词、参数、技巧）
 4. 分类管理：新增/编辑/删除分类（有模板的分类不可删）；订单查看：全部订单与用户邮箱、支付状态
 
-## 域名绑定（待 SolYoung 提供正式域名）
+## 域名与 DNS
 
-当前 API 临时使用 `lunasol-api.solyoung.top`（复用已接入 Cloudflare 的 `solyoung.top` 区域，避开国内不可达的 workers.dev）。正式域名确定后：
+站点域名 `lunasol.work` 注册在腾讯云 DNSPod（NS：`merak.dnspod.net` / `triangulum.dnspod.net`），仓库根目录 `CNAME=lunasol.work`，GitHub Pages 已绑定并启用 HTTPS。
 
-1. 在 Cloudflare 接入站点域名（如 `example.com`）
-2. 改 `server/wrangler.toml` 的 `routes` 为正式 API 域名（如 `api.example.com`）并 `npx wrangler deploy`
-3. 改 `server/wrangler.toml` 的 `SITE_URL=https://example.com` 与 `SITE_ORIGINS=https://example.com` 并 deploy
-4. 改 `config.js` 的 `apiBase` 为 `https://api.example.com` 并推送
-5. GitHub Pages 绑定自定义域名：仓库 Settings → Pages → Custom domain 填站点域名（或在仓库根目录加 `CNAME` 文件），并在 Cloudflare DNS 添加对应 CNAME 记录
+当前 DNSPod 记录：
+
+- `@` A `185.199.108.153`、`185.199.109.153`；`@` AAAA `2606:50c0:8000::153`（GitHub Pages）
+- `www` CNAME `solyoung-ai.github.io.`
+- `mail` TXT `v=spf1 include:spf1.dm.aliyun.com -all`、`mail` MX `mx01.dm.aliyun.com`（优先级 10）
+- `_dmarc.mail` TXT `v=DMARC1;p=none;rua=mailto:dmarc_report@service.aliyun.com`
+- `aliyun-cn-hangzhou._domainkey.mail` TXT（DirectMail DKIM）
+
+说明：DNSPod 免费版对同一主机负载均衡记录数有限制（当前 `@` 已放 2 条 A + 1 条 AAAA，站点可正常访问）。如需补齐 GitHub Pages 4 条 A 或把 API 迁到 `api.lunasol.work`，建议把 `lunasol.work` 的 NS 迁到 Cloudflare（与 `solyoung.top` 一致），届时同步更新 `server/wrangler.toml` 的 `SITE_URL` / `SITE_ORIGINS`、`config.js` 的 `apiBase` 并 `npx wrangler deploy`。
 
 ## 模板真实内容
 

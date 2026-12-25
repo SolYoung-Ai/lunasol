@@ -22,9 +22,9 @@ migrations_dir = "migrations"
 # 管理员邮箱（逗号分隔，需先用该邮箱走验证码登录）
 ADMIN_EMAILS = "solyoungwork@gmail.com"
 # 站点地址（支付宝 return_url 跳回与邮件内链接）
-SITE_URL = "https://solyoung-ai.github.io/lunasol"
-# 允许跨域调用 API 的前端来源（逗号分隔）
-SITE_ORIGINS = "https://solyoung-ai.github.io,http://localhost:8000,http://127.0.0.1:8000,http://localhost:3000,http://127.0.0.1:3000"
+SITE_URL = "https://lunasol.work"
+# 允许跨域调用 API 的前端来源（逗号分隔；过渡期保留 GitHub Pages 旧地址）
+SITE_ORIGINS = "https://lunasol.work,https://www.lunasol.work,https://solyoung-ai.github.io,http://localhost:8000,http://127.0.0.1:8000,http://localhost:3000,http://127.0.0.1:3000"
 ALIYUN_MAIL_FROM_ALIAS = "LunaSol"
 ALIYUN_MAIL_REGION_ID = "cn-hangzhou"
 # 支付宝网关，沙盒联调时可改为 https://openapi-sandbox.dl.alipaydev.com/gateway.do
