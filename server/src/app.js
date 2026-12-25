@@ -1,0 +1,799 @@
+import { PLANS, findPlan, publicPlans } from "./plans.js";
+import {
+  normalizeEmail,
+  isValidEmail,
+  sha256Hex,
+  hmacSha256Hex,
+  randomToken,
+  safeEqual,
+  readJson,
+  isAdminEmail,
+  formatTime,
+  yuanToCents,
+} from "./util.js";
+import { sendVerificationEmail, mailConfigured } from "./aliyun.js";
+import { verifyAlipayNotifySign, buildAlipayPayUrl, alipayConfigured } from "./alipay.js";
+
+const SESSION_TTL_MS = 30 * 24 * 3600 * 1000;
+const CODE_TTL_MS = 10 * 60 * 1000;
+const CODE_COOLDOWN_MS = 60 * 1000;
+const EMAIL_DAILY_LIMIT = 10;
+const IP_DAILY_LIMIT = 30;
+const MAX_CODE_ATTEMPTS = 5;
+
+class HttpError extends Error {
+  constructor(status, message) {
+    super(message);
+    this.status = status;
+  }
+}
+
+function allowedOrigin(request, env) {
+  const origin = request.headers.get("Origin") || "";
+  if (!origin) return "";
+  const list = String(env.SITE_ORIGINS || "")
+    .split(",")
+    .map((s) => s.trim())
+    .filter(Boolean);
+  if (list.includes(origin)) return origin;
+  try {
+    const u = new URL(origin);
+    if (u.protocol === "http:" && (u.hostname === "localhost" || u.hostname === "127.0.0.1")) return origin;
+  } catch {
+    /* 非法 Origin */
+  }
+  return "";
+}
+
+export async function handleRequest(request, env) {
+  const cors = {
+    Vary: "Origin",
+    "Access-Control-Allow-Headers": "Authorization, Content-Type",
+    "Access-Control-Allow-Methods": "GET, POST, PUT, DELETE, OPTIONS",
+    "Access-Control-Max-Age": "86400",
+  };
+  const origin = allowedOrigin(request, env);
+  if (origin) cors["Access-Control-Allow-Origin"] = origin;
+
+  const json = (data, status = 200) =>
+    new Response(JSON.stringify(data), {
+      status,
+      headers: { ...cors, "Content-Type": "application/json; charset=utf-8", "Cache-Control": "no-store" },
+    });
+  const text = (body, status = 200) =>
+    new Response(body, {
+      status,
+      headers: { ...cors, "Content-Type": "text/plain; charset=utf-8", "Cache-Control": "no-store" },
+    });
+
+  if (request.method === "OPTIONS") return new Response(null, { status: 204, headers: cors });
+
+  const url = new URL(request.url);
+  const path = url.pathname.replace(/\/+$/, "") || "/";
+  const method = request.method;
+  const parts = path.split("/").filter(Boolean);
+
+  try {
+    if (parts[0] !== "api") throw new HttpError(404, "接口不存在");
+
+    // ---- 公开接口 ----
+    if (path === "/api/health" && method === "GET") return json({ ok: true });
+    if (path === "/api/catalog" && method === "GET") return json(await getCatalog(env));
+
+    if (path === "/api/auth/email-code" && method === "POST") return json(await handleSendCode(request, env));
+    if (path === "/api/auth/verify" && method === "POST") return json(await handleVerify(request, env));
+    if (path === "/api/auth/logout" && method === "POST") return json(await handleLogout(request, env));
+
+    if (path === "/api/me" && method === "GET") {
+      const { user } = await requireAuth(request, env);
+      return json({ user: await loadMe(env, user.id) });
+    }
+
+    // ---- 模板 ----
+    if (parts[1] === "templates" && parts.length === 3 && method === "GET") {
+      return json(await getTemplate(request, env, parts[2]));
+    }
+    if (parts[1] === "templates" && parts.length === 4 && parts[3] === "unlock" && method === "POST") {
+      return json(await unlockTemplate(request, env, parts[2]));
+    }
+    if (parts[1] === "templates" && parts.length === 4 && parts[3] === "favorite" && method === "POST") {
+      return json(await toggleFavorite(request, env, parts[2]));
+    }
+
+    // ---- 订单与支付 ----
+    if (path === "/api/orders" && method === "POST") return json(await createOrder(request, env));
+    if (parts[1] === "orders" && parts.length === 3 && method === "GET") {
+      return json(await getOrder(request, env, parts[2]));
+    }
+    if (path === "/api/pay/alipay/notify" && method === "POST") return handleAlipayNotify(request, env, text);
+    if (path === "/api/pay/alipay/return" && method === "GET") {
+      return new Response(null, { status: 302, headers: { ...cors, Location: alipayReturnUrl(url, env), "Cache-Control": "no-store" } });
+    }
+
+    // ---- 后台管理 ----
+    if (path === "/api/admin/templates" && method === "GET") {
+      await requireAdmin(request, env);
+      return json({ templates: await adminListTemplates(env) });
+    }
+    if (path === "/api/admin/templates" && method === "POST") {
+      await requireAdmin(request, env);
+      return json({ template: await adminCreateTemplate(request, env) });
+    }
+    if (parts[1] === "admin" && parts[2] === "templates" && parts.length === 4 && method === "PUT") {
+      await requireAdmin(request, env);
+      return json({ template: await adminUpdateTemplate(request, env, parts[3]) });
+    }
+    if (parts[1] === "admin" && parts[2] === "templates" && parts.length === 4 && method === "DELETE") {
+      await requireAdmin(request, env);
+      return json(await adminDeleteTemplate(env, parts[3]));
+    }
+    if (path === "/api/admin/categories" && method === "GET") {
+      await requireAdmin(request, env);
+      return json({ categories: await adminListCategories(env) });
+    }
+    if (path === "/api/admin/categories" && method === "POST") {
+      await requireAdmin(request, env);
+      return json({ category: await adminCreateCategory(request, env) });
+    }
+    if (parts[1] === "admin" && parts[2] === "categories" && parts.length === 4 && method === "PUT") {
+      await requireAdmin(request, env);
+      return json({ category: await adminUpdateCategory(request, env, parts[3]) });
+    }
+    if (parts[1] === "admin" && parts[2] === "categories" && parts.length === 4 && method === "DELETE") {
+      await requireAdmin(request, env);
+      return json(await adminDeleteCategory(env, parts[3]));
+    }
+    if (path === "/api/admin/orders" && method === "GET") {
+      await requireAdmin(request, env);
+      return json({ orders: await adminListOrders(env, url) });
+    }
+
+    throw new HttpError(404, "接口不存在");
+  } catch (e) {
+    if (e instanceof HttpError) return json({ error: e.message }, e.status);
+    console.error("[lunasol] unhandled error", (e && e.stack) || e);
+    return json({ error: "服务器繁忙，请稍后重试" }, 500);
+  }
+}
+
+/* ---------------- 目录 / 模板 ---------------- */
+
+async function getCatalog(env) {
+  const [cats, tpls] = await Promise.all([
+    env.DB.prepare("SELECT id, name, icon, color FROM categories ORDER BY sort_order ASC, id ASC").all(),
+    env.DB.prepare(
+      `SELECT t.id, t.cat, c.name AS catName, t.title, t.tool, t.points, t.cover, t.icon, t.color, t.unlocks, t.favs, t.created
+       FROM templates t LEFT JOIN categories c ON c.id = t.cat
+       ORDER BY t.unlocks DESC, t.id DESC`,
+    ).all(),
+  ]);
+  return {
+    categories: cats.results || [],
+    templates: (tpls.results || []).map((t) => ({ ...t, catName: t.catName || "" })),
+    plans: publicPlans(),
+  };
+}
+
+async function getTemplate(request, env, idParam) {
+  const id = Number(idParam);
+  if (!Number.isInteger(id) || id <= 0) throw new HttpError(404, "模板不存在");
+  const t = await env.DB.prepare(
+    `SELECT t.*, c.name AS catName, c.icon AS catIcon, c.color AS catColor
+     FROM templates t LEFT JOIN categories c ON c.id = t.cat WHERE t.id = ?`,
+  )
+    .bind(id)
+    .first();
+  if (!t) throw new HttpError(404, "模板不存在");
+
+  const auth = await authenticate(request, env);
+  let unlocked = false;
+  let favorited = false;
+  if (auth) {
+    if (auth.user.forever || isAdminEmail(env, auth.user.email)) {
+      unlocked = true;
+    } else {
+      const row = await env.DB.prepare("SELECT 1 AS x FROM unlocks WHERE user_id = ? AND template_id = ?")
+        .bind(auth.user.id, id)
+        .first();
+      unlocked = !!row;
+    }
+    const fav = await env.DB.prepare("SELECT 1 AS x FROM favorites WHERE user_id = ? AND template_id = ?")
+      .bind(auth.user.id, id)
+      .first();
+    favorited = !!fav;
+  }
+
+  const base = {
+    id: t.id,
+    cat: t.cat,
+    catName: t.catName || "",
+    icon: t.icon || t.catIcon || "",
+    color: t.color || t.catColor || "#111827",
+    title: t.title,
+    tool: t.tool,
+    points: t.points,
+    cover: t.cover,
+    unlocks: t.unlocks,
+    favs: t.favs,
+    created: t.created,
+    locked: !unlocked,
+    favorited,
+  };
+  if (!unlocked) return base;
+  return { ...base, promptZh: t.prompt_zh, promptEn: t.prompt_en, params: t.params, tips: t.tips };
+}
+
+async function unlockTemplate(request, env, idParam) {
+  const { user } = await requireAuth(request, env);
+  const id = Number(idParam);
+  if (!Number.isInteger(id) || id <= 0) throw new HttpError(404, "模板不存在");
+  const t = await env.DB.prepare("SELECT id, points FROM templates WHERE id = ?").bind(id).first();
+  if (!t) throw new HttpError(404, "模板不存在");
+
+  if (user.forever) return { ok: true, already: true, user: await loadMe(env, user.id) };
+  const owned = await env.DB.prepare("SELECT 1 AS x FROM unlocks WHERE user_id = ? AND template_id = ?")
+    .bind(user.id, id)
+    .first();
+  if (owned) return { ok: true, already: true, user: await loadMe(env, user.id) };
+
+  const fresh = await env.DB.prepare("SELECT points, forever FROM users WHERE id = ?").bind(user.id).first();
+  if (!fresh) throw new HttpError(401, "请先登录");
+  if (fresh.forever) return { ok: true, already: true, user: await loadMe(env, user.id) };
+  if (fresh.points < t.points) throw new HttpError(402, "积分不足，请先充值");
+
+  const now = Date.now();
+  const results = await env.DB.batch([
+    env.DB.prepare(
+      `UPDATE users SET points = points - ?, updated_at = ?
+       WHERE id = ? AND forever = 0 AND points >= ?
+         AND NOT EXISTS (SELECT 1 FROM unlocks WHERE user_id = ? AND template_id = ?)`,
+    ).bind(t.points, now, user.id, t.points, user.id, id),
+    env.DB.prepare(
+      "INSERT OR IGNORE INTO unlocks (user_id, template_id, created_at) SELECT ?, ?, ? WHERE changes() > 0",
+    ).bind(user.id, id, now),
+    env.DB.prepare("UPDATE templates SET unlocks = unlocks + 1 WHERE id = ? AND changes() > 0").bind(id),
+  ]);
+  const changed = results[0] && results[0].meta ? results[0].meta.changes : 0;
+  if (!changed) {
+    const after = await env.DB.prepare("SELECT points, forever FROM users WHERE id = ?").bind(user.id).first();
+    const again = await env.DB.prepare("SELECT 1 AS x FROM unlocks WHERE user_id = ? AND template_id = ?")
+      .bind(user.id, id)
+      .first();
+    if (again || (after && after.forever)) return { ok: true, already: true, user: await loadMe(env, user.id) };
+    if (after && after.points < t.points) throw new HttpError(402, "积分不足，请先充值");
+    throw new HttpError(409, "解锁失败，请重试");
+  }
+  return { ok: true, user: await loadMe(env, user.id) };
+}
+
+async function toggleFavorite(request, env, idParam) {
+  const { user } = await requireAuth(request, env);
+  const id = Number(idParam);
+  if (!Number.isInteger(id) || id <= 0) throw new HttpError(404, "模板不存在");
+  const t = await env.DB.prepare("SELECT id FROM templates WHERE id = ?").bind(id).first();
+  if (!t) throw new HttpError(404, "模板不存在");
+
+  const existing = await env.DB.prepare("SELECT 1 AS x FROM favorites WHERE user_id = ? AND template_id = ?")
+    .bind(user.id, id)
+    .first();
+  const now = Date.now();
+  if (existing) {
+    await env.DB.batch([
+      env.DB.prepare("DELETE FROM favorites WHERE user_id = ? AND template_id = ?").bind(user.id, id),
+      env.DB.prepare("UPDATE templates SET favs = MAX(favs - 1, 0) WHERE id = ? AND changes() > 0").bind(id),
+    ]);
+  } else {
+    await env.DB.batch([
+      env.DB.prepare("INSERT OR IGNORE INTO favorites (user_id, template_id, created_at) VALUES (?, ?, ?)").bind(
+        user.id,
+        id,
+        now,
+      ),
+      env.DB.prepare("UPDATE templates SET favs = favs + 1 WHERE id = ? AND changes() > 0").bind(id),
+    ]);
+  }
+  const fresh = await env.DB.prepare("SELECT favs FROM templates WHERE id = ?").bind(id).first();
+  return { favorited: !existing, favs: fresh ? fresh.favs : 0 };
+}
+
+/* ---------------- 认证 ---------------- */
+
+async function authenticate(request, env) {
+  const header = request.headers.get("Authorization") || "";
+  const m = header.match(/^Bearer\s+([A-Za-z0-9_-]{20,200})$/);
+  if (!m) return null;
+  const tokenHash = await sha256Hex(m[1]);
+  const row = await env.DB.prepare(
+    `SELECT s.token_hash, s.expires_at, u.id, u.email, u.points, u.forever
+     FROM sessions s JOIN users u ON u.id = s.user_id WHERE s.token_hash = ?`,
+  )
+    .bind(tokenHash)
+    .first();
+  if (!row) return null;
+  if (row.expires_at < Date.now()) {
+    await env.DB.prepare("DELETE FROM sessions WHERE token_hash = ?").bind(tokenHash).run();
+    return null;
+  }
+  return { user: { id: row.id, email: row.email, points: row.points, forever: !!row.forever }, tokenHash };
+}
+
+async function requireAuth(request, env) {
+  const auth = await authenticate(request, env);
+  if (!auth) throw new HttpError(401, "请先登录");
+  return auth;
+}
+
+async function requireAdmin(request, env) {
+  const auth = await requireAuth(request, env);
+  if (!isAdminEmail(env, auth.user.email)) throw new HttpError(403, "无管理员权限");
+  return auth;
+}
+
+async function loadMe(env, userId) {
+  const u = await env.DB.prepare("SELECT id, email, points, forever FROM users WHERE id = ?").bind(userId).first();
+  if (!u) return null;
+  const [unlocks, favs, orders] = await Promise.all([
+    env.DB.prepare("SELECT template_id FROM unlocks WHERE user_id = ? ORDER BY created_at DESC").bind(userId).all(),
+    env.DB.prepare("SELECT template_id FROM favorites WHERE user_id = ? ORDER BY created_at DESC").bind(userId).all(),
+    env.DB.prepare("SELECT * FROM orders WHERE user_id = ? ORDER BY created_at DESC LIMIT 100").bind(userId).all(),
+  ]);
+  return {
+    email: u.email,
+    points: u.points,
+    forever: !!u.forever,
+    isAdmin: isAdminEmail(env, u.email),
+    unlocked: (unlocks.results || []).map((r) => r.template_id),
+    favs: (favs.results || []).map((r) => r.template_id),
+    orders: (orders.results || []).map(orderView),
+  };
+}
+
+async function handleSendCode(request, env) {
+  if (!env.AUTH_SECRET) throw new HttpError(503, "登录服务尚未配置");
+  const body = await readJson(request);
+  const email = normalizeEmail(body.email);
+  if (!isValidEmail(email)) throw new HttpError(400, "请输入正确的邮箱地址");
+
+  const now = Date.now();
+  const ip = request.headers.get("CF-Connecting-IP") || "";
+  const last = await env.DB.prepare("SELECT created_at FROM email_codes WHERE email = ? ORDER BY created_at DESC LIMIT 1")
+    .bind(email)
+    .first();
+  if (last && now - last.created_at < CODE_COOLDOWN_MS) throw new HttpError(429, "发送太频繁，请 60 秒后再试");
+
+  const dayAgo = now - 24 * 3600 * 1000;
+  const emailCount = await env.DB.prepare("SELECT COUNT(*) AS n FROM email_codes WHERE email = ? AND created_at > ?")
+    .bind(email, dayAgo)
+    .first();
+  if (emailCount && emailCount.n >= EMAIL_DAILY_LIMIT) throw new HttpError(429, "该邮箱今日发送次数已达上限");
+  if (ip) {
+    const ipCount = await env.DB.prepare("SELECT COUNT(*) AS n FROM email_codes WHERE ip = ? AND created_at > ?")
+      .bind(ip, dayAgo)
+      .first();
+    if (ipCount && ipCount.n >= IP_DAILY_LIMIT) throw new HttpError(429, "当前网络发送次数过多，请稍后再试");
+  }
+
+  if (env.ALIYUN_MAIL_DRY_RUN !== "1" && !mailConfigured(env)) {
+    throw new HttpError(503, "邮件服务尚未配置，暂无法发送验证码");
+  }
+
+  const code = String(crypto.getRandomValues(new Uint32Array(1))[0] % 1000000).padStart(6, "0");
+  const codeHash = await hmacSha256Hex(env.AUTH_SECRET, `${email}:${code}`);
+  await env.DB.batch([
+    env.DB.prepare("UPDATE email_codes SET used = 1 WHERE email = ? AND used = 0").bind(email),
+    env.DB.prepare(
+      "INSERT INTO email_codes (email, code_hash, ip, attempts, used, created_at, expires_at) VALUES (?, ?, ?, 0, 0, ?, ?)",
+    ).bind(email, codeHash, ip, now, now + CODE_TTL_MS),
+  ]);
+
+  const sent = await sendVerificationEmail(env, email, code);
+  if (!sent.ok) {
+    await env.DB.prepare("DELETE FROM email_codes WHERE email = ? AND code_hash = ?").bind(email, codeHash).run();
+    throw new HttpError(502, sent.error || "验证码发送失败，请稍后重试");
+  }
+  return { ok: true, expiresIn: Math.floor(CODE_TTL_MS / 1000), cooldown: Math.floor(CODE_COOLDOWN_MS / 1000) };
+}
+
+async function handleVerify(request, env) {
+  if (!env.AUTH_SECRET) throw new HttpError(503, "登录服务尚未配置");
+  const body = await readJson(request);
+  const email = normalizeEmail(body.email);
+  const code = String(body.code == null ? "" : body.code).trim();
+  if (!isValidEmail(email)) throw new HttpError(400, "请输入正确的邮箱地址");
+  if (!/^\d{6}$/.test(code)) throw new HttpError(400, "请输入 6 位验证码");
+
+  const now = Date.now();
+  const row = await env.DB.prepare(
+    "SELECT id, code_hash, attempts, expires_at FROM email_codes WHERE email = ? AND used = 0 ORDER BY created_at DESC LIMIT 1",
+  )
+    .bind(email)
+    .first();
+  if (!row || row.expires_at < now) throw new HttpError(400, "验证码已过期，请重新获取");
+  if (row.attempts >= MAX_CODE_ATTEMPTS) throw new HttpError(429, "验证码尝试次数过多，请重新获取");
+
+  const hash = await hmacSha256Hex(env.AUTH_SECRET, `${email}:${code}`);
+  if (!safeEqual(hash, row.code_hash)) {
+    await env.DB.prepare("UPDATE email_codes SET attempts = attempts + 1 WHERE id = ?").bind(row.id).run();
+    throw new HttpError(400, "验证码错误");
+  }
+
+  await env.DB.prepare("UPDATE email_codes SET used = 1 WHERE id = ?").bind(row.id).run();
+  await env.DB.prepare(
+    "INSERT INTO users (email, points, forever, created_at, updated_at) VALUES (?, 0, 0, ?, ?) ON CONFLICT(email) DO NOTHING",
+  )
+    .bind(email, now, now)
+    .run();
+  const user = await env.DB.prepare("SELECT id FROM users WHERE email = ?").bind(email).first();
+  const token = randomToken(32);
+  const tokenHash = await sha256Hex(token);
+  await env.DB.batch([
+    env.DB.prepare("INSERT INTO sessions (token_hash, user_id, created_at, expires_at) VALUES (?, ?, ?, ?)").bind(
+      tokenHash,
+      user.id,
+      now,
+      now + SESSION_TTL_MS,
+    ),
+    env.DB.prepare("DELETE FROM sessions WHERE expires_at < ?").bind(now),
+  ]);
+  return { token, user: await loadMe(env, user.id) };
+}
+
+async function handleLogout(request, env) {
+  const header = request.headers.get("Authorization") || "";
+  const m = header.match(/^Bearer\s+([A-Za-z0-9_-]{20,200})$/);
+  if (m) {
+    const tokenHash = await sha256Hex(m[1]);
+    await env.DB.prepare("DELETE FROM sessions WHERE token_hash = ?").bind(tokenHash).run();
+  }
+  return { ok: true };
+}
+
+/* ---------------- 订单 / 支付宝 ---------------- */
+
+function orderView(o) {
+  return {
+    id: o.id,
+    name: o.name,
+    price: o.price_cents / 100,
+    points: o.points,
+    forever: !!o.forever,
+    status: o.status,
+    paid: o.status === "paid",
+    time: formatTime(o.paid_at || o.created_at),
+  };
+}
+
+async function createOrder(request, env) {
+  const { user } = await requireAuth(request, env);
+  const body = await readJson(request);
+  const plan = findPlan(String(body.planId || ""));
+  if (!plan) throw new HttpError(400, "商品不存在");
+  if (!alipayConfigured(env)) throw new HttpError(503, "支付服务尚未配置，暂无法下单");
+
+  const method = body.channel === "wap" ? "alipay.trade.wap.pay" : "alipay.trade.page.pay";
+  const now = Date.now();
+  const orderId =
+    "LS" + now.toString(36).toUpperCase() + randomToken(4).replace(/[^A-Za-z0-9]/g, "X").toUpperCase().slice(0, 4);
+  const totalAmount = (plan.priceCents / 100).toFixed(2);
+  const apiOrigin = String(env.API_ORIGIN || new URL(request.url).origin).replace(/\/+$/, "");
+
+  let payUrl;
+  try {
+    payUrl = await buildAlipayPayUrl({
+      gateway: env.ALIPAY_GATEWAY,
+      appId: env.ALIPAY_APP_ID,
+      method,
+      privateKey: env.ALIPAY_PRIVATE_KEY,
+      notifyUrl: `${apiOrigin}/api/pay/alipay/notify`,
+      returnUrl: `${apiOrigin}/api/pay/alipay/return`,
+      outTradeNo: orderId,
+      totalAmount,
+      subject: `LunaSol-${plan.name}`,
+    });
+  } catch (e) {
+    console.error("[lunasol] build alipay url failed", (e && e.message) || e);
+    throw new HttpError(500, "创建支付订单失败，请稍后重试");
+  }
+
+  await env.DB.prepare(
+    `INSERT INTO orders (id, user_id, plan_id, name, price_cents, points, forever, status, created_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, 'pending', ?)`,
+  )
+    .bind(orderId, user.id, plan.id, plan.name, plan.priceCents, plan.points, plan.forever ? 1 : 0, now)
+    .run();
+  return { orderId, payUrl };
+}
+
+async function getOrder(request, env, orderId) {
+  const { user } = await requireAuth(request, env);
+  const o = await env.DB.prepare("SELECT * FROM orders WHERE id = ? AND user_id = ?").bind(orderId, user.id).first();
+  if (!o) throw new HttpError(404, "订单不存在");
+  return orderView(o);
+}
+
+async function handleAlipayNotify(request, env, text) {
+  if (!alipayConfigured(env)) {
+    console.error("[lunasol] alipay notify: not configured");
+    return text("failure", 503);
+  }
+  const params = {};
+  for (const [k, v] of new URLSearchParams(await request.text())) params[k] = v;
+
+  const valid = await verifyAlipayNotifySign(params, env.ALIPAY_PUBLIC_KEY);
+  if (!valid) {
+    console.error("[lunasol] alipay notify: bad sign", params.out_trade_no || "");
+    return text("failure", 400);
+  }
+  if (String(params.app_id || "") !== String(env.ALIPAY_APP_ID)) {
+    console.error("[lunasol] alipay notify: app_id mismatch");
+    return text("failure", 400);
+  }
+  if (env.ALIPAY_SELLER_ID && params.seller_id !== env.ALIPAY_SELLER_ID) {
+    console.error("[lunasol] alipay notify: seller_id mismatch");
+    return text("failure", 400);
+  }
+
+  const orderId = String(params.out_trade_no || "");
+  const order = await env.DB.prepare("SELECT * FROM orders WHERE id = ?").bind(orderId).first();
+  if (!order) {
+    console.error("[lunasol] alipay notify: order not found", orderId);
+    return text("failure", 404);
+  }
+  const cents = yuanToCents(params.total_amount);
+  if (cents === null || cents !== order.price_cents) {
+    console.error("[lunasol] alipay notify: amount mismatch", orderId, params.total_amount);
+    return text("failure", 400);
+  }
+
+  const status = String(params.trade_status || "");
+  const now = Date.now();
+
+  if (status === "TRADE_SUCCESS" || status === "TRADE_FINISHED") {
+    if (order.status === "paid") return text("success");
+    const token = crypto.randomUUID();
+    const tradeNo = String(params.trade_no || "").slice(0, 64);
+    const results = await env.DB.batch([
+      env.DB.prepare(
+        "UPDATE orders SET status = 'paid', paid_at = ?, alipay_trade_no = ?, fulfill_token = ? WHERE id = ? AND status = 'pending' AND price_cents = ?",
+      ).bind(now, tradeNo, token, orderId, order.price_cents),
+      env.DB.prepare(
+        `UPDATE users SET
+           points = points + (SELECT points FROM orders WHERE id = ? AND fulfill_token = ? AND status = 'paid'),
+           forever = CASE WHEN EXISTS (SELECT 1 FROM orders WHERE id = ? AND fulfill_token = ? AND status = 'paid' AND forever = 1) THEN 1 ELSE forever END,
+           updated_at = ?
+         WHERE id = (SELECT user_id FROM orders WHERE id = ? AND fulfill_token = ? AND status = 'paid')`,
+      ).bind(orderId, token, orderId, token, now, orderId, token),
+    ]);
+    const changed = results[0] && results[0].meta ? results[0].meta.changes : 0;
+    if (!changed) {
+      const fresh = await env.DB.prepare("SELECT status FROM orders WHERE id = ?").bind(orderId).first();
+      if (fresh && fresh.status === "paid") return text("success");
+      console.error("[lunasol] alipay notify: order not pending", orderId, fresh && fresh.status);
+      return text("failure", 409);
+    }
+    console.log("[lunasol] alipay paid", orderId, order.price_cents, order.plan_id);
+    return text("success");
+  }
+
+  if (status === "TRADE_CLOSED") {
+    await env.DB.prepare("UPDATE orders SET status = 'closed' WHERE id = ? AND status = 'pending'").bind(orderId).run();
+    return text("success");
+  }
+  return text("success");
+}
+
+function alipayReturnUrl(url, env) {
+  const out = String(url.searchParams.get("out_trade_no") || "");
+  const site = String(env.SITE_URL || "https://solyoung-ai.github.io/lunasol").replace(/\/+$/, "");
+  const safe = /^[A-Za-z0-9_-]{1,64}$/.test(out) ? out : "";
+  return `${site}/#/me${safe ? `?order=${encodeURIComponent(safe)}` : ""}`;
+}
+
+/* ---------------- 后台管理 ---------------- */
+
+function adminTemplateView(t) {
+  return {
+    id: t.id,
+    cat: t.cat,
+    catName: t.catName || "",
+    title: t.title,
+    tool: t.tool,
+    points: t.points,
+    cover: t.cover,
+    icon: t.icon,
+    color: t.color,
+    promptZh: t.prompt_zh,
+    promptEn: t.prompt_en,
+    params: t.params,
+    tips: t.tips,
+    unlocks: t.unlocks,
+    favs: t.favs,
+    created: t.created,
+  };
+}
+
+async function adminListTemplates(env) {
+  const rows = await env.DB.prepare(
+    `SELECT t.*, c.name AS catName FROM templates t LEFT JOIN categories c ON c.id = t.cat
+     ORDER BY t.id DESC`,
+  ).all();
+  return (rows.results || []).map(adminTemplateView);
+}
+
+async function fetchAdminTemplate(env, id) {
+  const t = await env.DB.prepare(
+    `SELECT t.*, c.name AS catName FROM templates t LEFT JOIN categories c ON c.id = t.cat WHERE t.id = ?`,
+  )
+    .bind(id)
+    .first();
+  return t ? adminTemplateView(t) : null;
+}
+
+function field(body, key, max, { required = false, label = key } = {}) {
+  const value = String(body[key] == null ? "" : body[key]).trim();
+  if (required && !value) throw new HttpError(400, `${label}不能为空`);
+  if (value.length > max) throw new HttpError(400, `${label}不能超过 ${max} 字`);
+  return value;
+}
+
+async function validateTemplateBody(env, body) {
+  const title = field(body, "title", 100, { required: true, label: "标题" });
+  const cat = field(body, "cat", 32, { required: true, label: "分类" });
+  const catRow = await env.DB.prepare("SELECT id, icon, color FROM categories WHERE id = ?").bind(cat).first();
+  if (!catRow) throw new HttpError(400, "分类不存在");
+  const points = Number(body.points);
+  if (!Number.isInteger(points) || points < 10 || points > 50) {
+    throw new HttpError(400, "积分价格需为 10–50 的整数");
+  }
+  const tool = field(body, "tool", 40, { label: "适用工具" });
+  const cover = field(body, "cover", 500, { label: "封面图" });
+  if (cover && !/^https?:\/\//i.test(cover) && (!/^[A-Za-z0-9_./-]+$/.test(cover) || cover.startsWith("//"))) {
+    throw new HttpError(400, "封面图需为 http(s) 链接或站内相对路径");
+  }
+  const promptZh = field(body, "promptZh", 20000, { required: true, label: "中文提示词" });
+  const promptEn = field(body, "promptEn", 20000, { label: "英文提示词" });
+  const params = field(body, "params", 5000, { label: "参数" });
+  const tips = field(body, "tips", 5000, { label: "技巧" });
+  const icon = field(body, "icon", 16, { label: "图标" }) || catRow.icon || "";
+  const color = field(body, "color", 16, { label: "颜色" }) || catRow.color || "#111827";
+  if (!/^#[0-9a-fA-F]{3,8}$/.test(color)) throw new HttpError(400, "颜色格式不正确，示例 #111827");
+  return { title, cat, points, tool, cover, promptZh, promptEn, params, tips, icon, color };
+}
+
+async function adminCreateTemplate(request, env) {
+  const v = await validateTemplateBody(env, await readJson(request));
+  const now = Date.now();
+  const created = new Date(now).toISOString().slice(0, 10);
+  const res = await env.DB.prepare(
+    `INSERT INTO templates (cat, title, tool, points, cover, icon, color, prompt_zh, prompt_en, params, tips, unlocks, favs, created, created_at, updated_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, 0, ?, ?, ?)`,
+  )
+    .bind(v.cat, v.title, v.tool, v.points, v.cover, v.icon, v.color, v.promptZh, v.promptEn, v.params, v.tips, created, now, now)
+    .run();
+  const id = res.meta && res.meta.last_row_id;
+  return fetchAdminTemplate(env, id);
+}
+
+async function adminUpdateTemplate(request, env, idParam) {
+  const id = Number(idParam);
+  if (!Number.isInteger(id) || id <= 0) throw new HttpError(404, "模板不存在");
+  const existing = await env.DB.prepare("SELECT id FROM templates WHERE id = ?").bind(id).first();
+  if (!existing) throw new HttpError(404, "模板不存在");
+  const v = await validateTemplateBody(env, await readJson(request));
+  await env.DB.prepare(
+    `UPDATE templates SET cat = ?, title = ?, tool = ?, points = ?, cover = ?, icon = ?, color = ?,
+       prompt_zh = ?, prompt_en = ?, params = ?, tips = ?, updated_at = ? WHERE id = ?`,
+  )
+    .bind(v.cat, v.title, v.tool, v.points, v.cover, v.icon, v.color, v.promptZh, v.promptEn, v.params, v.tips, Date.now(), id)
+    .run();
+  return fetchAdminTemplate(env, id);
+}
+
+async function adminDeleteTemplate(env, idParam) {
+  const id = Number(idParam);
+  if (!Number.isInteger(id) || id <= 0) throw new HttpError(404, "模板不存在");
+  const existing = await env.DB.prepare("SELECT id FROM templates WHERE id = ?").bind(id).first();
+  if (!existing) throw new HttpError(404, "模板不存在");
+  await env.DB.batch([
+    env.DB.prepare("DELETE FROM unlocks WHERE template_id = ?").bind(id),
+    env.DB.prepare("DELETE FROM favorites WHERE template_id = ?").bind(id),
+    env.DB.prepare("DELETE FROM templates WHERE id = ?").bind(id),
+  ]);
+  return { ok: true };
+}
+
+async function adminListCategories(env) {
+  const rows = await env.DB.prepare(
+    `SELECT c.id, c.name, c.icon, c.color, c.sort_order,
+       (SELECT COUNT(*) FROM templates t WHERE t.cat = c.id) AS templateCount
+     FROM categories c ORDER BY c.sort_order ASC, c.id ASC`,
+  ).all();
+  return (rows.results || []).map((c) => ({
+    id: c.id,
+    name: c.name,
+    icon: c.icon,
+    color: c.color,
+    sortOrder: c.sort_order,
+    templateCount: c.templateCount,
+  }));
+}
+
+async function nextCategoryOrder(env) {
+  const row = await env.DB.prepare("SELECT COALESCE(MAX(sort_order), 0) AS m FROM categories").first();
+  return (row && row.m ? row.m : 0) + 1;
+}
+
+function validateCategoryFields(body, { requireId = false } = {}) {
+  let id = "";
+  if (requireId) {
+    id = String(body.id == null ? "" : body.id).trim();
+    if (!/^[a-z0-9][a-z0-9-]{1,31}$/.test(id)) {
+      throw new HttpError(400, "分类标识需为 2–32 位小写字母、数字或短横线");
+    }
+  }
+  const name = String(body.name == null ? "" : body.name).trim();
+  if (!name || name.length > 30) throw new HttpError(400, "分类名称需为 1–30 字");
+  const icon = String(body.icon == null ? "" : body.icon).trim();
+  if (icon.length > 16) throw new HttpError(400, "图标过长");
+  let color = String(body.color == null ? "" : body.color).trim() || "#111827";
+  if (!/^#[0-9a-fA-F]{3,8}$/.test(color)) throw new HttpError(400, "颜色格式不正确，示例 #111827");
+  let sortOrder = null;
+  if (body.sortOrder !== undefined && body.sortOrder !== "") {
+    sortOrder = Number(body.sortOrder);
+    if (!Number.isInteger(sortOrder) || sortOrder < 0 || sortOrder > 9999) {
+      throw new HttpError(400, "排序需为 0–9999 的整数");
+    }
+  }
+  return { id, name, icon, color, sortOrder };
+}
+
+async function adminCreateCategory(request, env) {
+  const v = validateCategoryFields(await readJson(request), { requireId: true });
+  const existing = await env.DB.prepare("SELECT id FROM categories WHERE id = ?").bind(v.id).first();
+  if (existing) throw new HttpError(409, "分类标识已存在");
+  const sortOrder = v.sortOrder == null ? await nextCategoryOrder(env) : v.sortOrder;
+  await env.DB.prepare("INSERT INTO categories (id, name, icon, color, sort_order) VALUES (?, ?, ?, ?, ?)")
+    .bind(v.id, v.name, v.icon, v.color, sortOrder)
+    .run();
+  return { id: v.id, name: v.name, icon: v.icon, color: v.color, sortOrder };
+}
+
+async function adminUpdateCategory(request, env, id) {
+  const existing = await env.DB.prepare("SELECT id, sort_order FROM categories WHERE id = ?").bind(id).first();
+  if (!existing) throw new HttpError(404, "分类不存在");
+  const v = validateCategoryFields(await readJson(request));
+  const sortOrder = v.sortOrder == null ? existing.sort_order : v.sortOrder;
+  await env.DB.prepare("UPDATE categories SET name = ?, icon = ?, color = ?, sort_order = ? WHERE id = ?")
+    .bind(v.name, v.icon, v.color, sortOrder, id)
+    .run();
+  return { id, name: v.name, icon: v.icon, color: v.color, sortOrder };
+}
+
+async function adminDeleteCategory(env, id) {
+  const existing = await env.DB.prepare("SELECT id FROM categories WHERE id = ?").bind(id).first();
+  if (!existing) throw new HttpError(404, "分类不存在");
+  const used = await env.DB.prepare("SELECT COUNT(*) AS n FROM templates WHERE cat = ?").bind(id).first();
+  if (used && used.n > 0) throw new HttpError(409, "该分类下仍有模板，无法删除");
+  await env.DB.prepare("DELETE FROM categories WHERE id = ?").bind(id).run();
+  return { ok: true };
+}
+
+async function adminListOrders(env, url) {
+  let limit = parseInt(url.searchParams.get("limit") || "200", 10);
+  if (!Number.isInteger(limit) || limit < 1) limit = 200;
+  limit = Math.min(limit, 500);
+  const rows = await env.DB.prepare(
+    `SELECT o.*, u.email AS email FROM orders o LEFT JOIN users u ON u.id = o.user_id
+     ORDER BY o.created_at DESC LIMIT ?`,
+  )
+    .bind(limit)
+    .all();
+  return (rows.results || []).map((o) => ({
+    ...orderView(o),
+    planId: o.plan_id,
+    email: o.email || "",
+    alipayTradeNo: o.alipay_trade_no || "",
+  }));
+}
+
+export const __test = { PLANS, allowedOrigin };

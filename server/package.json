@@ -1,0 +1,16 @@
+{
+  "name": "lunasol-api",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "wrangler dev",
+    "deploy": "wrangler deploy",
+    "db:migrate": "wrangler d1 migrations apply lunasol-db --remote",
+    "db:migrate:local": "wrangler d1 migrations apply lunasol-db --local",
+    "test": "node --test"
+  },
+  "devDependencies": {
+    "wrangler": "^4.154.0"
+  }
+}
