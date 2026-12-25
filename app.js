@@ -169,8 +169,33 @@ function coverHtml(t, extra = "") {
   const inner = src ? `<img src="${esc(src)}" alt="${esc(t.title)}" loading="lazy">` : esc(t.icon || "");
   return `<div class="cover ${extra}" style="${coverBg(t)}">${inner}</div>`;
 }
+function tagsOf(t) {
+  return Array.isArray(t && t.tags) ? t.tags.filter(Boolean) : [];
+}
+// 统计标签出现次数，按热度降序、名称升序
+function tagCounts(list) {
+  const m = new Map();
+  (list || []).forEach((t) => tagsOf(t).forEach((x) => m.set(x, (m.get(x) || 0) + 1)));
+  return [...m.entries()].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0], "zh-CN"));
+}
+function parseTagParam(raw) {
+  const seen = new Set();
+  const out = [];
+  String(raw || "")
+    .split(",")
+    .forEach((s) => {
+      const tag = s.trim().replace(/^#+/, "");
+      const key = tag.toLowerCase();
+      if (tag && !seen.has(key)) {
+        seen.add(key);
+        out.push(tag);
+      }
+    });
+  return out;
+}
 function card(t) {
   const isUn = unlocked(t);
+  const tags = tagsOf(t);
   return `<a class="card" href="#/template/${t.id}">
     <div class="card-media">${coverHtml(t)}<span class="card-badge">${
       isUn ? '<span class="badge-unlocked">已解锁</span>' : `<span class="badge-price">${t.points} 积分</span>`
@@ -178,6 +203,14 @@ function card(t) {
     <div class="card-body">
       <div class="card-cat"><span>${esc(t.catName)}</span>${toolLabel(t.tool) ? `<span class="dot-sep">·</span><span>${esc(toolLabel(t.tool))}</span>` : ""}</div>
       <h3>${esc(t.title)}</h3>
+      ${
+        tags.length
+          ? `<div class="card-tags">${tags
+              .slice(0, 2)
+              .map((x) => `<span>#${esc(x)}</span>`)
+              .join("")}${tags.length > 2 ? `<span class="more">+${tags.length - 2}</span>` : ""}</div>`
+          : ""
+      }
       <div class="card-foot"><span>解锁 ${t.unlocks}</span><span>收藏 ${t.favs}</span></div>
     </div>
   </a>`;
@@ -234,7 +267,8 @@ function heroSearch(e) {
 function categorySearch(e, id) {
   e.preventDefault();
   const q = ($("#cat-q") && $("#cat-q").value.trim()) || "";
-  location.hash = catHref(id, { q });
+  const tag = ($("#cat-tag") && $("#cat-tag").value) || "";
+  location.hash = catHref(id, { q, tag });
   return false;
 }
 function home() {
@@ -243,6 +277,7 @@ function home() {
   const ts = [...state.catalog.templates].sort((a, b) => b.unlocks - a.unlocks);
   const totalTpl = state.catalog.templates.length;
   const totalCat = state.catalog.categories.length;
+  const hotTags = tagCounts(state.catalog.templates).slice(0, 8);
   $("#app").innerHTML = `
   <section class="hero">
     <span class="eyebrow"><span class="dot"></span>设计师 AI 工作台 · ${totalCat} 个创作场景</span>
@@ -250,9 +285,16 @@ function home() {
     <p class="hero-sub">主图、详情页、海报、包装、人像与空间……精选 AI 提示词模板，解锁即用，一键复制中英文提示词。</p>
     <form class="hero-search" onsubmit="return heroSearch(event)">
       <span class="search-ico">${ico("search")}</span>
-      <input id="q" type="search" placeholder="搜索模板，如：主图 / 海报 / 包装" autocomplete="off">
+      <input id="q" type="search" placeholder="搜索模板或标签，如：主图 / 国潮 / 极简" autocomplete="off">
       <button class="btn btn-primary" type="submit">搜索模板</button>
     </form>
+    ${
+      hotTags.length
+        ? `<div class="hero-tags"><span>热门标签</span>${hotTags
+            .map(([tag, n]) => `<a href="${catHref("all", { tag })}">#${esc(tag)}<em>${n}</em></a>`)
+            .join("")}</div>`
+        : ""
+    }
     <div class="hero-points">
       <span>${ico("check")} ${totalTpl} 个模板持续更新</span>
       <span>${ico("check")} 所有模板统一 20 积分解锁</span>
@@ -323,45 +365,88 @@ function pricingPage() {
   ${pricingHtml()}
   <section class="faq">${faqHtml()}</section>`;
 }
-function category(id, q, sort) {
+function category(id, q, sort, tagParam) {
   state.routeSeq++;
   const found = state.catalog.categories.find((c) => c.id === id);
   const title = id === "all" ? "全部模板" : (found && found.name) || "模板";
   const sortKey = sort === "new" ? "new" : sort === "price" ? "price" : "hot";
   const kw = (q || "").trim().toLowerCase();
-  let ts = state.catalog.templates.filter(
-    (t) =>
-      (id === "all" || t.cat === id) &&
-      (!kw || `${t.title} ${t.catName} ${t.tool}`.toLowerCase().includes(kw)),
+  const activeTags = parseTagParam(tagParam);
+  const activeKeys = activeTags.map((x) => x.toLowerCase());
+  const tagQ = activeTags.join(",");
+  const sortParam = sortKey === "hot" ? "" : sortKey;
+  const inCat = state.catalog.templates.filter((t) => id === "all" || t.cat === id);
+  const matchKw = (t) =>
+    !kw || `${t.title} ${t.catName} ${t.tool} ${tagsOf(t).join(" ")}`.toLowerCase().includes(kw);
+  const hasTag = (t, key) => tagsOf(t).some((x) => x.toLowerCase() === key);
+  // 标签选项按「分类 + 关键词」统计，不受当前标签勾选影响，便于继续加选其他标签
+  const facetMap = tagCounts(inCat.filter(matchKw)).filter(
+    ([name], i) => i < 24 || activeKeys.includes(name.toLowerCase()),
   );
+  activeTags.forEach((tag) => {
+    const k = tag.toLowerCase();
+    if (!facetMap.some(([name]) => name.toLowerCase() === k)) facetMap.push([tag, 0]);
+  });
+  let ts = inCat.filter((t) => matchKw(t) && activeKeys.every((k) => hasTag(t, k)));
   if (sortKey === "new") ts.sort((a, b) => b.id - a.id);
   else if (sortKey === "price") ts.sort((a, b) => a.points - b.points);
   else ts.sort((a, b) => b.unlocks - a.unlocks);
   setTitle(title);
   const sortLink = (key, label) =>
-    `<a class="${sortKey === key ? "on" : ""}" href="${catHref(id, { sort: key === "hot" ? "" : key, q })}">${label}</a>`;
+    `<a class="${sortKey === key ? "on" : ""}" href="${esc(catHref(id, { sort: key === "hot" ? "" : key, q, tag: tagQ }))}">${label}</a>`;
+  const tagHrefFor = (tag) => {
+    const next = activeKeys.includes(tag.toLowerCase())
+      ? activeTags.filter((x) => x.toLowerCase() !== tag.toLowerCase())
+      : [...activeTags, tag];
+    return catHref(id, { q, sort: sortParam, tag: next.join(",") });
+  };
+  const tagSummary = activeTags.length ? `，已选标签 ${activeTags.map((x) => `#${esc(x)}`).join(" ")}` : "";
   $("#app").innerHTML = `
   <div class="page-head">
     <div>
       <span class="eyebrow small"><span class="dot"></span>模板库</span>
       <h1>${esc(title)}</h1>
-      <p>共 ${ts.length} 个模板${kw ? `，搜索「${esc(q)}」` : ""}</p>
+      <p>共 ${ts.length} 个模板${kw ? `，搜索「${esc(q)}」` : ""}${tagSummary}</p>
     </div>
     <form class="inline-search" onsubmit="return categorySearch(event,'${esc(id)}')">
       ${ico("search")}
-      <input id="cat-q" value="${esc(q || "")}" placeholder="在模板中搜索" autocomplete="off">
+      <input id="cat-q" value="${esc(q || "")}" placeholder="搜索模板或标签" autocomplete="off">
+      <input type="hidden" id="cat-tag" value="${esc(tagQ)}">
       <button class="btn btn-dark btn-sm" type="submit">搜索</button>
     </form>
   </div>
   ${cats(id)}
+  ${
+    facetMap.length
+      ? `<div class="tag-filter">
+    <span class="tag-filter-label">标签</span>
+    <div class="tag-chips">${facetMap
+      .map(([tag, n]) => {
+        const on = activeKeys.includes(tag.toLowerCase());
+        return `<a class="tag-chip${on ? " on" : ""}" href="${esc(tagHrefFor(tag))}" aria-pressed="${on}">#${esc(tag)}${
+          n ? `<em>${n}</em>` : ""
+        }</a>`;
+      })
+      .join("")}</div>
+    ${activeTags.length ? `<a class="clear-q" href="${esc(catHref(id, { q, sort: sortParam }))}">清除标签</a>` : ""}
+  </div>`
+      : ""
+  }
   <div class="toolbar">
     <span class="muted small">排序</span>
     <div class="seg">${sortLink("hot", "热门")}${sortLink("new", "最新")}${sortLink("price", "价格")}</div>
-    ${kw ? `<a class="clear-q" href="${catHref(id)}">清除搜索</a>` : ""}
+    ${kw ? `<a class="clear-q" href="${esc(catHref(id, { tag: tagQ }))}">清除搜索</a>` : ""}
   </div>
   <div class="grid">${
     ts.map(card).join("") ||
-    emptyState("search", "没有找到相关模板", "换个关键词试试，或查看全部模板", `<a class="btn btn-primary btn-sm" href="#/category/all">查看全部模板</a>`)
+    emptyState(
+      "search",
+      "没有找到相关模板",
+      activeTags.length ? "当前标签组合下暂无模板，可减少标签或换个关键词" : "换个关键词试试，或查看全部模板",
+      `<a class="btn btn-primary btn-sm" href="${
+        activeTags.length ? esc(catHref(id, { q })) : "#/category/all"
+      }">${activeTags.length ? "清除标签筛选" : "查看全部模板"}</a>`,
+    )
   }</div>`;
 }
 
@@ -473,6 +558,13 @@ async function detail(id) {
         </div>
       </div>
       <h1>${esc(t.title)}</h1>
+      ${
+        tagsOf(t).length
+          ? `<div class="detail-tag-links">${tagsOf(t)
+              .map((x) => `<a class="tag tag-link" href="${esc(catHref("all", { tag: x }))}">#${esc(x)}</a>`)
+              .join("")}</div>`
+          : ""
+      }
       <p class="detail-sub">${
         un ? "提示词已解锁，可一键复制使用；解锁记录永久有效。" : "解锁后可见完整中英文提示词、参数建议与使用技巧，永久有效。"
       }</p>
@@ -945,7 +1037,7 @@ function renderAdmin() {
         <button class="btn btn-dark btn-sm" type="button" onclick="newTpl()">${ico("plus")} 新建模板</button>
       </div>
       <div class="tpl-filters">
-        <div class="inline-search">${ico("search")}<input id="tpl-q" type="search" placeholder="搜索标题 / 适用工具" value="${esc(
+        <div class="inline-search">${ico("search")}<input id="tpl-q" type="search" placeholder="搜索标题 / 工具 / 标签" value="${esc(
           state.admin.tplQuery,
         )}" oninput="setTplQuery(this.value)" autocomplete="off"></div>
         <select id="tpl-cat-filter" aria-label="按分类筛选" onchange="setTplCat(this.value)"><option value="">全部分类</option>${categories
@@ -985,7 +1077,7 @@ function filteredTemplates() {
   return a.templates.filter((t) => {
     if (a.tplCat && t.cat !== a.tplCat) return false;
     if (!q) return true;
-    return `${t.title} ${t.tool} ${t.catName}`.toLowerCase().includes(q);
+    return `${t.title} ${t.tool} ${t.catName} ${tagsOf(t).join(" ")}`.toLowerCase().includes(q);
   });
 }
 function tplListHtml() {
@@ -1003,6 +1095,7 @@ function tplListHtml() {
           <span class="tpl-info">
             <strong>${esc(t.title)}</strong>
             <small>${esc(t.catName)} · ${esc(t.tool || "通用")} · ${t.points} 积分</small>
+            ${tagsOf(t).length ? `<small class="tpl-tags">${tagsOf(t).slice(0, 4).map((x) => `#${esc(x)}`).join(" ")}</small>` : ""}
             <small class="tpl-stats">解锁 ${t.unlocks} · 收藏 ${t.favs}</small>
           </span>
         </button>
@@ -1054,6 +1147,9 @@ function tplEditorHtml() {
       <div class="form-grid">
         <label class="field span-2"><span>模板标题 <em>*</em></span><input id="t-title" required maxlength="100" placeholder="例如：电商主图 · 高转化模板" value="${esc(
           t.title || "",
+        )}"></label>
+        <label class="field span-2"><span>检索标签<small class="field-hint">用逗号或空格分隔，最多 10 个，每个不超过 12 字</small></span><input id="t-tags" maxlength="180" placeholder="如：电商, 主图, 高转化, 国潮" value="${esc(
+          tagsOf(t).join(", "),
         )}"></label>
         <label class="field"><span>分类 <em>*</em></span><select id="t-cat">${catOpts}</select></label>
         <label class="field"><span>适用工具</span><input id="t-tool" list="t-tool-list" maxlength="40" placeholder="如：GPT / 即梦 / Gemini" value="${esc(
@@ -1381,6 +1477,7 @@ async function saveTpl(e) {
     title: $("#t-title").value.trim(),
     cat: $("#t-cat").value,
     tool: $("#t-tool").value.trim(),
+    tags: $("#t-tags").value.trim(),
     points: 20,
     cover: $("#t-cover").value.trim(),
     promptZh: $("#t-zh").value,
@@ -1683,7 +1780,8 @@ async function route() {
   const q = new URLSearchParams(qs || "");
   const seg = path.split("/");
   if (seg[0] !== "login") state.loginNext = "";
-  if (seg[0] === "category") category(decodeURIComponent(seg[1] || "all"), q.get("q") || "", q.get("sort") || "hot");
+  if (seg[0] === "category")
+    category(decodeURIComponent(seg[1] || "all"), q.get("q") || "", q.get("sort") || "hot", q.get("tag") || "");
   else if (seg[0] === "template") detail(decodeURIComponent(seg[1] || ""));
   else if (seg[0] === "pricing") pricingPage();
   else if (seg[0] === "login") login(q.get("next") || "");

@@ -56,9 +56,14 @@ function pageHtml(t, apiBase) {
   const detailLink = `${SITE}/#/template/${t.id}`;
   const catName = String(t.catName || "设计").trim();
   const title = String(t.title || "").trim();
+  const tags = (Array.isArray(t.tags) ? t.tags : [])
+    .map((x) => String(x == null ? "" : x).trim())
+    .filter(Boolean)
+    .slice(0, 10);
 
   const ogTitle = `${title} · ${catName} AI 提示词模板`;
-  const desc = `${title}：面向${catName}场景的 AI 设计提示词模板${tool ? `，适配 ${tool} 等主流生图工具` : "，适配主流生图 AI 工具"}，${points} 积分即可解锁完整中英文提示词、参数建议与使用技巧。`;
+  const desc = `${title}：面向${catName}场景${tags.length ? `（${tags.join(" / ")}）` : ""}的 AI 设计提示词模板${tool ? `，适配 ${tool} 等主流生图工具` : "，适配主流生图 AI 工具"}，${points} 积分即可解锁完整中英文提示词、参数建议与使用技巧。`;
+  const keywords = [...tags, catName, tool, "AI设计提示词", "AI绘画提示词", "LunaSol"].filter(Boolean).join(",");
   const lead = `${title} 是 LunaSol 收录的${catName}场景 AI 设计提示词模板${tool ? `，适配 ${tool} 等主流生图模型` : "，适配主流生图 AI 工具"}。解锁后可查看完整中文提示词、英文提示词、参数建议与使用技巧，一键复制到对应工具即可使用。`;
 
   const ld = {
@@ -67,6 +72,7 @@ function pageHtml(t, apiBase) {
     name: title,
     description: desc,
     genre: catName,
+    ...(tags.length ? { keywords: tags.join(",") } : {}),
     inLanguage: "zh-CN",
     url: pageUrl,
     image: ogImage,
@@ -82,6 +88,7 @@ function pageHtml(t, apiBase) {
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>${esc(ogTitle)} – LunaSol</title>
 <meta name="description" content="${esc(desc)}">
+<meta name="keywords" content="${esc(keywords)}">
 <meta name="robots" content="index,follow">
 <meta name="theme-color" content="#0b0d12">
 <link rel="canonical" href="${esc(pageUrl)}">
@@ -122,6 +129,8 @@ main{max-width:980px;margin:0 auto;padding:6px 20px 40px}
 .tags{display:flex;flex-wrap:wrap;gap:8px;margin-bottom:14px}
 .tags a,.tags span{display:inline-flex;align-items:center;gap:4px;padding:5px 11px;border-radius:999px;font-size:12px;font-weight:600;background:#f3f4f6;color:var(--ink2)}
 .tags a{background:#fff4ea;color:#c2410c}
+.tags a.tag-link{background:#f3f4f6;color:var(--ink2)}
+.tags a.tag-link:hover{background:#fff4ea;color:#c2410c}
 h1{margin:0 0 12px;font-size:clamp(24px,3.4vw,34px);line-height:1.28;letter-spacing:-.03em;font-weight:800}
 .lead{margin:0 0 18px;font-size:14.5px;line-height:1.85;color:var(--ink2)}
 .feats{margin:0 0 24px;padding:0;list-style:none;display:flex;flex-direction:column;gap:9px;font-size:13.5px;color:var(--ink2)}
@@ -158,7 +167,9 @@ footer a:hover{color:var(--ink)}
         : `<span class="emoji" aria-hidden="true">${esc(icon)}</span>`
     }<span class="price">${points} 积分</span></div>
     <div class="body">
-      <div class="tags"><a href="${catLink}">${esc(catName)}</a>${tool ? `<span>适配 ${esc(tool)}</span>` : ""}<span>持续更新</span></div>
+      <div class="tags"><a href="${catLink}">${esc(catName)}</a>${tool ? `<span>适配 ${esc(tool)}</span>` : ""}${tags
+        .map((tag) => `<a class="tag-link" href="${SITE}/#/category/all?tag=${encodeURIComponent(tag)}">#${esc(tag)}</a>`)
+        .join("")}<span>持续更新</span></div>
       <h1>${esc(title)}</h1>
       <p class="lead">${esc(lead)}</p>
       <ul class="feats">
