@@ -92,7 +92,10 @@ function pageHtml(t, apiBase) {
 <meta name="robots" content="index,follow">
 <meta name="theme-color" content="#0b0d12">
 <link rel="canonical" href="${esc(pageUrl)}">
-<link rel="icon" type="image/png" href="${SITE}/favicon.png?v=2">
+<link rel="icon" href="${SITE}/favicon.ico" sizes="any">
+<link rel="icon" type="image/png" sizes="64x64" href="${SITE}/assets/brand/favicon-64.png">
+<link rel="apple-touch-icon" sizes="180x180" href="${SITE}/assets/brand/apple-touch-icon-180.png">
+<link rel="manifest" href="${SITE}/site.webmanifest">
 <meta property="og:type" content="article">
 <meta property="og:site_name" content="LunaSol">
 <meta property="og:locale" content="zh_CN">

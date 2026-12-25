@@ -1,0 +1,25 @@
+{
+  "name": "LunaSol · 设计师 AI 工作台",
+  "short_name": "LunaSol",
+  "description": "AI 设计提示词模板库：电商主图、海报、包装、人像、室内等创作场景，统一 20 积分解锁，一键复制中英文提示词。",
+  "lang": "zh-CN",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "background_color": "#ffffff",
+  "theme_color": "#0b0d12",
+  "icons": [
+    {
+      "src": "/assets/brand/icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/assets/brand/icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any"
+    }
+  ]
+}
