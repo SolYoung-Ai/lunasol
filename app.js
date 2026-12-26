@@ -282,7 +282,7 @@ function card(t) {
       isUn ? '<span class="badge-unlocked">已解锁</span>' : `<span class="badge-price">${t.points} 积分</span>`
     }</span></div>
     <div class="card-body">
-      <div class="card-cat"><span>${esc(t.catName)}</span></div>
+      <div class="card-cat"><span>${esc(t.catName)}${t.itemCount ? ` · 含 ${t.itemCount} 个提示词` : ""}</span></div>
       <h3>${esc(t.title)}</h3>
       ${
         tags.length
@@ -378,7 +378,7 @@ function home() {
     }
     <div class="hero-points">
       <span>${ico("check")} ${totalTpl} 个模板持续更新</span>
-      <span>${ico("check")} 所有模板统一 20 积分解锁</span>
+      <span>${ico("check")} 按组定价，积分解锁整组提示词</span>
       <span>${ico("check")} 299 元永久订阅全站</span>
     </div>
   </section>
@@ -415,7 +415,7 @@ function pricingHtml() {
           ${
             hot
               ? `<li>${ico("check")} 解锁全站全部提示词</li><li>${ico("check")} 后续新增模板同步覆盖</li><li>${ico("check")} 永久有效，无需续费</li>`
-              : `<li>${ico("check")} 到账 ${p.points} 积分</li><li>${ico("check")} 单模板 20 积分解锁</li><li>${ico("check")} 解锁模板永久可见</li>`
+              : `<li>${ico("check")} 到账 ${p.points} 积分</li><li>${ico("check")} 按模板标价积分解锁</li><li>${ico("check")} 解锁整组提示词永久可见</li>`
           }
         </ul>
         <button class="btn ${hot ? "btn-light" : "btn-ghost"} btn-block" onclick="buy('${esc(p.id)}')">支付宝购买</button>
@@ -425,7 +425,7 @@ function pricingHtml() {
 }
 function faqHtml() {
   return `<h2>常见问题</h2>
-    <div class="faq-item"><h3>积分怎么获得？</h3><p>购买积分包后自动到账：10 元 = 100 积分、30 元 = 350 积分、50 元 = 600 积分；所有设计模板统一 20 积分即可解锁。</p></div>
+    <div class="faq-item"><h3>积分怎么获得？</h3><p>购买积分包后自动到账：10 元 = 100 积分、30 元 = 350 积分、50 元 = 600 积分。每个模板按所含图片与提示词数量单独定价（标价见模板详情页），解锁时按该标价扣除积分。</p></div>
     <div class="faq-item"><h3>解锁模板后有效期多久？</h3><p>单模板解锁后永久可见，可反复查看并一键复制中英文提示词。</p></div>
     <div class="faq-item"><h3>永久订阅和积分包有什么区别？</h3><p>永久订阅 299 元一次开通，解锁全站全部提示词并覆盖后续新增；积分包按需购买，用于单独解锁模板。</p></div>`;
 }
@@ -437,7 +437,7 @@ function pricingPage() {
   <div class="page-head center">
     <span class="eyebrow small"><span class="dot"></span>定价</span>
     <h1>简单透明的价格</h1>
-    <p>所有设计模板统一 20 积分解锁，永久订阅一次解锁全站。</p>
+    <p>不同模板按所含图片与提示词数量分别定价，积分解锁；永久订阅一次解锁全站。</p>
     ${
       u
         ? `<div class="balance-banner">${ico("coin")} <span>当前${u.forever ? "已开通永久会员" : `积分余额 <strong>${u.points}</strong> 积分`}</span></div>`
@@ -564,6 +564,191 @@ function aiMarqueeHtml() {
   </section>`;
 }
 
+function detailItems(t) {
+  const list = Array.isArray(t && t.items) ? t.items : [];
+  if (list.length) return list;
+  if (!t) return [];
+  return [
+    {
+      id: 0,
+      title: "",
+      image: t.cover || "",
+      promptZh: t.promptZh || "",
+      promptEn: t.promptEn || "",
+      params: t.params || "",
+      tips: t.tips || "",
+    },
+  ];
+}
+
+function galleryHtml(t, items) {
+  const css = ratioToCss(t.ratio);
+  const multi = items.length > 1;
+  return `<div class="gallery${css ? "" : " gallery-auto"}" id="gallery"${css ? ` style="--ratio:${css}"` : ""}>
+    <div class="gallery-viewport" id="gallery-viewport" tabindex="0" role="group" aria-label="模板图片预览，可左右滑动或使用方向键切换"
+      onkeydown="if(event.key==='ArrowLeft'){stepGallery(-1);event.preventDefault()}else if(event.key==='ArrowRight'){stepGallery(1);event.preventDefault()}">
+      <div class="gallery-track" id="gallery-track">
+        ${items
+          .map(
+            (it, i) =>
+              `<div class="gallery-slide" data-i="${i}">${
+                it.image
+                  ? `<img src="${esc(mediaUrl(it.image))}" alt="${esc((it.title || t.title || "") + " · 第 " + (i + 1) + " 张")}" draggable="false">`
+                  : `<div class="gallery-ph">${esc(t.icon || "✦")}</div>`
+              }</div>`,
+          )
+          .join("")}
+      </div>
+      ${
+        multi
+          ? `<button type="button" class="gallery-nav prev" aria-label="上一张" onclick="stepGallery(-1)">${ico("chev")}</button>
+      <button type="button" class="gallery-nav next" aria-label="下一张" onclick="stepGallery(1)">${ico("chev")}</button>
+      <span class="gallery-count" id="gallery-count">1 / ${items.length}</span>`
+          : ""
+      }
+    </div>
+    ${
+      multi
+        ? `<div class="gallery-thumbs" id="gallery-thumbs" role="tablist" aria-label="选择图片">${items
+            .map(
+              (it, i) =>
+                `<button type="button" class="gallery-thumb${i === 0 ? " on" : ""}" data-i="${i}" role="tab" aria-label="第 ${
+                  i + 1
+                } 张" onclick="setGallery(${i})">${
+                  it.image ? `<img src="${esc(mediaUrl(it.image))}" alt="" loading="lazy" draggable="false">` : `<span>${i + 1}</span>`
+                }</button>`,
+            )
+            .join("")}</div>`
+        : ""
+    }
+  </div>`;
+}
+
+function promptStageHtml(t, idx) {
+  const items = detailItems(t);
+  const total = items.length;
+  const cur = items[idx] || items[0] || {};
+  const u = state.user;
+  const pad = (n) => String(n).padStart(2, "0");
+  const head = `<div class="stage-head">
+      <span class="stage-index">提示词 ${pad(idx + 1)}<em>/ ${pad(total)}</em></span>
+      ${cur.title ? `<strong class="stage-title">${esc(cur.title)}</strong>` : ""}
+    </div>`;
+  if (t.locked) {
+    return `${head}
+    <div class="lock-panel">
+      <div class="lock-icon">${ico("lock")}</div>
+      <div class="lock-body"><h3>解锁整组提示词</h3><p>本组共 ${total} 张图，每张图对应 1 条提示词；解锁后可左右滑动逐条查看中英文提示词、参数建议与使用技巧，永久有效。</p></div>
+      <div class="lock-price"><strong>${t.points}</strong><span>积分</span></div>
+    </div>
+    <div class="lock-actions">
+      <button class="btn btn-primary btn-lg" onclick="unlock(${t.id})">${u ? `${ico("unlock")} 用积分解锁` : `${ico("user")} 登录后解锁`}</button>
+      <a class="btn btn-ghost btn-lg" href="#/pricing">299 元永久订阅</a>
+    </div>
+    <p class="muted small">${
+      u ? `当前积分 ${u.points}${u.forever ? " · 永久会员" : ""}，解锁后永久可见` : "登录后即可用积分或开通永久订阅解锁"
+    }</p>`;
+  }
+  return `${head}
+    <section class="prompt-block">
+      <div class="prompt-head"><h3>中文提示词</h3><button class="btn btn-dark btn-sm" onclick="copyText('zh', this)">${ico("copy")} 一键复制</button></div>
+      <div class="prompt">${esc(cur.promptZh || "")}</div>
+    </section>
+    <section class="prompt-block">
+      <div class="prompt-head"><h3>英文提示词</h3><button class="btn btn-ghost btn-sm" onclick="copyText('en', this)">${ico("copy")} 复制英文</button></div>
+      <div class="prompt">${cur.promptEn ? esc(cur.promptEn) : '<span class="muted">暂无英文提示词</span>'}</div>
+    </section>
+    <div class="info-grid">
+      <div class="info-card"><h4>参数建议</h4><p>${cur.params ? esc(cur.params) : "—"}</p></div>
+      <div class="info-card"><h4>使用技巧</h4><p>${cur.tips ? esc(cur.tips) : "—"}</p></div>
+    </div>`;
+}
+
+function renderPromptStage(idx, animate = true) {
+  const t = state.detail;
+  const stage = $("#prompt-stage");
+  if (!t || !stage) return;
+  stage.innerHTML = promptStageHtml(t, idx);
+  if (animate) {
+    stage.classList.remove("is-swapping");
+    void stage.offsetWidth;
+    stage.classList.add("is-swapping");
+  }
+}
+
+function syncGallery() {
+  const t = state.detail;
+  if (!t) return;
+  const items = detailItems(t);
+  const n = items.length;
+  if (!n) return;
+  const i = Math.max(0, Math.min(n - 1, Number(state.detailIndex) || 0));
+  const track = $("#gallery-track");
+  if (track) track.style.transform = `translateX(-${i * 100}%)`;
+  const cnt = $("#gallery-count");
+  if (cnt) cnt.textContent = `${i + 1} / ${n}`;
+  document.querySelectorAll("#gallery-thumbs .gallery-thumb").forEach((b) => {
+    const on = Number(b.dataset.i) === i;
+    b.classList.toggle("on", on);
+    b.setAttribute("aria-selected", on ? "true" : "false");
+  });
+}
+
+function setGallery(i) {
+  const t = state.detail;
+  if (!t) return;
+  const n = detailItems(t).length;
+  if (!n) return;
+  const next = ((i % n) + n) % n;
+  if (next === (state.detailIndex || 0)) return;
+  state.detailIndex = next;
+  syncGallery();
+  renderPromptStage(next, true);
+}
+
+function stepGallery(d) {
+  setGallery((Number(state.detailIndex) || 0) + d);
+}
+
+function bindGallerySwipe() {
+  const vp = $("#gallery-viewport");
+  if (!vp || vp.dataset.bound === "1") return;
+  vp.dataset.bound = "1";
+  let sx = 0;
+  let sy = 0;
+  let tracking = false;
+  const start = (x, y) => {
+    sx = x;
+    sy = y;
+    tracking = true;
+  };
+  const end = (x, y) => {
+    if (!tracking) return;
+    tracking = false;
+    const dx = x - sx;
+    const dy = y - sy;
+    if (Math.abs(dx) > 40 && Math.abs(dx) > Math.abs(dy) * 1.2) stepGallery(dx < 0 ? 1 : -1);
+  };
+  vp.addEventListener("touchstart", (e) => {
+    const p = e.touches && e.touches[0];
+    if (p) start(p.clientX, p.clientY);
+  }, { passive: true });
+  vp.addEventListener("touchend", (e) => {
+    const p = e.changedTouches && e.changedTouches[0];
+    if (p) end(p.clientX, p.clientY);
+  }, { passive: true });
+  vp.addEventListener("touchcancel", () => { tracking = false; }, { passive: true });
+  vp.addEventListener("pointerdown", (e) => {
+    if (e.pointerType === "touch" || e.button !== 0) return;
+    start(e.clientX, e.clientY);
+  });
+  vp.addEventListener("pointerup", (e) => {
+    if (e.pointerType === "touch") return;
+    end(e.clientX, e.clientY);
+  });
+  vp.addEventListener("dragstart", (e) => e.preventDefault());
+}
+
 async function detail(id) {
   const seq = ++state.routeSeq;
   $("#app").innerHTML = detailSkeleton();
@@ -578,9 +763,10 @@ async function detail(id) {
   }
   if (seq !== state.routeSeq) return;
   state.detail = t;
+  state.detailIndex = 0;
   setTitle(t.title);
+  const items = detailItems(t);
   const un = !t.locked;
-  const u = state.user;
   const catLink = `#/category/${encodeURIComponent(t.cat)}`;
   const statsHtml = `<div class="detail-media-meta">
       <div><strong id="stat-unlocks">${t.unlocks}</strong><span>人已解锁</span></div>
@@ -596,13 +782,14 @@ async function detail(id) {
   </nav>
   <div class="detail">
     <div class="detail-media">
-      ${coverHtml(t, "detail-cover")}
+      ${galleryHtml(t, items)}
       ${statsHtml}
     </div>
     <div class="detail-main">
       <div class="detail-head">
         <div class="detail-tags">
           <a class="tag" href="${catLink}">${esc(t.catName)}</a>
+          <span class="tag">${items.length} 个提示词</span>
           ${un ? '<span class="tag tag-success">已解锁</span>' : '<span class="tag tag-warm">未解锁</span>'}
         </div>
         <div class="detail-actions">
@@ -622,44 +809,20 @@ async function detail(id) {
           : ""
       }
       <p class="detail-sub">${
-        un ? "提示词已解锁，可一键复制使用；解锁记录永久有效。" : "解锁后可见完整中英文提示词、参数建议与使用技巧，永久有效。"
-      }</p>
-      ${
         un
-          ? `
-        <section class="prompt-block">
-          <div class="prompt-head"><h3>中文提示词</h3><button class="btn btn-dark btn-sm" onclick="copyText('zh',this)">${ico("copy")} 一键复制</button></div>
-          <div class="prompt">${esc(t.promptZh)}</div>
-        </section>
-        <section class="prompt-block">
-          <div class="prompt-head"><h3>英文提示词</h3><button class="btn btn-ghost btn-sm" onclick="copyText('en',this)">${ico("copy")} 复制英文</button></div>
-          <div class="prompt">${t.promptEn ? esc(t.promptEn) : '<span class="muted">暂无英文提示词</span>'}</div>
-        </section>
-        <div class="info-grid">
-          <div class="info-card"><h4>参数建议</h4><p>${esc(t.params) || "—"}</p></div>
-          <div class="info-card"><h4>使用技巧</h4><p>${esc(t.tips) || "—"}</p></div>
-        </div>`
-          : `
-        <div class="lock-panel">
-          <div class="lock-icon">${ico("lock")}</div>
-          <div class="lock-body"><h3>解锁完整提示词</h3><p>中英文提示词、参数建议与使用技巧，解锁后永久可见。</p></div>
-          <div class="lock-price"><strong>${t.points}</strong><span>积分</span></div>
-        </div>
-        <div class="lock-actions">
-          <button class="btn btn-primary btn-lg" onclick="unlock(${t.id})">${u ? `${ico("unlock")} 用积分解锁` : `${ico("user")} 登录后解锁`}</button>
-          <a class="btn btn-ghost btn-lg" href="#/pricing">299 元永久订阅</a>
-        </div>
-        <p class="muted small">${
-          u ? `当前积分 ${u.points}${u.forever ? " · 永久会员" : ""}，解锁后永久可见` : "登录后即可用积分或开通永久订阅解锁"
-        }</p>`
-      }
+          ? `共 ${items.length} 个提示词：左右滑动左侧图片，右侧中英文提示词会同步切换；解锁记录永久有效。`
+          : `共 ${items.length} 个提示词：左右滑动预览整组图片，解锁后可查看每张图对应的中英文提示词、参数建议与使用技巧，永久有效。`
+      }</p>
+      <div class="prompt-stage" id="prompt-stage">${promptStageHtml(t, 0)}</div>
     </div>
   </div>`;
+  bindGallerySwipe();
 }
 function copyText(lang, btn) {
   const t = state.detail;
   if (!t) return;
-  const text = lang === "zh" ? t.promptZh : t.promptEn;
+  const cur = detailItems(t)[Number(state.detailIndex) || 0] || {};
+  const text = lang === "zh" ? cur.promptZh : cur.promptEn;
   if (!text) return toast("暂无可复制内容");
   const done = () => {
     toast("已复制到剪贴板");
@@ -1654,6 +1817,186 @@ function commonTags() {
     .slice(0, 10)
     .map(([name]) => name);
 }
+function blankTplItem() {
+  return { title: "", image: "", promptZh: "", promptEn: "", params: "", tips: "" };
+}
+
+function itemParamChipsHtml(ratio) {
+  return paramSugsFor(ratio)
+    .map((x) => `<button type="button" class="chip" data-param="${esc(x)}" onclick="addItemParam(this)">${esc(x)}</button>`)
+    .join("");
+}
+
+function tplItemCardHtml(it, i, ratio) {
+  const x = it || {};
+  const image = x.image || "";
+  const src = mediaUrl(image);
+  return `<div class="item-card" data-item>
+    <div class="item-head">
+      <strong>条目 <span class="item-no">${String(i + 1).padStart(2, "0")}</span></strong>
+      <div class="item-ops">
+        <button type="button" class="btn btn-ghost btn-xs" onclick="moveTplItem(this,-1)" title="上移">上移</button>
+        <button type="button" class="btn btn-ghost btn-xs" onclick="moveTplItem(this,1)" title="下移">下移</button>
+        <button type="button" class="btn btn-ghost btn-xs item-del" onclick="removeTplItem(this)" title="删除条目">${ico("trash")} 删除</button>
+      </div>
+    </div>
+    <div class="item-body">
+      <div class="item-img-col">
+        <div class="item-img-preview">${
+          src ? `<img src="${esc(src)}" alt="条目图片预览">` : '<span class="muted">暂无图片</span>'
+        }</div>
+        <input type="file" class="item-file" accept="image/jpeg,image/png,image/webp,image/gif,image/avif" hidden onchange="uploadItemFile(this)">
+        <button type="button" class="btn btn-ghost btn-xs item-upload-btn" onclick="this.closest('.item-card').querySelector('.item-file').click()">${ico("upload")} 上传图片</button>
+        <input class="ti-image" maxlength="500" placeholder="图片链接 /api/media/…" aria-label="条目图片地址" value="${esc(image)}" oninput="onItemImageInput(this)">
+      </div>
+      <div class="item-fields">
+        <label class="field"><span>小标题（可选）</span><input class="ti-title" maxlength="60" placeholder="如：白底主图 / 场景图" value="${esc(x.title || "")}"></label>
+        <label class="field"><span>中文提示词 <em>*</em></span><textarea class="ti-zh" maxlength="20000" rows="4" placeholder="填写这张图对应的中文提示词…">${esc(x.promptZh || "")}</textarea></label>
+        <label class="field"><span>英文提示词</span><textarea class="ti-en" maxlength="20000" rows="3" placeholder="填写这张图对应的英文提示词（可选）…">${esc(x.promptEn || "")}</textarea></label>
+        <div class="item-two">
+          <div class="field"><span>参数建议<small class="field-hint">点击快捷项可追加</small></span>
+            <textarea class="ti-params" maxlength="5000" rows="2" aria-label="条目参数建议" placeholder="如：比例 1:1 / 写实摄影 / 柔和光影">${esc(x.params || "")}</textarea>
+            <div class="quick-chips item-chips">${itemParamChipsHtml(ratio)}</div>
+          </div>
+          <label class="field"><span>使用技巧</span><textarea class="ti-tips" maxlength="5000" rows="2" placeholder="这张图的使用技巧…">${esc(x.tips || "")}</textarea></label>
+        </div>
+      </div>
+    </div>
+  </div>`;
+}
+
+function readTplItems() {
+  return [...document.querySelectorAll("#tpl-items > .item-card")].map((card) => ({
+    title: (card.querySelector(".ti-title")?.value || "").trim(),
+    image: (card.querySelector(".ti-image")?.value || "").trim(),
+    promptZh: card.querySelector(".ti-zh")?.value || "",
+    promptEn: card.querySelector(".ti-en")?.value || "",
+    params: card.querySelector(".ti-params")?.value || "",
+    tips: card.querySelector(".ti-tips")?.value || "",
+  }));
+}
+
+function updateTplItemsMeta() {
+  const box = $("#tpl-items");
+  if (!box) return;
+  const cards = [...box.querySelectorAll(":scope > .item-card")];
+  const cnt = $("#tpl-items-count");
+  if (cnt) cnt.textContent = `共 ${cards.length} 条`;
+  cards.forEach((card, i) => {
+    const no = card.querySelector(".item-no");
+    if (no) no.textContent = String(i + 1).padStart(2, "0");
+  });
+}
+
+function writeTplItems(items) {
+  const box = $("#tpl-items");
+  if (!box) return;
+  const ratio = $("#t-ratio") ? $("#t-ratio").value : "";
+  const list = items && items.length ? items : [blankTplItem()];
+  box.innerHTML = list.map((it, i) => tplItemCardHtml(it, i, ratio)).join("");
+  updateTplItemsMeta();
+}
+
+function addTplItem() {
+  const items = readTplItems();
+  if (items.length >= 200) return toast("最多 200 条提示词");
+  items.push(blankTplItem());
+  writeTplItems(items);
+  scheduleDraftSave();
+  const cards = document.querySelectorAll("#tpl-items > .item-card");
+  const last = cards[cards.length - 1];
+  if (last) last.scrollIntoView({ behavior: "smooth", block: "nearest" });
+  const zh = last && last.querySelector(".ti-zh");
+  if (zh) zh.focus({ preventScroll: true });
+}
+
+function removeTplItem(btn) {
+  const cards = [...document.querySelectorAll("#tpl-items > .item-card")];
+  const card = btn.closest(".item-card");
+  const idx = cards.indexOf(card);
+  if (idx < 0) return;
+  const items = readTplItems();
+  const cur = items[idx] || {};
+  const hasContent = !!(cur.title || cur.image || cur.promptZh.trim() || cur.promptEn.trim() || cur.params.trim() || cur.tips.trim());
+  if (cards.length <= 1) {
+    writeTplItems([blankTplItem()]);
+    scheduleDraftSave();
+    return;
+  }
+  if (hasContent && !confirm(`确认删除条目 ${idx + 1}？`)) return;
+  items.splice(idx, 1);
+  writeTplItems(items);
+  scheduleDraftSave();
+  toast("条目已删除");
+}
+
+function moveTplItem(btn, dir) {
+  const cards = [...document.querySelectorAll("#tpl-items > .item-card")];
+  const card = btn.closest(".item-card");
+  const idx = cards.indexOf(card);
+  const next = idx + dir;
+  if (idx < 0 || next < 0 || next >= cards.length) return;
+  const items = readTplItems();
+  const tmp = items[idx];
+  items[idx] = items[next];
+  items[next] = tmp;
+  writeTplItems(items);
+  scheduleDraftSave();
+  const moved = document.querySelectorAll("#tpl-items > .item-card")[next];
+  if (moved) moved.scrollIntoView({ behavior: "smooth", block: "nearest" });
+}
+
+function onItemImageInput(input) {
+  const card = input.closest(".item-card");
+  const prev = card && card.querySelector(".item-img-preview");
+  if (prev) {
+    const src = mediaUrl(input.value.trim());
+    prev.innerHTML = src ? `<img src="${esc(src)}" alt="条目图片预览">` : '<span class="muted">暂无图片</span>';
+  }
+  scheduleDraftSave();
+}
+
+async function uploadItemFile(input) {
+  const file = input && input.files && input.files[0];
+  if (input) input.value = "";
+  if (!file) return;
+  if (!COVER_TYPES.includes(file.type)) return toast("仅支持 JPG / PNG / WebP / GIF / AVIF 图片");
+  if (file.size > COVER_MAX_BYTES) return toast("图片不能超过 5MB");
+  const card = input.closest(".item-card");
+  if (!card) return;
+  const preview = card.querySelector(".item-img-preview");
+  const btn = card.querySelector(".item-upload-btn");
+  if (btn) btn.disabled = true;
+  const fd = new FormData();
+  fd.append("file", file);
+  try {
+    const res = await api("/api/admin/media", { method: "POST", body: fd });
+    const urlInput = card.querySelector(".ti-image");
+    if (urlInput) urlInput.value = res.url;
+    if (preview) preview.innerHTML = `<img src="${esc(mediaUrl(res.url))}" alt="条目图片预览">`;
+    scheduleDraftSave();
+    toast("图片上传成功");
+  } catch (err) {
+    if (err.status === 401) return goLogin("#/admin");
+    toast(err.message);
+  } finally {
+    if (btn) btn.disabled = false;
+  }
+}
+
+function addItemParam(btn) {
+  const card = btn.closest(".item-card");
+  const el = card && card.querySelector(".ti-params");
+  if (!el) return;
+  const token = btn.dataset.param || "";
+  const cur = el.value.trim();
+  if (!token) return;
+  if (cur.includes(token)) return toast("参数建议中已包含该项");
+  el.value = cur ? `${cur.replace(/[\/／\s]+$/, "")} / ${token}` : token;
+  scheduleDraftSave();
+  el.focus();
+}
+
 function tplEditorHtml() {
   const a = state.admin;
   const editing = a.editingTpl ? a.templates.find((x) => x.id === a.editingTpl) : null;
@@ -1672,11 +2015,21 @@ function tplEditorHtml() {
     .concat(RATIO_PRESETS.map(([v, label]) => `<option value="${esc(v)}" ${curRatio === v ? "selected" : ""}>${esc(label)}</option>`))
     .join("");
   const tagSug = commonTags();
-  const paramSugs = paramSugsFor(curRatio);
+  const pointsVal = Number.isFinite(Number(t.points)) && Number(t.points) > 0 ? Number(t.points) : 20;
+  let items;
+  if (editing) {
+    items = Array.isArray(editing.items) && editing.items.length
+      ? editing.items
+      : [{ title: "", image: editing.cover || "", promptZh: editing.promptZh || "", promptEn: editing.promptEn || "", params: editing.params || "", tips: editing.tips || "" }];
+  } else if (draft && Array.isArray(draft.items) && draft.items.length) {
+    items = draft.items;
+  } else {
+    items = [blankTplItem()];
+  }
   return `<form id="tpl-form" onsubmit="return saveTpl(event)" oninput="scheduleDraftSave()" onchange="scheduleDraftSave()" novalidate>
     <div class="editor-head">
       <div><h3>${editing ? `编辑模板 #${editing.id}` : "发布新模板"}</h3><p>${
-        editing ? "保存后立即更新前台展示内容" : "填写基础信息、上传封面并填写提示词，发布后立即在前台可见"
+        editing ? "保存后立即更新前台展示内容" : "填写基础信息、上传封面与整组提示词条目，发布后立即在前台可见"
       }</p>${!editing && a.draftNote ? `<p class="draft-note">${ico("check")} ${esc(a.draftNote)}</p>` : ""}</div>
       <div class="editor-head-actions">${
         editing
@@ -1700,8 +2053,11 @@ function tplEditorHtml() {
             : ""
         }</div>
         <label class="field"><span>分类 <em>*</em></span><select id="t-cat" data-prev="${esc(t.cat || "")}" onchange="onTplCatChange(this)">${catOpts}</select></label>
-        <label class="field"><span>积分价格（全站统一 20 积分）</span><input id="t-points" type="number" value="20" readonly aria-readonly="true" tabindex="-1"></label>
+        <label class="field"><span>积分价格 <em>*</em><small class="field-hint">按整组提示词数量与复杂度定价</small></span><input id="t-points" type="number" min="1" max="99999" step="1" required placeholder="如：60" value="${esc(
+          pointsVal,
+        )}"></label>
       </div>
+      <p class="muted small">整组解锁价：用户一次扣除该模板标价的积分，即可查看本组全部图片对应的提示词；价格可随时在后台修改，不影响已解锁用户。</p>
     </div>
     <div class="editor-section">
       <h4><span>02</span>封面图</h4>
@@ -1731,26 +2087,12 @@ function tplEditorHtml() {
       </div>
     </div>
     <div class="editor-section">
-      <h4><span>03</span>提示词内容</h4>
-      <div class="form-grid">
-        <label class="field span-2"><span>中文提示词 <em>*</em><small class="char-count" id="t-zh-count">${(
-          t.promptZh || ""
-        ).length}/20000</small></span><textarea id="t-zh" required maxlength="20000" rows="5" placeholder="填写完整中文提示词…" oninput="tplCount()">${esc(
-          t.promptZh || "",
-        )}</textarea></label>
-        <label class="field span-2"><span>英文提示词<small class="char-count" id="t-en-count">${(
-          t.promptEn || ""
-        ).length}/20000</small></span><textarea id="t-en" maxlength="20000" rows="5" placeholder="填写英文提示词（可选）…" oninput="tplCount()">${esc(
-          t.promptEn || "",
-        )}</textarea></label>
-        <div class="field span-2"><span>参数建议<small class="field-hint">点击常用项可快速追加，也可手动填写</small></span><textarea id="t-params" aria-label="参数建议" maxlength="5000" rows="2" placeholder="如：比例 1:1 / 写实风格 / 光线柔和…">${esc(
-          t.params || "",
-        )}</textarea><div class="quick-chips" id="param-chips">${paramSugs
-          .map((x) => `<button type="button" data-param="${esc(x)}" onclick="addTplParam(this.dataset.param)">${esc(x)}</button>`)
-          .join("")}</div></div>
-        <label class="field span-2"><span>使用技巧</span><textarea id="t-tips" maxlength="5000" rows="2" placeholder="填写使用技巧…">${esc(
-          t.tips || "",
-        )}</textarea></label>
+      <h4><span>03</span>提示词条目<small class="field-hint">一张图对应一条提示词，整组可包含多条（1 条 ~ 200 条）</small></h4>
+      <div class="tpl-items" id="tpl-items">${items.map((it, i) => tplItemCardHtml(it, i, curRatio)).join("")}</div>
+      <div class="tpl-items-foot">
+        <button type="button" class="btn btn-ghost btn-sm" id="tpl-add-item" onclick="addTplItem()">${ico("plus")} 添加提示词条目</button>
+        <span class="muted small" id="tpl-items-count">共 ${items.length} 条</span>
+        <span class="muted small">前台按此处顺序展示，可上移 / 下移调整；草稿会自动暂存</span>
       </div>
     </div>
     <div class="editor-actions">
@@ -1766,12 +2108,11 @@ function paramSugsFor(ratio) {
   return [...(r ? [`比例 ${r}`] : []), "写实摄影", "商业质感", "柔和光影", "留白构图", "4K 高清"];
 }
 function renderParamChips() {
-  const box = $("#param-chips");
   const sel = $("#t-ratio");
-  if (!box || !sel) return;
-  box.innerHTML = paramSugsFor(sel.value)
-    .map((x) => `<button type="button" data-param="${esc(x)}" onclick="addTplParam(this.dataset.param)">${esc(x)}</button>`)
-    .join("");
+  const ratio = sel ? sel.value : "";
+  document.querySelectorAll("#tpl-items .item-chips").forEach((box) => {
+    box.innerHTML = itemParamChipsHtml(ratio);
+  });
 }
 function renderTplEditor() {
   const box = $("#tpl-editor");
@@ -1779,14 +2120,6 @@ function renderTplEditor() {
   applyCoverRatioBox();
   const cv = $("#t-cover");
   if (cv && cv.value.trim()) coverRatioMeta(cv.value);
-}
-function tplCount() {
-  const zh = $("#t-zh");
-  const en = $("#t-en");
-  const zc = $("#t-zh-count");
-  const ec = $("#t-en-count");
-  if (zh && zc) zc.textContent = `${zh.value.length}/20000`;
-  if (en && ec) ec.textContent = `${en.value.length}/20000`;
 }
 /* ---- 未发布草稿暂存（仅新建模板时） ---- */
 
@@ -1803,16 +2136,15 @@ function tplDraftValues() {
     cat: val("#t-cat"),
     tagsRaw: val("#t-tags"),
     ratio: val("#t-ratio"),
+    points: val("#t-points"),
     cover: val("#t-cover"),
-    promptZh: val("#t-zh"),
-    promptEn: val("#t-en"),
-    params: val("#t-params"),
-    tips: val("#t-tips"),
+    items: typeof document !== "undefined" && $("#tpl-items") ? readTplItems() : [],
   };
 }
 function tplDraftHasContent(d) {
   if (!d) return false;
-  return !!(String(d.title || "").trim() || String(d.promptZh || "").trim() || String(d.promptEn || "").trim());
+  const hasItem = Array.isArray(d.items) && d.items.some((it) => it && (String(it.promptZh || "").trim() || String(it.promptEn || "").trim() || String(it.image || "").trim() || String(it.title || "").trim()));
+  return !!(String(d.title || "").trim() || hasItem || String(d.cover || "").trim());
 }
 function loadTplDraft() {
   try {
@@ -1865,15 +2197,6 @@ function addTplTag(tag) {
   input.value = parts.join(", ");
   scheduleDraftSave();
   input.focus();
-}
-function addTplParam(token) {
-  const el = $("#t-params");
-  if (!el) return;
-  const cur = el.value.trim();
-  if (cur.includes(token)) return toast("参数建议中已包含该项");
-  el.value = cur ? `${cur.replace(/[\/／\s]+$/, "")} / ${token}` : token;
-  scheduleDraftSave();
-  el.focus();
 }
 function newTpl() {
   if (!state.admin) return;
@@ -2320,11 +2643,9 @@ function cloneTpl() {
     cat: t.cat,
     tagsRaw: tagsOf(t).join(", "),
     ratio: t.ratio != null ? t.ratio : catRecommendedRatio(t.cat),
+    points: t.points || 20,
     cover: t.cover || "",
-    promptZh: t.promptZh || "",
-    promptEn: t.promptEn || "",
-    params: t.params || "",
-    tips: t.tips || "",
+    items: Array.isArray(t.items) && t.items.length ? t.items.map((x) => ({ ...x })) : [blankTplItem()],
   };
   a.draftNote = `已复制「${t.title}」的内容，修改后发布为新模板`;
   clearTplDraft();
@@ -2346,20 +2667,23 @@ async function saveTpl(e, continueNext) {
   const btn = $("#tpl-save-btn");
   const nextBtn = $("#tpl-save-next");
   const id = a.editingTpl;
+  const pointsRaw = ($("#t-points") && $("#t-points").value.trim()) || "";
+  const points = Number(pointsRaw);
+  const items = readTplItems();
   const body = {
     title: $("#t-title").value.trim(),
     cat: $("#t-cat").value,
     ratio: $("#t-ratio") ? $("#t-ratio").value : "",
     tags: $("#t-tags").value.trim(),
-    points: 20,
+    points,
     cover: $("#t-cover").value.trim(),
-    promptZh: $("#t-zh").value,
-    promptEn: $("#t-en").value,
-    params: $("#t-params").value,
-    tips: $("#t-tips").value,
+    items,
   };
   if (!body.title) return toast("请填写模板标题"), false;
-  if (!body.promptZh.trim()) return toast("请填写中文提示词"), false;
+  if (!Number.isInteger(points) || points < 1 || points > 99999) return toast("积分价格需为 1–99999 的整数"), false;
+  if (!items.length) return toast("至少需要 1 条提示词"), false;
+  const badIdx = items.findIndex((it) => !String(it.promptZh || "").trim());
+  if (badIdx >= 0) return toast(`第 ${badIdx + 1} 条缺少中文提示词`), false;
   if (btn) btn.disabled = true;
   if (nextBtn) nextBtn.disabled = true;
   let savedId = id;
@@ -2378,11 +2702,9 @@ async function saveTpl(e, continueNext) {
           cat: body.cat,
           tagsRaw: "",
           ratio: body.ratio || catRecommendedRatio(body.cat),
+          points: body.points || 20,
           cover: "",
-          promptZh: "",
-          promptEn: "",
-          params: "",
-          tips: "",
+          items: [blankTplItem()],
         };
         state.admin.draftNote = "上个模板已发布，分类与封面比例已保留，请填写下一个";
         renderTplEditor();
@@ -2500,7 +2822,7 @@ const LEGAL_PAGES = {
         h: "三、积分与永久订阅",
         list: [
           "积分包：10 元 = 100 积分、30 元 = 350 积分、50 元 = 600 积分，到账后可用于解锁模板。",
-          "所有设计模板统一 20 积分解锁；单个模板解锁后，该模板的提示词内容长期可见。",
+          "每个模板按所含图片与提示词数量单独设置解锁所需积分（标价见模板详情页），解锁时按该模板标价扣除；单个模板（整组提示词）解锁后长期可见。",
           "永久订阅：299 元一次开通，解锁全站现有模板及后续新增模板，长期有效。",
           "积分仅限在本平台内使用，不可提现、不可转让、不可兑换现金。",
           "订单支付通过支付宝完成，支付结果以支付宝异步通知及本平台到账记录为准；未支付订单超过支付页面有效期后将无法继续支付，可重新下单。",

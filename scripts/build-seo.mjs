@@ -68,9 +68,10 @@ function pageHtml(t, apiBase) {
     .slice(0, 10);
 
   const ogTitle = `${title} · ${catName} AI 提示词模板`;
-  const desc = `${title}：面向${catName}场景${tags.length ? `（${tags.join(" / ")}）` : ""}的 AI 设计提示词模板，全模型通用、适配所有生图 AI 工具，${points} 积分即可解锁完整中英文提示词、参数建议与使用技巧。`;
+  const itemCount = Number.isFinite(Number(t.itemCount)) ? Number(t.itemCount) : 0;
+  const desc = `${title}：面向${catName}场景${tags.length ? `（${tags.join(" / ")}）` : ""}的 AI 设计提示词模板，全模型通用、适配所有生图 AI 工具，${itemCount ? `整组含 ${itemCount} 个提示词，` : ""}${points} 积分即可解锁完整中英文提示词、参数建议与使用技巧。`;
   const keywords = [...tags, catName, "AI设计提示词", "AI绘画提示词", "全模型通用", "LunaSol"].filter(Boolean).join(",");
-  const lead = `${title} 是 LunaSol 收录的${catName}场景 AI 设计提示词模板，全模型通用、适配所有生图 AI 工具（不限于 GPT / 即梦 / Midjourney / Stable Diffusion 等）。解锁后可查看完整中文提示词、英文提示词、参数建议与使用技巧，一键复制到任意生图工具即可使用。`;
+  const lead = `${title} 是 LunaSol 收录的${catName}场景 AI 设计提示词模板${itemCount ? `，整组包含 ${itemCount} 张示例图与一一对应的提示词` : ""}，全模型通用、适配所有生图 AI 工具（不限于 GPT / 即梦 / Midjourney / Stable Diffusion 等）。解锁后可逐张滑动查看完整中文提示词、英文提示词、参数建议与使用技巧，一键复制到任意生图工具即可使用。`;
 
   const ld = {
     "@context": "https://schema.org",
@@ -185,15 +186,15 @@ footer a:hover{color:var(--ink)}
       <h1>${esc(title)}</h1>
       <p class="lead">${esc(lead)}</p>
       <ul class="feats">
-        <li>完整中文提示词 + 英文提示词，解锁后一键复制</li>
-        <li>附带参数建议与使用技巧，开箱即用</li>
+        <li>每张图对应完整中文提示词 + 英文提示词，解锁后一键复制</li>
+        <li>每组可含多张图与多条提示词，附带参数建议与使用技巧</li>
         <li>解锁后永久可见，全模型通用，适配所有生图 AI 工具</li>
       </ul>
       <div class="actions">
         <a class="btn primary" href="${detailLink}">进入模板详情 →</a>
         <a class="btn ghost" href="${SITE}/#/category/${cat}">浏览${esc(catName)}模板</a>
       </div>
-      <p class="hint">所有设计模板统一 20 积分解锁 · 299 元永久订阅全站 · ${esc(SITE.replace(/^https?:\/\//, ""))}</p>
+      <p class="hint">每个模板按组定价，积分解锁 · 299 元永久订阅全站 · ${esc(SITE.replace(/^https?:\/\//, ""))}</p>
     </div>
   </article>
 </main>

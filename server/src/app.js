@@ -206,7 +206,34 @@ export async function handleRequest(request, env) {
 
 // 解锁/收藏数一律以明细表实时统计为准，避免模板表上的冗余计数（历史占位数据）与真实记录不一致
 const TPL_COUNT_COLUMNS = `(SELECT COUNT(*) FROM unlocks u WHERE u.template_id = t.id) AS unlock_count,
-       (SELECT COUNT(*) FROM favorites f WHERE f.template_id = t.id) AS fav_count`;
+       (SELECT COUNT(*) FROM favorites f WHERE f.template_id = t.id) AS fav_count,
+       (SELECT COUNT(*) FROM template_items i WHERE i.template_id = t.id) AS item_count`;
+
+// 提示词条目视图：locked 时只下发图片与标题（不泄露提示词）
+function templateItemView(r, full = true) {
+  const base = { id: r.id || 0, title: r.title || "", image: r.image || "" };
+  if (!full) return base;
+  return {
+    ...base,
+    promptZh: r.prompt_zh || "",
+    promptEn: r.prompt_en || "",
+    params: r.params || "",
+    tips: r.tips || "",
+  };
+}
+
+// 兼容旧模板（没有 template_items 明细行时，把原单条提示词 + 封面视为 1 个条目）
+function legacyItemFromTemplate(t) {
+  return {
+    id: 0,
+    title: "",
+    image: t.cover || "",
+    promptZh: t.prompt_zh || "",
+    promptEn: t.prompt_en || "",
+    params: t.params || "",
+    tips: t.tips || "",
+  };
+}
 
 async function getCatalog(env) {
   const [cats, tpls] = await Promise.all([
@@ -220,10 +247,11 @@ async function getCatalog(env) {
   ]);
   return {
     categories: cats.results || [],
-    templates: (tpls.results || []).map(({ unlock_count, fav_count, ...t }) => ({
+    templates: (tpls.results || []).map(({ unlock_count, fav_count, item_count, ...t }) => ({
       ...t,
       tags: parseTags(t.tags),
-      points: TEMPLATE_POINTS,
+      points: Number(t.points) || 0,
+      itemCount: item_count || 0,
       unlocks: unlock_count || 0,
       favs: fav_count || 0,
       catName: t.catName || "",
@@ -245,6 +273,14 @@ async function getTemplate(request, env, idParam) {
     .bind(id)
     .first();
   if (!t) throw new HttpError(404, "模板不存在");
+
+  const itemRows = await env.DB.prepare(
+    "SELECT id, title, image, prompt_zh, prompt_en, params, tips FROM template_items WHERE template_id = ? ORDER BY sort_order ASC, id ASC",
+  )
+    .bind(id)
+    .all();
+  let items = (itemRows.results || []).map((r) => templateItemView(r, true));
+  if (!items.length && (t.prompt_zh || t.cover)) items = [legacyItemFromTemplate(t)];
 
   const auth = await authenticate(request, env);
   let unlocked = false;
@@ -274,16 +310,18 @@ async function getTemplate(request, env, idParam) {
     tool: t.tool,
     ratio: t.ratio || "",
     tags: parseTags(t.tags),
-    points: TEMPLATE_POINTS,
+    points: Number(t.points) || 0,
     cover: t.cover,
+    itemCount: items.length,
+    // 未解锁也能滑动预览整组图片（不含提示词）；解锁后每个条目带上中英文提示词等完整内容
+    items: unlocked ? items : items.map((x) => templateItemView(x, false)),
     unlocks: t.unlock_count || 0,
     favs: t.fav_count || 0,
     created: t.created,
     locked: !unlocked,
     favorited,
   };
-  if (!unlocked) return base;
-  return { ...base, promptZh: t.prompt_zh, promptEn: t.prompt_en, params: t.params, tips: t.tips };
+  return base;
 }
 
 async function unlockTemplate(request, env, idParam) {
@@ -292,6 +330,8 @@ async function unlockTemplate(request, env, idParam) {
   if (!Number.isInteger(id) || id <= 0) throw new HttpError(404, "模板不存在");
   const t = await env.DB.prepare("SELECT id, points FROM templates WHERE id = ?").bind(id).first();
   if (!t) throw new HttpError(404, "模板不存在");
+  const price = Number(t.points);
+  if (!Number.isInteger(price) || price < 1) throw new HttpError(400, "该模板尚未设置积分价格，请联系客服");
 
   // 永久会员与管理员都不消耗积分（与详情接口的解锁判断保持一致）
   if (user.forever || isAdminEmail(env, user.email)) return { ok: true, already: true, user: await loadMe(env, user.id) };
@@ -303,7 +343,7 @@ async function unlockTemplate(request, env, idParam) {
   const fresh = await env.DB.prepare("SELECT points, forever FROM users WHERE id = ?").bind(user.id).first();
   if (!fresh) throw new HttpError(401, "请先登录");
   if (fresh.forever) return { ok: true, already: true, user: await loadMe(env, user.id) };
-  if (fresh.points < TEMPLATE_POINTS) throw new HttpError(402, "积分不足，请先充值");
+  if (fresh.points < price) throw new HttpError(402, "积分不足，请先充值");
 
   const now = Date.now();
   const results = await env.DB.batch([
@@ -311,7 +351,7 @@ async function unlockTemplate(request, env, idParam) {
       `UPDATE users SET points = points - ?, updated_at = ?
        WHERE id = ? AND forever = 0 AND points >= ?
          AND NOT EXISTS (SELECT 1 FROM unlocks WHERE user_id = ? AND template_id = ?)`,
-    ).bind(TEMPLATE_POINTS, now, user.id, TEMPLATE_POINTS, user.id, id),
+    ).bind(price, now, user.id, price, user.id, id),
     env.DB.prepare(
       "INSERT OR IGNORE INTO unlocks (user_id, template_id, created_at) SELECT ?, ?, ? WHERE changes() > 0",
     ).bind(user.id, id, now),
@@ -323,7 +363,7 @@ async function unlockTemplate(request, env, idParam) {
       .bind(user.id, id)
       .first();
     if (again || (after && after.forever)) return { ok: true, already: true, user: await loadMe(env, user.id) };
-    if (after && after.points < TEMPLATE_POINTS) throw new HttpError(402, "积分不足，请先充值");
+    if (after && after.points < price) throw new HttpError(402, "积分不足，请先充值");
     throw new HttpError(409, "解锁失败，请重试");
   }
   return { ok: true, user: await loadMe(env, user.id) };
@@ -813,7 +853,9 @@ function alipayReturnUrl(url, env) {
 
 /* ---------------- 后台管理 ---------------- */
 
-function adminTemplateView(t) {
+function adminTemplateView(t, items = []) {
+  let list = (items || []).map((r) => templateItemView(r, true));
+  if (!list.length && (t.prompt_zh || t.cover)) list = [legacyItemFromTemplate(t)];
   return {
     id: t.id,
     cat: t.cat,
@@ -822,14 +864,12 @@ function adminTemplateView(t) {
     tool: t.tool,
     ratio: t.ratio || "",
     tags: parseTags(t.tags),
-    points: TEMPLATE_POINTS,
-    cover: t.cover,
-    icon: t.icon,
-    color: t.color,
-    promptZh: t.prompt_zh,
-    promptEn: t.prompt_en,
-    params: t.params,
-    tips: t.tips,
+    points: Number(t.points) || 0,
+    cover: t.cover || "",
+    icon: t.icon || "",
+    color: t.color || "",
+    itemCount: list.length,
+    items: list,
     unlocks: t.unlock_count || 0,
     favs: t.fav_count || 0,
     created: t.created,
@@ -837,26 +877,43 @@ function adminTemplateView(t) {
 }
 
 async function adminListTemplates(env) {
-  const rows = await env.DB.prepare(
-    `SELECT t.id, t.cat, t.title, t.tool, t.ratio, t.tags, t.points, t.cover, t.icon, t.color,
-       t.prompt_zh, t.prompt_en, t.params, t.tips, t.created, c.name AS catName,
-       ${TPL_COUNT_COLUMNS}
-     FROM templates t LEFT JOIN categories c ON c.id = t.cat
-     ORDER BY t.id DESC`,
-  ).all();
-  return (rows.results || []).map(adminTemplateView);
+  const [rows, itemRows] = await Promise.all([
+    env.DB.prepare(
+      `SELECT t.id, t.cat, t.title, t.tool, t.ratio, t.tags, t.points, t.cover, t.icon, t.color,
+         t.prompt_zh, t.prompt_en, t.params, t.tips, t.created, c.name AS catName,
+         ${TPL_COUNT_COLUMNS}
+       FROM templates t LEFT JOIN categories c ON c.id = t.cat
+       ORDER BY t.id DESC`,
+    ).all(),
+    env.DB.prepare(
+      "SELECT id, template_id, title, image, prompt_zh, prompt_en, params, tips FROM template_items ORDER BY template_id ASC, sort_order ASC, id ASC",
+    ).all(),
+  ]);
+  const byTpl = new Map();
+  for (const r of itemRows.results || []) {
+    if (!byTpl.has(r.template_id)) byTpl.set(r.template_id, []);
+    byTpl.get(r.template_id).push(r);
+  }
+  return (rows.results || []).map((t) => adminTemplateView(t, byTpl.get(t.id) || []));
 }
 
 async function fetchAdminTemplate(env, id) {
-  const t = await env.DB.prepare(
-    `SELECT t.id, t.cat, t.title, t.tool, t.ratio, t.tags, t.points, t.cover, t.icon, t.color,
-       t.prompt_zh, t.prompt_en, t.params, t.tips, t.created, c.name AS catName,
-       ${TPL_COUNT_COLUMNS}
-     FROM templates t LEFT JOIN categories c ON c.id = t.cat WHERE t.id = ?`,
-  )
-    .bind(id)
-    .first();
-  return t ? adminTemplateView(t) : null;
+  const [t, itemRows] = await Promise.all([
+    env.DB.prepare(
+      `SELECT t.id, t.cat, t.title, t.tool, t.ratio, t.tags, t.points, t.cover, t.icon, t.color,
+         t.prompt_zh, t.prompt_en, t.params, t.tips, t.created, c.name AS catName,
+         ${TPL_COUNT_COLUMNS}
+       FROM templates t LEFT JOIN categories c ON c.id = t.cat WHERE t.id = ?`,
+    )
+      .bind(id)
+      .first(),
+    env.DB.prepare(
+      "SELECT id, title, image, prompt_zh, prompt_en, params, tips FROM template_items WHERE template_id = ? ORDER BY sort_order ASC, id ASC",
+    )
+      .bind(id)
+      .all(),
+  ]);
+  return t ? adminTemplateView(t, itemRows.results || []) : null;
 }
 
 function field(body, key, max, { required = false, label = key } = {}) {
@@ -866,13 +923,31 @@ function field(body, key, max, { required = false, label = key } = {}) {
   return value;
 }
 
+/** 图片地址校验：允许 http(s) 链接或站内相对路径（如 /api/media/…） */
+function validateImageUrl(value, label) {
+  if (!value) return "";
+  if (/^https?:\/\//i.test(value)) return value;
+  if (/^[A-Za-z0-9_./-]+$/.test(value) && !value.startsWith("//")) return value;
+  throw new HttpError(400, `${label}需为 http(s) 链接或站内相对路径`);
+}
+
+const MAX_TEMPLATE_ITEMS = 200;
+const MAX_TEMPLATE_POINTS = 99999;
+
 async function validateTemplateBody(env, body) {
   const title = field(body, "title", 100, { required: true, label: "标题" });
   const cat = field(body, "cat", 32, { required: true, label: "分类" });
   const catRow = await env.DB.prepare("SELECT id, icon, color FROM categories WHERE id = ?").bind(cat).first();
   if (!catRow) throw new HttpError(400, "分类不存在");
-  // 所有设计模板统一定价 20 积分，忽略请求里的价格
-  const points = TEMPLATE_POINTS;
+  // 模板按组自由定价（默认 20），不再全站统一价格
+  let points = TEMPLATE_POINTS;
+  if (body.points !== undefined && body.points !== null && body.points !== "") {
+    const n = Number(body.points);
+    if (!Number.isInteger(n) || n < 1 || n > MAX_TEMPLATE_POINTS) {
+      throw new HttpError(400, `积分价格需为 1–${MAX_TEMPLATE_POINTS} 的整数`);
+    }
+    points = n;
+  }
   // 全站适配所有生图模型，不再要求后台选择适用工具；未传时新建为空、编辑时保留原值
   const tool = body.tool === undefined || body.tool === null ? null : field(body, "tool", 40, { label: "适用工具" });
   // 封面比例：可为空（按原图比例展示），否则为 W:H 形式（如 1:1、3:4、16:9）
@@ -887,18 +962,61 @@ async function validateTemplateBody(env, body) {
   } catch (e) {
     throw new HttpError(400, e.message);
   }
-  const cover = field(body, "cover", 500, { label: "封面图" });
-  if (cover && !/^https?:\/\//i.test(cover) && (!/^[A-Za-z0-9_./-]+$/.test(cover) || cover.startsWith("//"))) {
-    throw new HttpError(400, "封面图需为 http(s) 链接或站内相对路径");
+  const cover = validateImageUrl(field(body, "cover", 500, { label: "封面图" }), "封面图");
+
+  // 提示词条目：每张图对应 1 条提示词；兼容旧请求体（未传 items 时按单条处理）
+  let rawItems;
+  if (Array.isArray(body.items) && body.items.length) {
+    if (body.items.length > MAX_TEMPLATE_ITEMS) {
+      throw new HttpError(400, `提示词条目最多 ${MAX_TEMPLATE_ITEMS} 条`);
+    }
+    rawItems = body.items;
+  } else {
+    const promptZh = field(body, "promptZh", 20000, { required: true, label: "中文提示词" });
+    rawItems = [{ image: body.itemImage || cover, promptZh, promptEn: body.promptEn, params: body.params, tips: body.tips }];
   }
-  const promptZh = field(body, "promptZh", 20000, { required: true, label: "中文提示词" });
-  const promptEn = field(body, "promptEn", 20000, { label: "英文提示词" });
-  const params = field(body, "params", 5000, { label: "参数" });
-  const tips = field(body, "tips", 5000, { label: "技巧" });
+  const items = rawItems.map((raw, idx) => {
+    const it = raw && typeof raw === "object" ? raw : {};
+    const label = `第 ${idx + 1} 条`;
+    return {
+      title: field(it, "title", 60, { label: `${label}小标题` }),
+      image: validateImageUrl(field(it, "image", 500, { label: `${label}图片` }), `${label}图片`),
+      promptZh: field(it, "promptZh", 20000, { required: true, label: `${label}中文提示词` }),
+      promptEn: field(it, "promptEn", 20000, { label: `${label}英文提示词` }),
+      params: field(it, "params", 5000, { label: `${label}参数建议` }),
+      tips: field(it, "tips", 5000, { label: `${label}使用技巧` }),
+    };
+  });
   const icon = field(body, "icon", 16, { label: "图标" }) || catRow.icon || "";
   const color = field(body, "color", 16, { label: "颜色" }) || catRow.color || "#111827";
   if (!/^#[0-9a-fA-F]{3,8}$/.test(color)) throw new HttpError(400, "颜色格式不正确，示例 #111827");
-  return { title, cat, points, tool, ratio, tags: tagsToDb(tags), cover, promptZh, promptEn, params, tips, icon, color };
+  const first = items[0];
+  return {
+    title,
+    cat,
+    points,
+    tool,
+    ratio,
+    tags: tagsToDb(tags),
+    cover,
+    icon,
+    color,
+    // templates 表保留首条提示词作为摘要/兼容字段，完整内容以 template_items 为准
+    promptZh: first.promptZh,
+    promptEn: first.promptEn,
+    params: first.params,
+    tips: first.tips,
+    items,
+  };
+}
+
+function insertItemStatements(env, templateId, items, now) {
+  return items.map((it, idx) =>
+    env.DB.prepare(
+      `INSERT INTO template_items (template_id, sort_order, title, image, prompt_zh, prompt_en, params, tips, created_at, updated_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+    ).bind(templateId, idx, it.title, it.image, it.promptZh, it.promptEn, it.params, it.tips, now, now),
+  );
 }
 
 async function adminCreateTemplate(request, env) {
@@ -929,6 +1047,8 @@ async function adminCreateTemplate(request, env) {
     )
     .run();
   const id = res.meta && res.meta.last_row_id;
+  if (!id) throw new HttpError(500, "模板创建失败，请重试");
+  await env.DB.batch(insertItemStatements(env, id, v.items, now));
   return fetchAdminTemplate(env, id);
 }
 
@@ -940,11 +1060,12 @@ async function adminUpdateTemplate(request, env, idParam) {
   const v = await validateTemplateBody(env, await readJson(request));
   const tool = v.tool === null ? existing.tool : v.tool;
   const ratio = v.ratio === null ? existing.ratio || "" : v.ratio;
-  await env.DB.prepare(
-    `UPDATE templates SET cat = ?, title = ?, tool = ?, ratio = ?, tags = ?, points = ?, cover = ?, icon = ?, color = ?,
-       prompt_zh = ?, prompt_en = ?, params = ?, tips = ?, updated_at = ? WHERE id = ?`,
-  )
-    .bind(
+  const now = Date.now();
+  await env.DB.batch([
+    env.DB.prepare(
+      `UPDATE templates SET cat = ?, title = ?, tool = ?, ratio = ?, tags = ?, points = ?, cover = ?, icon = ?, color = ?,
+         prompt_zh = ?, prompt_en = ?, params = ?, tips = ?, updated_at = ? WHERE id = ?`,
+    ).bind(
       v.cat,
       v.title,
       tool,
@@ -958,10 +1079,12 @@ async function adminUpdateTemplate(request, env, idParam) {
       v.promptEn,
       v.params,
       v.tips,
-      Date.now(),
+      now,
       id,
-    )
-    .run();
+    ),
+    env.DB.prepare("DELETE FROM template_items WHERE template_id = ?").bind(id),
+    ...insertItemStatements(env, id, v.items, now),
+  ]);
   return fetchAdminTemplate(env, id);
 }
 
@@ -973,6 +1096,7 @@ async function adminDeleteTemplate(env, idParam) {
   await env.DB.batch([
     env.DB.prepare("DELETE FROM unlocks WHERE template_id = ?").bind(id),
     env.DB.prepare("DELETE FROM favorites WHERE template_id = ?").bind(id),
+    env.DB.prepare("DELETE FROM template_items WHERE template_id = ?").bind(id),
     env.DB.prepare("DELETE FROM templates WHERE id = ?").bind(id),
   ]);
   return { ok: true };

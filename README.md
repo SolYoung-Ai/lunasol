@@ -1,6 +1,6 @@
 # LunaSol · 设计师 AI 提示词模板站
 
-设计师 AI 提示词模板网站：积分制解锁（10 元 = 100 积分，单模板统一 20 积分），299 元永久会员解锁全站。前台为纯静态 SPA，后端为 Cloudflare Worker + D1 + KV。
+设计师 AI 提示词模板网站：积分制解锁（10 元 = 100 积分；模板按组定价，每个模板含多张图片及一一对应的提示词，后台可自定义每组的积分价格），299 元永久会员解锁全站。前台为纯静态 SPA，后端为 Cloudflare Worker + D1 + KV。
 
 - 站点：https://lunasol.work （GitHub Pages）
 - API：https://lunasol-api.solyoung.top （Cloudflare Worker）
