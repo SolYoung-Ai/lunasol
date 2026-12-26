@@ -2,3 +2,5 @@ User-agent: *
 Allow: /
 
 Sitemap: https://lunasol.work/sitemap.xml
+
+# temp-verify-seo-autocommit
