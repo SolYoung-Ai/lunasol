@@ -221,15 +221,34 @@ footer a:hover{color:var(--ink)}
 
 async function fetchCatalog(apiBase) {
   const url = `${apiBase}/api/catalog`;
-  const res = await fetch(url, { headers: { Accept: "application/json" } });
-  if (!res.ok) {
-    const body = (await res.text().catch(() => "")).replace(/\s+/g, " ").slice(0, 260).trim();
-    const diag = ["server", "content-type", "cf-mitigated", "cf-ray"]
-      .map((k) => `${k}=${res.headers.get(k) || "-"}`)
-      .join(", ");
-    throw new Error(`拉取模板目录失败：HTTP ${res.status}（${url}）[${diag}] body=${body || "<empty>"}`);
+  // Cloudflare 会对数据中心 IP（如 GitHub Actions runner）上 curl/Node 的默认 UA 发起
+  // 「Just a moment...」挑战（HTTP 403, cf-mitigated: challenge），使用普通浏览器 UA 可正常拉取公开目录。
+  const headers = {
+    Accept: "application/json, text/plain, */*",
+    "Accept-Language": "zh-CN,zh;q=0.9,en;q=0.8",
+    "User-Agent":
+      "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+  };
+  let lastErr;
+  for (let attempt = 1; attempt <= 3; attempt++) {
+    try {
+      const res = await fetch(url, { headers, signal: AbortSignal.timeout(20000) });
+      if (res.ok) return await res.json();
+      const body = (await res.text().catch(() => "")).replace(/\s+/g, " ").slice(0, 260).trim();
+      const diag = ["server", "content-type", "cf-mitigated", "cf-ray"]
+        .map((k) => `${k}=${res.headers.get(k) || "-"}`)
+        .join(", ");
+      const err = new Error(`拉取模板目录失败：HTTP ${res.status}（${url}）[${diag}] body=${body || "<empty>"}`);
+      // 4xx（含 Cloudflare 挑战）重试通常无意义，直接失败；5xx 稍后重试
+      if (res.status >= 400 && res.status < 500) throw Object.assign(err, { fatal: true });
+      lastErr = err;
+    } catch (e) {
+      if (e && e.fatal) throw e;
+      lastErr = e;
+    }
+    if (attempt < 3) await new Promise((r) => setTimeout(r, attempt * 1500));
   }
-  return res.json();
+  throw lastErr;
 }
 
 async function main() {
