@@ -45,6 +45,7 @@ const ICONS = {
   eye: '<path d="M2.5 12S6 6 12 6s9.5 6 9.5 6-3.5 6-9.5 6-9.5-6-9.5-6z"/><circle cx="12" cy="12" r="2.6"/>',
   eyeOff: '<path d="M3 3l18 18"/><path d="M10.6 10.6a2 2 0 0 0 2.8 2.8"/><path d="M9.7 5.2A9.8 9.8 0 0 1 12 5c5.5 0 9 7 9 7a12 12 0 0 1-2.4 3.2"/><path d="M6.5 6.5C3.8 8.2 2.5 12 2.5 12c.7 1.6 3.3 5.8 7.3 6.7"/>',
   share: '<circle cx="18" cy="5" r="3"/><circle cx="6" cy="12" r="3"/><circle cx="18" cy="19" r="3"/><path d="m8.6 13.5 6.8 4M15.4 6.5l-6.8 4"/>',
+  info: '<circle cx="12" cy="12" r="9"/><path d="M12 11v5"/><circle cx="12" cy="7.8" r=".7" fill="currentColor" stroke="none"/>',
 };
 function ico(name, cls = "") {
   return `<svg class="ico ${cls}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${ICONS[name] || ""}</svg>`;
@@ -697,7 +698,8 @@ function promptStageHtml(t, idx) {
     <div class="info-grid">
       <div class="info-card"><h4>参数建议</h4><p>${cur.params ? esc(cur.params) : "—"}</p></div>
       <div class="info-card"><h4>使用技巧</h4><p>${cur.tips ? esc(cur.tips) : "—"}</p></div>
-    </div>`;
+    </div>
+    <p class="prompt-tip">${ico("info")}<span><strong>使用提示</strong>：复制后请把提示词里的品牌名、产品信息与画面元素替换成你自己的内容再生成，不要直接照搬。</span></p>`;
 }
 
 function renderPromptStage(idx, animate = true) {
