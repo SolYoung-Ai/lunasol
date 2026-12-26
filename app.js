@@ -3037,6 +3037,115 @@ const LEGAL_PAGES = {
   },
 };
 
+/* ---------------- 关于我们 ---------------- */
+
+function aboutPage() {
+  setTitle("关于我们");
+  state.routeSeq++;
+  const pillars = [
+    {
+      no: "01",
+      title: "把门槛降下来",
+      text: "专业设计曾是少数人的能力：多年训练、昂贵工具、漫长协作。AI 让这一切开始松动。我们相信，每个人脑海里都值得拥有一张体面的画面，不分职业，也不分预算。",
+    },
+    {
+      no: "02",
+      title: "把方法讲清楚",
+      text: "我们不做「复制即用、却不知道为什么」的词包。每张示例图都配一条对应的中英文提示词，并附上参数建议与使用技巧——把资深设计师心里那句「为什么这样写」讲明白。",
+    },
+    {
+      no: "03",
+      title: "把细节做透彻",
+      text: "从电商主图、详情页到海报、包装与品牌，只围绕真实的设计工作场景整理模板。让第一次写提示词的人也能做出专业结果，让有经验的设计师更快抵达想去的画面。",
+    },
+  ];
+  $("#app").innerHTML = `<article class="about-page">
+  <a class="doc-back" href="#/">${ico("chev")} 返回首页</a>
+
+  <header class="about-hero">
+    <span class="eyebrow"><span class="dot"></span>关于 LunaSol</span>
+    <h1>让设计不再复杂，<br><span class="about-grad">让每个人都能成为设计师。</span></h1>
+    <p class="about-lead">AI 时代正在打破曾经的专业壁垒。LunaSol 把设计师多年积累的判断与方法，写成一组组看得懂、拿得走的提示词——让技术替人接住重复的脑力劳动，把更多思考、便捷与创造，还给每一个认真表达的人。</p>
+    <div class="about-actions">
+      <a class="btn btn-primary btn-lg" href="#/category/all">浏览模板 ${ico("arrow")}</a>
+      <a class="btn btn-lg about-ghost" href="#/pricing">查看定价</a>
+    </div>
+    <div class="about-facts">
+      <div><strong>2</strong><span>位创始人</span></div>
+      <div><strong>近 5 年</strong><span>设计 × 运营实战</span></div>
+      <div><strong>全模型通用</strong><span>主流生图工具</span></div>
+    </div>
+  </header>
+
+  <section class="about-sec about-belief">
+    <span class="about-kicker">OUR BELIEF · 我们相信</span>
+    <blockquote class="about-quote"><span class="about-quote-mark">“</span>让 AI 承担重复的思考，<br>把大脑留给判断、审美与创造。</blockquote>
+    <p class="about-quote-sub">工具会越来越强，但方向感与判断力不会自动出现。LunaSol 想成为你在 AI 时代的那份「外脑」：不是替你思考，而是替你省下本不必重复的消耗，让你更从容地决定、表达与创作。</p>
+    <div class="about-pillars">${pillars
+      .map(
+        (p) =>
+          `<article class="about-pillar"><span class="about-pillar-no">${p.no}</span><h3>${p.title}</h3><p>${p.text}</p></article>`,
+      )
+      .join("")}</div>
+  </section>
+
+  <section class="about-sec about-story">
+    <div class="about-story-aside">
+      <span class="about-kicker">OUR STORY · 名字的来处</span>
+      <h2>LunaSol 是怎么来的</h2>
+      <div class="about-name">
+        <div class="about-name-row"><span class="about-orb moon">月</span><div><strong>Luna</strong><small>月亮 · 灵感与微光</small></div></div>
+        <div class="about-name-row"><span class="about-orb sun">日</span><div><strong>Sol</strong><small>太阳 · 行动与落地</small></div></div>
+        <p>灵感有时在夜里发生，落地要在白天完成。我们希望创意不分昼夜、不论出身：深夜里冒出的那一点光，天亮时就能变成作品。</p>
+      </div>
+    </div>
+    <div class="about-story-main">
+      <p>LunaSol 诞生于一个再普通不过的观察：身边有太多想法很好的人——开小店的店主、做内容的运营、独自撑起一个品牌的创作者——心里明明有画面，却因为不会写提示词、不知道怎么把画面说清楚，只能停在「想得到，做不出」。</p>
+      <p>Luna 做了近 5 年产品设计，习惯把模糊的想法拆成清晰的结构；Solyoung 做了近 5 年新媒体运营，习惯把复杂的事情讲成用户听得懂的话。一个懂「怎么设计才对」，一个懂「怎么被更多人看见」。我们把这些年攒下的方法、踩过的坑，一组一组写成模板，交到你手里。</p>
+      <p>名字里的 Luna 与 Sol，也恰好藏着我们两个人的名字。月亮代表灵感，太阳代表行动——这也是 LunaSol 想陪你完成的事：把一闪而过的想法，变成真正可用的作品。</p>
+      <p class="about-story-note">在 AI 时代，工具会不断进化，但「知道自己要什么、为什么这样设计」依然珍贵。LunaSol 不替你思考，而是把重复的推演、试错与表达先替你想过一遍，让你把脑力留给真正重要的判断与创造。</p>
+    </div>
+  </section>
+
+  <section class="about-sec about-founders">
+    <span class="about-kicker">FOUNDERS · 创始人</span>
+    <h2>两位创始人</h2>
+    <p class="about-sec-sub">一个懂设计，一个懂表达。我们把各自走了近 5 年的路，合成了 LunaSol。</p>
+    <div class="founder-grid">
+      <article class="founder-card">
+        <div class="founder-top">
+          <div class="founder-badge luna"><strong>Luna</strong><span>月</span></div>
+          <div><h3>Luna</h3><p class="founder-role">联合创始人 · 产品设计</p></div>
+        </div>
+        <p class="founder-bio">近 5 年产品设计经验，从需求洞察、视觉表达到方案落地，习惯把每一个「好看」背后的原因想明白。在 LunaSol 负责提示词结构、画面语言与模板品质——把专业设计师的判断，拆成人人可用的表达。</p>
+        <blockquote class="founder-quote">好的提示词不是玄学。它只是把设计师脑海里那句「为什么要这样设计」，认真写了下来。</blockquote>
+      </article>
+      <article class="founder-card">
+        <div class="founder-top">
+          <div class="founder-badge sol"><strong>Sol</strong><span>日</span></div>
+          <div><h3>Solyoung</h3><p class="founder-role">联合创始人 · 新媒体运营</p></div>
+        </div>
+        <p class="founder-bio">近 5 年新媒体运营经验，长期与内容、用户和增长打交道，擅长把复杂的东西讲简单、把好的内容送到需要的人面前。在 LunaSol 负责产品体验、内容表达与用户沟通——让每一个有用的模板，都能被看见、被理解、被真正用起来。</p>
+        <blockquote class="founder-quote">好内容不是硬推给用户的，而是刚好接住了他此刻想解决的问题。</blockquote>
+      </article>
+    </div>
+  </section>
+
+  <section class="about-cta">
+    <div class="about-cta-copy">
+      <span class="about-kicker light">OUR PROMISE · 我们的承诺</span>
+      <h2>把重复交给 AI，把创造留给你。</h2>
+      <p>不卖万能咒语，只交付认真做过、自己也在用的方法。无论你是设计师、运营、店主，还是第一次写提示词的人，都欢迎从一组真正用得上的模板开始。</p>
+      <a class="about-mail" href="mailto:solyoungwork@gmail.com">${ico("mail")}<span class="about-mail-text">有想法或建议，写信给我们：<span class="about-mail-addr">solyoungwork@gmail.com</span></span></a>
+    </div>
+    <div class="about-cta-actions">
+      <a class="btn btn-primary btn-lg" href="#/category/all">去逛逛模板 ${ico("arrow")}</a>
+      <a class="btn btn-light btn-lg" href="#/pricing">查看方案</a>
+    </div>
+  </section>
+</article>`;
+}
+
 function legalPage(key) {
   const doc = LEGAL_PAGES[key];
   if (!doc) return (location.hash = "#/");
@@ -3091,6 +3200,7 @@ async function route() {
   else if (seg[0] === "me") me(q.get("order") || "");
   else if (seg[0] === "account") accountPage();
   else if (seg[0] === "admin") admin();
+  else if (seg[0] === "about") aboutPage();
   else if (seg[0] === "terms" || seg[0] === "privacy" || seg[0] === "refund") legalPage(seg[0]);
   else home();
   scrollTo(0, 0);
@@ -3112,7 +3222,7 @@ async function boot() {
   } catch (e) {
     // 协议页不依赖接口数据，接口异常时仍可阅读
     const head = (location.hash.slice(2) || "").split("?")[0].split("/")[0];
-    if (head === "terms" || head === "privacy" || head === "refund") {
+    if (head === "about" || head === "terms" || head === "privacy" || head === "refund") {
       state.ready = true;
       route();
       return;

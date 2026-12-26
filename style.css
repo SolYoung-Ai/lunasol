@@ -313,6 +313,74 @@ body.nav-open .menu-btn span:nth-child(3){transform:translateY(-5.8px) rotate(-4
 .doc-body a{color:var(--brand-dark);font-weight:600}
 .doc-body a:hover{text-decoration:underline}
 
+/* 关于我们 */
+.about-page{max-width:1000px;margin:0 auto;padding-top:30px}
+.about-page .doc-back{margin-bottom:16px}
+.about-hero{position:relative;margin-top:4px;padding:52px 46px 38px;border-radius:var(--radius-xl);background:radial-gradient(820px 400px at 84% -12%,rgba(249,115,22,.42),transparent 62%),radial-gradient(640px 360px at 4% 116%,rgba(99,102,241,.26),transparent 64%),#0b0d12;color:#fff;overflow:hidden;isolation:isolate}
+.about-hero::before{content:"";position:absolute;inset:0;z-index:-1;background-image:linear-gradient(rgba(255,255,255,.045) 1px,transparent 1px),linear-gradient(90deg,rgba(255,255,255,.045) 1px,transparent 1px);background-size:48px 48px;mask-image:radial-gradient(ellipse at 26% 30%,#000 10%,transparent 76%);-webkit-mask-image:radial-gradient(ellipse at 26% 30%,#000 10%,transparent 76%)}
+.about-hero h1{margin:18px 0 16px;font-size:clamp(32px,4.6vw,50px);line-height:1.18;letter-spacing:-.035em;font-weight:800}
+.about-grad{display:inline-block;background:linear-gradient(100deg,#ffb37b,#f97316 55%,#ffd7b5);-webkit-background-clip:text;background-clip:text;color:transparent}
+.about-lead{max-width:690px;margin:0;color:rgba(255,255,255,.74);font-size:15.5px;line-height:1.85;text-wrap:pretty}
+.about-pillar p,.about-story-main p,.founder-bio,.about-quote-sub{text-wrap:pretty}
+.about-actions{display:flex;flex-wrap:wrap;gap:10px;margin-top:26px}
+.about-hero .about-ghost{background:rgba(255,255,255,.07);border-color:rgba(255,255,255,.2);color:#fff}
+.about-hero .about-ghost:hover{background:rgba(255,255,255,.13);border-color:rgba(255,255,255,.32)}
+.about-facts{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px;margin-top:34px;padding-top:22px;border-top:1px solid rgba(255,255,255,.13)}
+.about-facts>div{display:flex;flex-direction:column;gap:3px}
+.about-facts strong{font-size:20px;font-weight:800;letter-spacing:-.02em;color:#fff}
+.about-facts span{font-size:12px;color:rgba(255,255,255,.58);line-height:1.5}
+.about-sec{margin-top:56px}
+.about-kicker{display:inline-block;font-size:11px;font-weight:700;letter-spacing:.14em;text-transform:uppercase;color:var(--brand-dark)}
+.about-kicker.light{color:#fdba74}
+.about-sec h2{margin:10px 0 12px;font-size:clamp(24px,3.2vw,32px);line-height:1.28;letter-spacing:-.03em;font-weight:800}
+.about-sec-sub{max-width:620px;margin:0 0 22px;color:var(--muted);font-size:14px;line-height:1.75}
+.about-quote{margin:14px 0;font-size:clamp(22px,3.1vw,32px);line-height:1.45;letter-spacing:-.025em;font-weight:800;color:var(--ink);text-wrap:balance}
+.about-quote-mark{display:inline-block;margin-right:2px;font-family:Georgia,serif;font-size:1.25em;line-height:0;color:var(--brand);vertical-align:-6px}
+.about-quote-sub{max-width:790px;margin:0 0 26px;color:var(--ink-2);font-size:14.5px;line-height:1.88}
+.about-pillars{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:14px}
+.about-pillar{background:#fff;border:1px solid var(--line);border-radius:20px;padding:22px 22px 24px;box-shadow:var(--shadow-xs)}
+.about-pillar-no{display:inline-flex;align-items:center;justify-content:center;height:26px;min-width:34px;padding:0 8px;border-radius:999px;background:var(--brand-soft);color:var(--brand-dark);font-size:11px;font-weight:800;letter-spacing:.08em}
+.about-pillar h3{margin:14px 0 8px;font-size:16.5px;letter-spacing:-.01em}
+.about-pillar p{margin:0;color:var(--muted);font-size:13.5px;line-height:1.85}
+.about-story{display:grid;grid-template-columns:minmax(0,.82fr) minmax(0,1.18fr);gap:44px;align-items:start}
+.about-story-aside h2{margin-bottom:16px}
+.about-name{background:#fff;border:1px solid var(--line);border-radius:22px;padding:20px 22px;box-shadow:var(--shadow-xs)}
+.about-name-row{display:flex;align-items:center;gap:12px}
+.about-name-row+.about-name-row{margin-top:14px}
+.about-orb{width:42px;height:42px;border-radius:14px;display:inline-flex;align-items:center;justify-content:center;font-size:14px;font-weight:800;flex:0 0 auto}
+.about-orb.moon{background:linear-gradient(140deg,#6366f1,#312e81);color:#fff}
+.about-orb.sun{background:linear-gradient(140deg,#fb923c,#c2410c);color:#fff}
+.about-name-row div{display:flex;flex-direction:column;gap:1px}
+.about-name-row strong{font-size:16px;letter-spacing:-.01em}
+.about-name-row small{font-size:11.5px;color:var(--muted)}
+.about-name p{margin:16px 0 0;padding-top:14px;border-top:1px dashed var(--line);font-size:13px;line-height:1.85;color:var(--ink-2)}
+.about-story-main p{margin:0 0 14px;font-size:14.5px;line-height:1.92;color:var(--ink-2)}
+.about-story-main p:last-child{margin-bottom:0}
+.about-story-main .about-story-note{margin-top:18px;padding:16px 18px;border-left:3px solid var(--brand);border-radius:0 14px 14px 0;background:var(--brand-soft);font-size:14px;line-height:1.85;font-weight:500}
+.founder-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px}
+.founder-card{display:flex;flex-direction:column;background:#fff;border:1px solid var(--line);border-radius:24px;padding:26px 24px 24px;box-shadow:var(--shadow-xs)}
+.founder-top{display:flex;align-items:center;gap:14px}
+.founder-badge{width:60px;height:60px;border-radius:18px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:1px;flex:0 0 auto}
+.founder-badge strong{font-size:14px;font-weight:800;letter-spacing:-.01em;line-height:1.1}
+.founder-badge span{font-size:10.5px;font-weight:600;opacity:.72}
+.founder-badge.luna{background:linear-gradient(145deg,#eef2ff,#c7d2fe);color:#3730a3}
+.founder-badge.sol{background:linear-gradient(145deg,#fff1e6,#ffd3b0);color:#c2410c}
+.founder-top h3{margin:0 0 3px;font-size:20px;letter-spacing:-.02em}
+.founder-role{margin:0;font-size:12px;color:var(--brand-dark);font-weight:600;letter-spacing:.01em}
+.founder-bio{margin:16px 0 18px;font-size:13.5px;line-height:1.88;color:var(--ink-2)}
+.founder-quote{margin:auto 0 0;padding:13px 15px;border-radius:14px;background:#fafafa;border:1px solid var(--line);font-size:12.5px;line-height:1.8;color:var(--muted);font-style:normal}
+.founder-quote::before{content:"“";color:var(--brand);font-family:Georgia,serif;font-size:18px;line-height:0;vertical-align:-4px;margin-right:1px}
+.founder-quote::after{content:"”";color:var(--brand);font-family:Georgia,serif;font-size:18px;line-height:0;vertical-align:-4px;margin-left:1px}
+.about-cta{display:flex;align-items:center;justify-content:space-between;gap:28px;flex-wrap:wrap;margin-top:56px;padding:40px 42px;border-radius:var(--radius-xl);background:radial-gradient(620px 300px at 88% 0,rgba(249,115,22,.42),transparent 64%),radial-gradient(520px 280px at 4% 112%,rgba(99,102,241,.24),transparent 62%),#0b0d12;color:#fff;position:relative;overflow:hidden;isolation:isolate}
+.about-cta h2{margin:10px 0 10px;font-size:clamp(22px,2.8vw,30px);line-height:1.3;letter-spacing:-.025em;color:#fff}
+.about-cta p{max-width:560px;margin:0;color:rgba(255,255,255,.68);font-size:13.5px;line-height:1.82}
+.about-mail{display:flex;align-items:flex-start;gap:6px;margin-top:14px;font-size:12.5px;font-weight:600;line-height:1.65;color:#fdba74}
+.about-mail:hover{color:#ffd7b5}
+.about-mail .ico{width:14px;height:14px;margin-top:3px;flex:0 0 auto}
+.about-mail-text{min-width:0;overflow-wrap:anywhere}
+.about-mail-addr{white-space:nowrap}
+.about-cta-actions{display:flex;flex-wrap:wrap;gap:10px;flex:0 0 auto}
+
 /* 首页适配模型横向轮播 */
 .ai-logo{width:18px;height:18px;flex:0 0 auto;object-fit:contain;display:block}
 .ai-marquee{display:flex;align-items:center;gap:16px;margin-top:18px;padding:12px 18px;background:#fff;border:1px solid var(--line);border-radius:18px;box-shadow:var(--shadow-xs);overflow:hidden}
@@ -674,6 +742,7 @@ tbody tr:hover td{background:#fcfcfd}
   .auth-card{grid-template-columns:1fr;max-width:520px}
   .auth-side{display:none}
   .skeleton-layout{grid-template-columns:1fr}
+  .about-story{grid-template-columns:minmax(0,1fr);gap:26px}
 }
 @media(max-width:860px){
   .menu-btn{display:flex}
@@ -797,6 +866,49 @@ tbody tr:hover td{background:#fcfcfd}
   .doc-page{padding-top:20px}
   .doc-body{padding:8px 20px 14px;border-radius:18px}
   .doc-sec{padding:18px 0}
+  .about-page{padding-top:16px}
+  .about-page .doc-back{margin-bottom:12px}
+  .about-hero{margin-top:2px;padding:28px 20px 22px;border-radius:22px}
+  .about-hero h1{font-size:24px;line-height:1.32;letter-spacing:-.025em;margin:14px 0 12px}
+  .about-lead{font-size:13.5px;line-height:1.8}
+  .about-actions{gap:8px;margin-top:20px}
+  .about-actions .btn{flex:1;padding:11px 12px;font-size:13.5px}
+  .about-facts{gap:8px;margin-top:24px;padding-top:16px}
+  .about-facts strong{font-size:16px}
+  .about-facts span{font-size:10.5px;line-height:1.45}
+  .about-sec{margin-top:38px}
+  .about-sec h2{font-size:21px;line-height:1.32;margin:8px 0 10px}
+  .about-sec-sub{font-size:13px;line-height:1.7;margin-bottom:16px}
+  .about-quote{font-size:20px;line-height:1.5;margin:12px 0;letter-spacing:-.015em}
+  .about-quote-sub{font-size:13px;line-height:1.82;margin-bottom:18px}
+  .about-pillars{grid-template-columns:minmax(0,1fr);gap:10px}
+  .about-pillar{padding:16px 16px 17px;border-radius:16px}
+  .about-pillar h3{margin:10px 0 6px;font-size:15px}
+  .about-pillar p{font-size:13px;line-height:1.78}
+  .about-story{gap:20px}
+  .about-story-aside h2{margin-bottom:14px}
+  .about-name{padding:16px;border-radius:18px}
+  .about-orb{width:36px;height:36px;border-radius:12px;font-size:13px}
+  .about-name-row strong{font-size:15px}
+  .about-name p{font-size:12.5px;line-height:1.8;margin-top:12px;padding-top:12px}
+  .about-story-main p{font-size:13.5px;line-height:1.86;margin-bottom:12px}
+  .about-story-main .about-story-note{margin-top:14px;padding:13px 14px;border-radius:0 12px 12px 0;font-size:13px;line-height:1.8}
+  .founder-grid{grid-template-columns:minmax(0,1fr);gap:10px}
+  .founder-card{padding:18px 16px 16px;border-radius:20px}
+  .founder-badge{width:52px;height:52px;border-radius:15px}
+  .founder-badge strong{font-size:12.5px}
+  .founder-badge span{font-size:9.5px}
+  .founder-top{gap:12px}
+  .founder-top h3{font-size:18.5px}
+  .founder-role{font-size:11.5px}
+  .founder-bio{font-size:13px;line-height:1.82;margin:13px 0 14px}
+  .founder-quote{font-size:12px;line-height:1.75;padding:11px 13px;border-radius:12px}
+  .about-cta{margin-top:38px;padding:24px 20px;border-radius:22px;gap:18px}
+  .about-cta h2{font-size:21px}
+  .about-cta p{font-size:12.5px;line-height:1.78}
+  .about-mail{font-size:11.5px;line-height:1.6;margin-top:12px}
+  .about-cta-actions{width:100%;gap:8px}
+  .about-cta-actions .btn{flex:1;padding:11px 12px;font-size:13.5px}
   .info-grid{grid-template-columns:1fr}
   .form-grid{grid-template-columns:1fr}
   .auth-wrap{padding:24px 0 0}
@@ -810,6 +922,12 @@ tbody tr:hover td{background:#fcfcfd}
   .send-code{width:100%}
   .user-chip .user-meta{display:none}
   .user-chip{padding:4px;border:0;background:transparent}
+  .about-facts{gap:6px}
+  .about-facts strong{font-size:15px}
+  .about-facts span{font-size:10px}
+}
+@media(max-width:360px){
+  .about-hero h1{font-size:20px}
 }
 @media(max-width:980px){
   .tpl-layout{grid-template-columns:1fr}

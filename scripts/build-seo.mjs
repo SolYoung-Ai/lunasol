@@ -214,7 +214,7 @@ footer a:hover{color:var(--ink)}
     </div>
   </article>
 </main>
-<footer>© 2026 LunaSol · <a href="${SITE}/#/terms">用户协议</a> · <a href="${SITE}/#/privacy">隐私政策</a> · <a href="${SITE}/#/refund">退款说明</a></footer>
+<footer>© 2026 LunaSol · <a href="${SITE}/#/about">关于</a> · <a href="${SITE}/#/terms">用户协议</a> · <a href="${SITE}/#/privacy">隐私政策</a> · <a href="${SITE}/#/refund">退款说明</a></footer>
 </body>
 </html>
 `;
