@@ -46,6 +46,7 @@ const ICONS = {
   eyeOff: '<path d="M3 3l18 18"/><path d="M10.6 10.6a2 2 0 0 0 2.8 2.8"/><path d="M9.7 5.2A9.8 9.8 0 0 1 12 5c5.5 0 9 7 9 7a12 12 0 0 1-2.4 3.2"/><path d="M6.5 6.5C3.8 8.2 2.5 12 2.5 12c.7 1.6 3.3 5.8 7.3 6.7"/>',
   share: '<circle cx="18" cy="5" r="3"/><circle cx="6" cy="12" r="3"/><circle cx="18" cy="19" r="3"/><path d="m8.6 13.5 6.8 4M15.4 6.5l-6.8 4"/>',
   info: '<circle cx="12" cy="12" r="9"/><path d="M12 11v5"/><circle cx="12" cy="7.8" r=".7" fill="currentColor" stroke="none"/>',
+  alert: '<circle cx="12" cy="12" r="9"/><path d="M12 7.6v5.2"/><circle cx="12" cy="16.4" r=".8" fill="currentColor" stroke="none"/>',
 };
 function ico(name, cls = "") {
   return `<svg class="ico ${cls}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${ICONS[name] || ""}</svg>`;
@@ -59,13 +60,25 @@ function safeColor(c) {
 function setTitle(title) {
   document.title = title ? `${title} · LunaSol` : "LunaSol · 设计师AI工作台";
 }
-function toast(m) {
+// type: "ok" 成功（绿勾）/ "err" 错误（红叹号）/ "warn" 提醒（黄叹号）/ "info" 中性信息
+// 错误必须是错误图标与颜色，不能复用成功样式的对勾，否则用户会误解
+const TOAST_TYPES = {
+  ok: { icon: "check", role: "status", ttl: 2600 },
+  err: { icon: "alert", role: "alert", ttl: 3200 },
+  warn: { icon: "alert", role: "status", ttl: 2800 },
+  info: { icon: "info", role: "status", ttl: 2600 },
+};
+function toast(m, type = "info") {
   document.querySelectorAll(".toast").forEach((el) => el.remove());
+  const kind = TOAST_TYPES[type] ? type : "info";
+  const cfg = TOAST_TYPES[kind];
   const t = document.createElement("div");
-  t.className = "toast";
-  t.innerHTML = `${ico("check")}<span>${esc(m)}</span>`;
+  t.className = `toast toast-${kind}`;
+  t.setAttribute("role", cfg.role);
+  t.setAttribute("aria-live", cfg.role === "alert" ? "assertive" : "polite");
+  t.innerHTML = `${ico(cfg.icon)}<span>${esc(m)}</span>`;
   document.body.append(t);
-  setTimeout(() => t.remove(), 2600);
+  setTimeout(() => t.remove(), cfg.ttl);
 }
 function clearAuth() {
   state.token = "";
@@ -870,9 +883,9 @@ function copyText(lang, btn) {
   if (!t) return;
   const cur = detailItems(t)[Number(state.detailIndex) || 0] || {};
   const text = lang === "zh" ? cur.promptZh : cur.promptEn;
-  if (!text) return toast("暂无可复制内容");
+  if (!text) return toast("暂无可复制内容", "warn");
   const done = () => {
-    toast("已复制到剪贴板");
+    toast("已复制到剪贴板", "ok");
     if (btn) {
       const old = btn.innerHTML;
       btn.innerHTML = `${ico("check")} 已复制`;
@@ -882,9 +895,9 @@ function copyText(lang, btn) {
     }
   };
   if (navigator.clipboard && navigator.clipboard.writeText) {
-    navigator.clipboard.writeText(text).then(done, () => toast("复制失败，请手动选择复制"));
+    navigator.clipboard.writeText(text).then(done, () => toast("复制失败，请手动选择复制", "err"));
   } else {
-    toast("复制失败，请手动选择复制");
+    toast("复制失败，请手动选择复制", "err");
   }
 }
 async function share(id) {
@@ -903,7 +916,7 @@ async function share(id) {
   }
   try {
     await navigator.clipboard.writeText(url);
-    toast("链接已复制，发给朋友看看吧");
+    toast("链接已复制，发给朋友看看吧", "ok");
   } catch {
     window.prompt("复制链接分享给朋友", url);
   }
@@ -927,11 +940,11 @@ async function fav(id) {
     }
     const favStat = $("#stat-favs");
     if (favStat) favStat.textContent = r.favs;
-    toast(r.favorited ? "已收藏" : "已取消收藏");
+    toast(r.favorited ? "已收藏" : "已取消收藏", "ok");
     if (!location.hash.startsWith("#/template/")) route();
   } catch (e) {
     if (e.status === 401) return goLogin("#/template/" + id);
-    toast(e.message);
+    toast(e.message, "err");
   }
 }
 async function unlock(id) {
@@ -942,15 +955,15 @@ async function unlock(id) {
     const item = state.catalog.templates.find((x) => x.id === id);
     if (item && !r.already) item.unlocks++;
     authbar();
-    toast(r.already ? "已解锁" : "解锁成功");
+    toast(r.already ? "已解锁" : "解锁成功", "ok");
     detail(id);
   } catch (e) {
     if (e.status === 401) return goLogin("#/template/" + id);
     if (e.status === 402) {
-      toast("积分不足，先充值");
+      toast("积分不足，先充值", "warn");
       return (location.hash = "#/pricing");
     }
-    toast(e.message);
+    toast(e.message, "err");
   }
 }
 async function buy(pid) {
@@ -958,11 +971,11 @@ async function buy(pid) {
   const channel = /Mobi|Android|iPhone|iPad/i.test(navigator.userAgent) ? "wap" : "page";
   try {
     const r = await api("/api/orders", { method: "POST", body: { planId: pid, channel } });
-    toast("正在跳转支付宝…");
+    toast("正在跳转支付宝…", "info");
     location.href = r.payUrl;
   } catch (e) {
     if (e.status === 401) return goLogin("#/pricing");
-    toast(e.message);
+    toast(e.message, "err");
   }
 }
 
@@ -1075,7 +1088,7 @@ function login(next, mode) {
 }
 async function sendCode(emailSel = "#email", btnSel = "#sendcode", endpoint = "/api/auth/email-code") {
   const email = ($(emailSel) && $(emailSel).value.trim()) || "";
-  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return toast("请输入正确的邮箱");
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return toast("请输入正确的邮箱", "err");
   const btn = $(btnSel);
   if (!btn || btn.disabled) return;
   btn.disabled = true;
@@ -1083,7 +1096,7 @@ async function sendCode(emailSel = "#email", btnSel = "#sendcode", endpoint = "/
   try {
     const r = await api(endpoint, { method: "POST", body: { email } });
     state.lastEmail = email;
-    toast("验证码已发送，请查收邮箱");
+    toast("验证码已发送，请查收邮箱", "ok");
     let n = r.cooldown || 60;
     btn.textContent = n + "s";
     clearInterval(state.codeTimer);
@@ -1100,7 +1113,7 @@ async function sendCode(emailSel = "#email", btnSel = "#sendcode", endpoint = "/
   } catch (e) {
     btn.disabled = false;
     btn.textContent = "获取验证码";
-    toast(e.message);
+    toast(e.message, "err");
   }
 }
 async function doLogin(e) {
@@ -1108,11 +1121,11 @@ async function doLogin(e) {
   const email = ($("#email") && $("#email").value.trim()) || "";
   const code = ($("#code") && $("#code").value.trim()) || "";
   if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
-    toast("请输入正确的邮箱");
+    toast("请输入正确的邮箱", "err");
     return false;
   }
   if (!/^\d{6}$/.test(code)) {
-    toast("请输入 6 位验证码");
+    toast("请输入 6 位验证码", "err");
     return false;
   }
   const btn = $("#login-btn");
@@ -1125,13 +1138,13 @@ async function doLogin(e) {
     const next = state.loginNext || "#/me";
     state.loginNext = "";
     completeAuth(r, "code", next);
-    toast(r.user && !r.user.hasPassword ? "登录成功，可在个人中心设置登录密码" : "登录成功");
+    toast(r.user && !r.user.hasPassword ? "登录成功，可在个人中心设置登录密码" : "登录成功", "ok");
   } catch (err) {
     if (btn) {
       btn.disabled = false;
       btn.textContent = "登录";
     }
-    toast(err.message);
+    toast(err.message, "err");
   }
   return false;
 }
@@ -1140,11 +1153,11 @@ async function doPasswordLogin(e) {
   const email = ($("#email") && $("#email").value.trim()) || "";
   const password = ($("#login-password") && $("#login-password").value) || "";
   if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
-    toast("请输入正确的邮箱");
+    toast("请输入正确的邮箱", "err");
     return false;
   }
   if (!password) {
-    toast("请输入密码");
+    toast("请输入密码", "err");
     return false;
   }
   const btn = $("#pw-login-btn");
@@ -1157,14 +1170,14 @@ async function doPasswordLogin(e) {
     const next = state.loginNext || "#/me";
     state.loginNext = "";
     completeAuth(r, "password", next);
-    toast("登录成功");
+    toast("登录成功", "ok");
   } catch (err) {
     state.lastEmail = email;
     if (btn) {
       btn.disabled = false;
       btn.textContent = "登录";
     }
-    toast(err.message);
+    toast(err.message, "err");
   }
   return false;
 }
@@ -1238,23 +1251,23 @@ async function doResetPassword(e) {
   const p1 = ($("#reset-password") && $("#reset-password").value) || "";
   const p2 = ($("#reset-password2") && $("#reset-password2").value) || "";
   if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
-    toast("请输入正确的邮箱");
+    toast("请输入正确的邮箱", "err");
     return false;
   }
   if (!/^\d{6}$/.test(code)) {
-    toast("请输入 6 位验证码");
+    toast("请输入 6 位验证码", "err");
     return false;
   }
   if (p1.length < 8 || p1.length > 64) {
-    toast("密码长度需为 8-64 位");
+    toast("密码长度需为 8-64 位", "err");
     return false;
   }
   if (!/[A-Za-z]/.test(p1) || !/\d/.test(p1)) {
-    toast("密码需同时包含字母和数字");
+    toast("密码需同时包含字母和数字", "err");
     return false;
   }
   if (p1 !== p2) {
-    toast("两次输入的密码不一致");
+    toast("两次输入的密码不一致", "err");
     return false;
   }
   const btn = $("#reset-btn");
@@ -1268,13 +1281,13 @@ async function doResetPassword(e) {
     const next = state.resetNext || "#/me";
     state.resetNext = "";
     completeAuth(r, "password", next);
-    toast("密码已更新，已自动登录");
+    toast("密码已更新，已自动登录", "ok");
   } catch (err) {
     if (btn) {
       btn.disabled = false;
       btn.textContent = label;
     }
-    toast(err.message);
+    toast(err.message, "err");
   }
   return false;
 }
@@ -1336,23 +1349,23 @@ async function doRegister(e) {
   const p1 = ($("#reg-password") && $("#reg-password").value) || "";
   const p2 = ($("#reg-password2") && $("#reg-password2").value) || "";
   if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
-    toast("请输入正确的邮箱");
+    toast("请输入正确的邮箱", "err");
     return false;
   }
   if (!/^\d{6}$/.test(code)) {
-    toast("请输入 6 位验证码");
+    toast("请输入 6 位验证码", "err");
     return false;
   }
   if (p1.length < 8 || p1.length > 64) {
-    toast("密码长度需为 8-64 位");
+    toast("密码长度需为 8-64 位", "err");
     return false;
   }
   if (!/[A-Za-z]/.test(p1) || !/\d/.test(p1)) {
-    toast("密码需同时包含字母和数字");
+    toast("密码需同时包含字母和数字", "err");
     return false;
   }
   if (p1 !== p2) {
-    toast("两次输入的密码不一致");
+    toast("两次输入的密码不一致", "err");
     return false;
   }
   const btn = $("#reg-btn");
@@ -1365,13 +1378,13 @@ async function doRegister(e) {
     const next = state.registerNext || "#/me";
     state.registerNext = "";
     completeAuth(r, "password", next);
-    toast("注册成功，已自动登录");
+    toast("注册成功，已自动登录", "ok");
   } catch (err) {
     if (btn) {
       btn.disabled = false;
       btn.textContent = "注册并登录";
     }
-    toast(err.message);
+    toast(err.message, "err");
   }
   return false;
 }
@@ -1383,7 +1396,7 @@ async function logout() {
   }
   clearAuth();
   authbar();
-  toast("已退出");
+  toast("已退出", "ok");
   location.hash = "#/";
 }
 
@@ -1401,7 +1414,7 @@ async function me(orderId) {
   } catch (e) {
     if (seq !== state.routeSeq) return;
     if (e.status === 401 || !state.user) return goLogin("#/me");
-    toast(e.message);
+    toast(e.message, "err");
   }
   if (seq !== state.routeSeq) return;
   authbar();
@@ -1495,7 +1508,7 @@ async function accountPage() {
   } catch (e) {
     if (seq !== state.routeSeq) return;
     if (e.status === 401 || !state.user) return goLogin("#/account");
-    toast(e.message);
+    toast(e.message, "err");
   }
   if (seq !== state.routeSeq) return;
   authbar();
@@ -1564,7 +1577,7 @@ async function uploadAvatar(input) {
   const file = input.files && input.files[0];
   if (!file) return;
   if (file.size > 5 * 1024 * 1024) {
-    toast("图片不能超过 5MB");
+    toast("图片不能超过 5MB", "err");
     input.value = "";
     return;
   }
@@ -1576,10 +1589,10 @@ async function uploadAvatar(input) {
     const r = await api("/api/me/avatar", { method: "POST", body: fd });
     state.user = r.user || state.user;
     authbar();
-    toast("头像已更新");
+    toast("头像已更新", "ok");
     renderAccountPage(state.user);
   } catch (e) {
-    toast(e.message);
+    toast(e.message, "err");
     if (btn) btn.disabled = false;
     input.value = "";
   }
@@ -1592,10 +1605,10 @@ async function clearAvatar() {
     const r = await api("/api/me/profile", { method: "PUT", body: { nickname, clearAvatar: true } });
     state.user = r.user;
     authbar();
-    toast("已恢复默认头像");
+    toast("已恢复默认头像", "ok");
     renderAccountPage(state.user);
   } catch (e) {
-    toast(e.message);
+    toast(e.message, "err");
   }
 }
 
@@ -1604,11 +1617,11 @@ async function saveAccountProfile(e) {
   const el = $("#acc-nickname");
   const nickname = (el && el.value.trim()) || "";
   if ([...nickname].length > 24) {
-    toast("用户名最多 24 个字符");
+    toast("用户名最多 24 个字符", "err");
     return false;
   }
   if (/[<>]/.test(nickname)) {
-    toast("用户名不能包含 < 或 >");
+    toast("用户名不能包含 < 或 >", "err");
     return false;
   }
   const btn = $("#acc-save");
@@ -1620,10 +1633,10 @@ async function saveAccountProfile(e) {
     const r = await api("/api/me/profile", { method: "PUT", body: { nickname } });
     state.user = r.user;
     authbar();
-    toast("已保存");
+    toast("已保存", "ok");
     renderAccountPage(state.user);
   } catch (err) {
-    toast(err.message);
+    toast(err.message, "err");
     if (btn) {
       btn.disabled = false;
       btn.textContent = "保存修改";
@@ -1643,7 +1656,7 @@ function startOrderPoll(id) {
         const r = await api("/api/me");
         state.user = r.user;
         authbar();
-        toast("支付成功，已到账");
+        toast("支付成功，已到账", "ok");
         if (location.hash.startsWith("#/me")) location.hash = "#/me";
         else route();
         return;
@@ -1954,7 +1967,7 @@ function writeTplItems(items) {
 
 function addTplItem() {
   const items = readTplItems();
-  if (items.length >= 200) return toast("最多 200 条提示词");
+  if (items.length >= 200) return toast("最多 200 条提示词", "warn");
   items.push(blankTplItem());
   writeTplItems(items);
   scheduleDraftSave();
@@ -1982,7 +1995,7 @@ function removeTplItem(btn) {
   items.splice(idx, 1);
   writeTplItems(items);
   scheduleDraftSave();
-  toast("条目已删除");
+  toast("条目已删除", "ok");
 }
 
 function moveTplItem(btn, dir) {
@@ -2016,8 +2029,8 @@ async function uploadItemFile(input) {
   const file = input && input.files && input.files[0];
   if (input) input.value = "";
   if (!file) return;
-  if (!COVER_TYPES.includes(file.type)) return toast("仅支持 JPG / PNG / WebP / GIF / AVIF 图片");
-  if (file.size > COVER_MAX_BYTES) return toast("图片不能超过 5MB");
+  if (!COVER_TYPES.includes(file.type)) return toast("仅支持 JPG / PNG / WebP / GIF / AVIF 图片", "err");
+  if (file.size > COVER_MAX_BYTES) return toast("图片不能超过 5MB", "err");
   const card = input.closest(".item-card");
   if (!card) return;
   const preview = card.querySelector(".item-img-preview");
@@ -2032,10 +2045,10 @@ async function uploadItemFile(input) {
     if (preview) preview.innerHTML = `<img src="${esc(mediaUrl(res.url))}" alt="条目图片预览">`;
     refreshCoverAutoCollage();
     scheduleDraftSave();
-    toast("图片上传成功");
+    toast("图片上传成功", "ok");
   } catch (err) {
     if (err.status === 401) return goLogin("#/admin");
-    toast(err.message);
+    toast(err.message, "err");
   } finally {
     if (btn) btn.disabled = false;
   }
@@ -2048,7 +2061,7 @@ function addItemParam(btn) {
   const token = btn.dataset.param || "";
   const cur = el.value.trim();
   if (!token) return;
-  if (cur.includes(token)) return toast("参数建议中已包含该项");
+  if (cur.includes(token)) return toast("参数建议中已包含该项", "warn");
   el.value = cur ? `${cur.replace(/[\/／\s]+$/, "")} / ${token}` : token;
   scheduleDraftSave();
   el.focus();
@@ -2253,8 +2266,8 @@ function addTplTag(tag) {
         .map((s) => s.replace(/^#+/, "").trim())
         .filter(Boolean)
     : [];
-  if (parts.some((p) => p.toLowerCase() === String(tag).toLowerCase())) return toast("已包含该标签");
-  if (parts.length >= 10) return toast("最多填写 10 个标签");
+  if (parts.some((p) => p.toLowerCase() === String(tag).toLowerCase())) return toast("已包含该标签", "warn");
+  if (parts.length >= 10) return toast("最多填写 10 个标签", "warn");
   parts.push(String(tag).replace(/^#+/, ""));
   input.value = parts.join(", ");
   scheduleDraftSave();
@@ -2442,8 +2455,8 @@ function uploadCover(input) {
 }
 async function uploadCoverFile(file) {
   if (!file) return;
-  if (!COVER_TYPES.includes(file.type)) return toast("仅支持 JPG / PNG / WebP / GIF / AVIF 图片");
-  if (file.size > COVER_MAX_BYTES) return toast("图片不能超过 5MB");
+  if (!COVER_TYPES.includes(file.type)) return toast("仅支持 JPG / PNG / WebP / GIF / AVIF 图片", "err");
+  if (file.size > COVER_MAX_BYTES) return toast("图片不能超过 5MB", "err");
   const a = state.admin;
   if (!a || a.coverUploading) return;
   a.coverUploading = true;
@@ -2463,11 +2476,11 @@ async function uploadCoverFile(file) {
     if (input) input.value = res.url;
     setCoverPreview(res.url, true);
     scheduleDraftSave();
-    toast("封面上传成功");
+    toast("封面上传成功", "ok");
   } catch (err) {
     if (state.admin === a) setCoverPreview(prev);
     if (err.status === 401) return goLogin("#/admin");
-    toast(err.message);
+    toast(err.message, "err");
   } finally {
     URL.revokeObjectURL(blob);
     a.coverUploading = false;
@@ -2738,14 +2751,14 @@ function cloneTpl() {
   renderTplEditor();
   const editor = $("#tpl-editor");
   if (editor && window.innerWidth <= 980) editor.scrollIntoView({ behavior: "smooth", block: "start" });
-  toast("已复制为新模板");
+  toast("已复制为新模板", "ok");
 }
 async function saveTpl(e, continueNext) {
   if (e && e.preventDefault) e.preventDefault();
   const a = state.admin;
   if (!a) return false;
   if (a.coverUploading) {
-    toast("封面正在上传，请稍候");
+    toast("封面正在上传，请稍候", "warn");
     return false;
   }
   const btn = $("#tpl-save-btn");
@@ -2763,11 +2776,11 @@ async function saveTpl(e, continueNext) {
     cover: $("#t-cover").value.trim(),
     items,
   };
-  if (!body.title) return toast("请填写模板标题"), false;
-  if (!Number.isInteger(points) || points < 1 || points > 99999) return toast("积分价格需为 1–99999 的整数"), false;
-  if (!items.length) return toast("至少需要 1 条提示词"), false;
+  if (!body.title) return toast("请填写模板标题", "err"), false;
+  if (!Number.isInteger(points) || points < 1 || points > 99999) return toast("积分价格需为 1–99999 的整数", "err"), false;
+  if (!items.length) return toast("至少需要 1 条提示词", "err"), false;
   const badIdx = items.findIndex((it) => !String(it.promptZh || "").trim());
-  if (badIdx >= 0) return toast(`第 ${badIdx + 1} 条缺少中文提示词`), false;
+  if (badIdx >= 0) return toast(`第 ${badIdx + 1} 条缺少中文提示词`, "err"), false;
   if (btn) btn.disabled = true;
   if (nextBtn) nextBtn.disabled = true;
   let savedId = id;
@@ -2778,7 +2791,7 @@ async function saveTpl(e, continueNext) {
     if (res && res.template) savedId = res.template.id;
     if (!id) clearTplDraft();
     if (!id && continueNext) {
-      toast("模板已发布，可继续上传下一个");
+      toast("模板已发布，可继续上传下一个", "ok");
       await admin();
       if (state.admin) {
         state.admin.tplDraft = {
@@ -2797,7 +2810,7 @@ async function saveTpl(e, continueNext) {
       }
       return false;
     }
-    toast(id ? "模板已更新" : "模板已发布");
+    toast(id ? "模板已更新" : "模板已发布", "ok");
     await admin();
     if (state.admin && savedId && state.admin.templates.some((t) => t.id === savedId)) {
       state.admin.editingTpl = savedId;
@@ -2810,7 +2823,7 @@ async function saveTpl(e, continueNext) {
     if (btn) btn.disabled = false;
     if (nextBtn) nextBtn.disabled = false;
     if (err.status === 401) return goLogin("#/admin"), false;
-    toast(err.message);
+    toast(err.message, "err");
   }
   return false;
 }
@@ -2820,11 +2833,11 @@ async function delTpl(id) {
   try {
     await api("/api/admin/templates/" + id, { method: "DELETE" });
     if (state.admin && state.admin.editingTpl === id) state.admin.editingTpl = null;
-    toast("模板已删除");
+    toast("模板已删除", "ok");
     admin();
   } catch (err) {
     if (err.status === 401) return goLogin("#/admin");
-    toast(err.message);
+    toast(err.message, "err");
   }
 }
 function resetCatForm() {
@@ -2853,15 +2866,15 @@ async function saveCat(e) {
     color: $("#c-color").value.trim(),
     sortOrder: $("#c-sort").value === "" ? undefined : Number($("#c-sort").value),
   };
-  if (!editing && !body.id) return toast("请填写分类标识"), false;
+  if (!editing && !body.id) return toast("请填写分类标识", "err"), false;
   try {
     if (editing) await api("/api/admin/categories/" + encodeURIComponent(editing), { method: "PUT", body });
     else await api("/api/admin/categories", { method: "POST", body });
-    toast("分类已保存");
+    toast("分类已保存", "ok");
     await admin();
   } catch (err) {
     if (err.status === 401) return goLogin("#/admin"), false;
-    toast(err.message);
+    toast(err.message, "err");
   }
   return false;
 }
@@ -2869,11 +2882,11 @@ async function delCat(id) {
   if (!confirm("确认删除该分类？")) return;
   try {
     await api("/api/admin/categories/" + encodeURIComponent(id), { method: "DELETE" });
-    toast("分类已删除");
+    toast("分类已删除", "ok");
     admin();
   } catch (err) {
     if (err.status === 401) return goLogin("#/admin");
-    toast(err.message);
+    toast(err.message, "err");
   }
 }
 
