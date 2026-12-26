@@ -315,7 +315,7 @@ function card(t) {
       isUn ? '<span class="badge-unlocked">已解锁</span>' : `<span class="badge-price">${t.points} 积分</span>`
     }</span></div>
     <div class="card-body">
-      <div class="card-cat"><span>${esc(t.catName)}${t.itemCount ? ` · 含 ${t.itemCount} 个提示词` : ""}</span></div>
+      <div class="card-cat"><span>${esc(t.catName)}</span>${t.itemCount ? `<span class="card-cat-count">含 ${t.itemCount} 个提示词</span>` : ""}</div>
       <h3>${esc(t.title)}</h3>
       ${
         tags.length
@@ -399,7 +399,7 @@ function home() {
     <p class="hero-sub">电商主图、商品详情页、海报、包装与品牌、社交媒体图……精选 AI 提示词模板，解锁即用，一键复制中英文提示词。</p>
     <form class="hero-search" onsubmit="return heroSearch(event)">
       <span class="search-ico">${ico("search")}</span>
-      <input id="q" type="search" placeholder="搜索模板或标签，如：主图 / 国潮 / 极简" autocomplete="off">
+      <input id="q" type="search" placeholder="搜索模板或标签" autocomplete="off">
       <button class="btn btn-primary" type="submit">搜索模板</button>
     </form>
     ${
