@@ -219,11 +219,22 @@ footer a:hover{color:var(--ink)}
 `;
 }
 
+async function fetchCatalog(apiBase) {
+  const url = `${apiBase}/api/catalog`;
+  const res = await fetch(url, { headers: { Accept: "application/json" } });
+  if (!res.ok) {
+    const body = (await res.text().catch(() => "")).replace(/\s+/g, " ").slice(0, 260).trim();
+    const diag = ["server", "content-type", "cf-mitigated", "cf-ray"]
+      .map((k) => `${k}=${res.headers.get(k) || "-"}`)
+      .join(", ");
+    throw new Error(`拉取模板目录失败：HTTP ${res.status}（${url}）[${diag}] body=${body || "<empty>"}`);
+  }
+  return res.json();
+}
+
 async function main() {
   const apiBase = await resolveApiBase();
-  const res = await fetch(`${apiBase}/api/catalog`, { headers: { Accept: "application/json" } });
-  if (!res.ok) throw new Error(`拉取模板目录失败：HTTP ${res.status}（${apiBase}/api/catalog）`);
-  const data = await res.json();
+  const data = await fetchCatalog(apiBase);
   if (!Array.isArray(data.templates)) throw new Error("模板目录数据格式异常，已中止生成");
   // 只处理数字 id，避免异常数据写错目录；空目录是合法状态（会清理已下架落地页）
   const templates = data.templates.filter((t) => t && /^\d+$/.test(String(t.id)));
