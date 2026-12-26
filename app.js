@@ -3045,7 +3045,7 @@ const LEGAL_PAGES = {
 function aboutPage() {
   setTitle("关于我们");
   state.routeSeq++;
-  const beliefs = [
+  const values = [
     {
       no: "01",
       title: "把门槛降下来",
@@ -3063,49 +3063,59 @@ function aboutPage() {
     },
   ];
   $("#app").innerHTML = `<article class="about-page">
-  <header class="about-intro">
-    <p class="about-kicker">About LunaSol</p>
-    <h1>让设计不再复杂，<br><em>让每个人都能成为设计师。</em></h1>
-    <p class="about-lead">AI 时代正在打破曾经的专业壁垒。LunaSol 把设计师多年积累的判断与方法，写成一组组看得懂、拿得走的提示词——让技术替人接住重复的脑力劳动，把更多思考、便捷与创造，还给每一个认真表达的人。</p>
-    <dl class="about-meta">
-      <div><dt>创始人</dt><dd>Luna · Solyoung</dd></div>
-      <div><dt>各自深耕</dt><dd>近 5 年 · 设计 × 运营</dd></div>
-      <div><dt>模板形态</dt><dd>一组多图 · 一图一词</dd></div>
-      <div><dt>适配工具</dt><dd>全模型通用</dd></div>
-    </dl>
-  </header>
-
-  <section class="about-block">
-    <div class="about-label"><b>01</b>我们相信</div>
-    <div class="about-content">
-      <h2>让 AI 承担重复的思考，<br>把大脑留给判断、审美与创造。</h2>
-      <p>工具会越来越强，但方向感与判断力不会自动出现。LunaSol 想成为你在 AI 时代的那份「外脑」：不是替你思考，而是替你省下本不必重复的消耗，让你更从容地决定、表达与创作。</p>
-      <ol class="about-list">${beliefs
-        .map((b) => `<li><span class="no">${b.no}</span><div><h3>${b.title}</h3><p>${b.text}</p></div></li>`)
-        .join("")}</ol>
-    </div>
-  </section>
-
-  <section class="about-block">
-    <div class="about-label"><b>02</b>名字的来处</div>
-    <div class="about-content">
-      <h2>LunaSol 是怎么来的</h2>
-      <p>LunaSol 诞生于一个再普通不过的观察：身边有太多想法很好的人——开小店的店主、做内容的运营、独自撑起一个品牌的创作者——心里明明有画面，却因为不会写提示词、不知道怎么把画面说清楚，只能停在「想得到，做不出」。</p>
-      <p>Luna 做了近 5 年产品设计，习惯把模糊的想法拆成清晰的结构；Solyoung 做了近 5 年新媒体运营，习惯把复杂的事情讲成用户听得懂的话。一个懂「怎么设计才对」，一个懂「怎么被更多人看见」。我们把这些年攒下的方法、踩过的坑，一组一组写成模板，交到你手里。</p>
-      <div class="about-name">
-        <div class="about-name-item"><strong>Luna <i>月</i></strong><span>灵感与微光 · 名字也藏着创始人 Luna</span></div>
-        <div class="about-name-item"><strong>Sol <i>日</i></strong><span>行动与落地 · 太阳升起，把想法做成作品</span></div>
+  <div class="about-sheet">
+    <header class="about-intro">
+      <p class="about-eyebrow"><i></i><b>About LunaSol</b> 关于我们</p>
+      <h1>让设计不再复杂，<br><em>让每个人都能成为设计师。</em></h1>
+      <div class="about-intro-body">
+        <p class="about-lead">AI 时代正在打破曾经的专业壁垒。LunaSol 把设计师多年积累的判断与方法，写成一组组看得懂、拿得走的提示词——让技术替人接住重复的脑力劳动，把更多思考、便捷与创造，还给每一个认真表达的人。</p>
+        <dl class="about-meta">
+          <div><dt>创始人</dt><dd>Luna · Solyoung</dd></div>
+          <div><dt>各自深耕</dt><dd>近 5 年 · 设计 × 运营</dd></div>
+          <div><dt>模板形态</dt><dd>一组多图 · 一图一词</dd></div>
+          <div><dt>适配工具</dt><dd>全模型通用</dd></div>
+        </dl>
       </div>
-      <p>灵感有时在夜里发生，落地要在白天完成。我们希望创意不分昼夜、不论出身：深夜里冒出的那一点光，天亮时就能变成作品。</p>
-      <p>在 AI 时代，工具会不断进化，但「知道自己要什么、为什么这样设计」依然珍贵。LunaSol 不替你思考，而是把重复的推演、试错与表达先替你想过一遍，让你把脑力留给真正重要的判断与创造。</p>
-    </div>
-  </section>
+    </header>
 
-  <section class="about-block">
-    <div class="about-label"><b>03</b>创始人</div>
-    <div class="about-content">
-      <h2>两位创始人</h2>
-      <p>一个懂设计，一个懂表达。我们把各自走了近 5 年的路，合成了 LunaSol。</p>
+    <section class="about-section">
+      <div class="about-sec-head">
+        <span class="about-sec-no">01</span>
+        <div><p class="about-sec-en">Our Vision</p><h2>我们的愿景</h2></div>
+      </div>
+      <p class="about-statement">让 AI 承担重复的思考，<br>把大脑留给<em>判断、审美与创造</em>。</p>
+      <p class="about-sec-lead">工具会越来越强，但方向感与判断力不会自动出现。LunaSol 想成为你在 AI 时代的那份「外脑」：不是替你思考，而是替你省下本不必重复的消耗，让你更从容地决定、表达与创作。</p>
+      <div class="about-values">${values
+        .map((v) => `<div class="about-value"><span class="no">${v.no}</span><h3>${v.title}</h3><p>${v.text}</p></div>`)
+        .join("")}</div>
+    </section>
+
+    <section class="about-section">
+      <div class="about-sec-head">
+        <span class="about-sec-no">02</span>
+        <div><p class="about-sec-en">Our Story</p><h2>我们的故事</h2></div>
+      </div>
+      <div class="about-story-body">
+        <div class="about-prose">
+          <p>LunaSol 诞生于一个再普通不过的观察：身边有太多想法很好的人——开小店的店主、做内容的运营、独自撑起一个品牌的创作者——心里明明有画面，却因为不会写提示词、不知道怎么把画面说清楚，只能停在「想得到，做不出」。</p>
+          <p>Luna 做了近 5 年产品设计，习惯把模糊的想法拆成清晰的结构；Solyoung 做了近 5 年新媒体运营，习惯把复杂的事情讲成用户听得懂的话。一个懂「怎么设计才对」，一个懂「怎么被更多人看见」。我们把这些年攒下的方法、踩过的坑，一组一组写成模板，交到你手里。</p>
+          <p>名字里的 Luna 与 Sol，也恰好藏着我们两个人的名字。灵感有时在夜里发生，落地要在白天完成——我们希望创意不分昼夜、不论出身：深夜里冒出的那一点光，天亮时就能变成作品。</p>
+        </div>
+        <aside class="about-story-aside">
+          <div class="about-name">
+            <div class="about-name-item"><strong>Luna <i>月</i></strong><span>灵感与微光 · 名字也藏着创始人 Luna</span></div>
+            <div class="about-name-item"><strong>Sol <i>日</i></strong><span>行动与落地 · 太阳升起，把想法做成作品</span></div>
+          </div>
+          <p class="about-note">在 AI 时代，工具会不断进化，但「知道自己要什么、为什么这样设计」依然珍贵。LunaSol 不替你思考，而是把重复的推演、试错与表达先替你想过一遍，让你把脑力留给真正重要的判断与创造。</p>
+        </aside>
+      </div>
+    </section>
+
+    <section class="about-section">
+      <div class="about-sec-head">
+        <span class="about-sec-no">03</span>
+        <div><p class="about-sec-en">Founders</p><h2>创始人</h2></div>
+      </div>
       <div class="about-founders">
         <article class="about-founder">
           <div class="about-founder-head"><h3>Luna</h3><span>产品设计</span></div>
@@ -3120,20 +3130,20 @@ function aboutPage() {
           <blockquote class="about-founder-quote">好内容不是硬推给用户的，而是刚好接住了他此刻想解决的问题。</blockquote>
         </article>
       </div>
-    </div>
-  </section>
+    </section>
 
-  <footer class="about-end">
-    <div>
-      <h2>把重复交给 AI，把创造留给你。</h2>
-      <p>不卖万能咒语，只交付认真做过、自己也在用的方法。无论你是设计师、运营、店主，还是第一次写提示词的人，都欢迎从一组真正用得上的模板开始。</p>
-      <a class="about-mail" href="mailto:solyoungwork@gmail.com">${ico("mail")} 有想法或建议：solyoungwork@gmail.com</a>
-    </div>
-    <div class="about-end-links">
-      <a class="btn btn-primary" href="#/category/all">浏览模板 ${ico("arrow")}</a>
-      <a class="btn btn-ghost" href="#/">返回首页</a>
-    </div>
-  </footer>
+    <footer class="about-end">
+      <div>
+        <h2>把重复交给 AI，把创造留给你。</h2>
+        <p>不卖万能咒语，只交付认真做过、自己也在用的方法。无论你是设计师、运营、店主，还是第一次写提示词的人，都欢迎从一组真正用得上的模板开始。</p>
+        <a class="about-mail" href="mailto:solyoungwork@gmail.com">${ico("mail")} 有想法或建议：solyoungwork@gmail.com</a>
+      </div>
+      <div class="about-end-links">
+        <a class="btn btn-primary" href="#/category/all">浏览模板 ${ico("arrow")}</a>
+        <a class="btn btn-ghost" href="#/">返回首页</a>
+      </div>
+    </footer>
+  </div>
 </article>`;
 }
 
