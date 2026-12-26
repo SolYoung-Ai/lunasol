@@ -243,12 +243,45 @@ function mediaUrl(u) {
   const s = String(u || "").trim();
   return s.startsWith("/api/media/") ? API + s : s;
 }
+// 封面留空时：自动取模板前 4 张条目图拼成 2×2 封面
+function collageImagesFromItems(items) {
+  const out = [];
+  for (const it of items || []) {
+    const s = String((it && it.image) || "").trim();
+    if (s && !out.includes(s)) out.push(s);
+    if (out.length >= 4) break;
+  }
+  return out;
+}
+function collageImages(t) {
+  if (!t || String(t.cover || "").trim()) return [];
+  const cand = Array.isArray(t.previewImages) && t.previewImages.length ? t.previewImages : Array.isArray(t.items) ? t.items.map((x) => x && x.image) : [];
+  return collageImagesFromItems(cand.map((image) => ({ image })));
+}
+function collageHtml(imgs) {
+  const list = (imgs || []).slice(0, 4);
+  if (!list.length) return "";
+  return `<div class="collage collage-${list.length}">${list
+    .map((x) => `<img src="${esc(mediaUrl(x))}" alt="" loading="lazy" draggable="false">`)
+    .join("")}</div>`;
+}
 function coverHtml(t, extra = "") {
   const src = mediaUrl(t.cover);
   const css = ratioToCss(t.ratio);
   const auto = !css && !!src;
-  const inner = src ? `<img src="${esc(src)}" alt="${esc(t.title)}" loading="lazy">` : esc(t.icon || "");
-  return `<div class="cover ${extra}${auto ? " cover-auto" : ""}" style="${coverBg(t)}${css ? `;--ratio:${css}` : ""}">${inner}</div>`;
+  const imgs = src ? [] : collageImages(t);
+  let inner;
+  let cls = `cover ${extra}`;
+  if (src) {
+    inner = `<img src="${esc(src)}" alt="${esc(t.title)}" loading="lazy">`;
+    if (auto) cls += " cover-auto";
+  } else if (imgs.length) {
+    inner = collageHtml(imgs);
+    cls += " cover-collage";
+  } else {
+    inner = esc(t.icon || "");
+  }
+  return `<div class="${cls}" style="${coverBg(t)}${css ? `;--ratio:${css}` : ""}">${inner}</div>`;
 }
 function tagsOf(t) {
   return Array.isArray(t && t.tags) ? t.tags.filter(Boolean) : [];
@@ -1690,6 +1723,7 @@ function renderAdmin() {
   const totalUnlocks = templates.reduce((s, t) => s + (t.unlocks || 0), 0);
   const totalFavs = templates.reduce((s, t) => s + (t.favs || 0), 0);
   const withCover = templates.filter((t) => t.cover).length;
+  const autoCover = templates.filter((t) => !t.cover && collageImagesFromItems(t.items).length).length;
   const userCount = (userSummary && userSummary.total) || users.length;
   $("#app").innerHTML = `
   <div class="page-head admin-head">
@@ -1702,7 +1736,7 @@ function renderAdmin() {
     </div>
   </div>
   <div class="stat-grid admin-stats">
-    <div class="stat-card"><div class="stat-top"><span>模板总数</span><i class="stat-ico">${ico("box")}</i></div><strong>${templates.length}</strong><small>${withCover} 个已配封面</small></div>
+    <div class="stat-card"><div class="stat-top"><span>模板总数</span><i class="stat-ico">${ico("box")}</i></div><strong>${templates.length}</strong><small>${withCover} 个自定义封面${autoCover ? ` · ${autoCover} 个自动拼图` : ""}</small></div>
     <div class="stat-card"><div class="stat-top"><span>注册用户</span><i class="stat-ico">${ico("user")}</i></div><strong>${userCount}</strong><small>已设密码 ${(userSummary && userSummary.hasPassword) || 0} · 永久会员 ${(userSummary && userSummary.forever) || 0}</small></div>
     <div class="stat-card"><div class="stat-top"><span>订单总数</span><i class="stat-ico">${ico("coin")}</i></div><strong>${orders.length}</strong><small>已支付 ${paidCount} 笔</small></div>
     <div class="stat-card"><div class="stat-top"><span>累计解锁</span><i class="stat-ico">${ico("unlock")}</i></div><strong>${totalUnlocks}</strong><small>累计收藏 ${totalFavs}</small></div>
@@ -1776,9 +1810,15 @@ function tplListHtml() {
   return list
     .map((t) => {
       const src = mediaUrl(t.cover);
+      const autoImgs = src ? [] : collageImagesFromItems(t.items);
+      const thumbInner = src
+        ? `<img src="${esc(src)}" alt="" loading="lazy">`
+        : autoImgs.length
+          ? collageHtml(autoImgs)
+          : esc(t.icon || "");
       return `<div class="tpl-item${a.editingTpl === t.id ? " on" : ""}">
         <button type="button" class="tpl-item-main" onclick="editTpl(${t.id})">
-          <span class="tpl-thumb" style="${coverBg(t)}">${src ? `<img src="${esc(src)}" alt="" loading="lazy">` : esc(t.icon || "")}</span>
+          <span class="tpl-thumb" style="${coverBg(t)}">${thumbInner}</span>
           <span class="tpl-info">
             <strong>${esc(t.title)}</strong>
             <small>${esc(t.catName)} · ${esc(ratioLabel(t.ratio))} · ${t.points} 积分</small>
@@ -1895,6 +1935,7 @@ function writeTplItems(items) {
   const list = items && items.length ? items : [blankTplItem()];
   box.innerHTML = list.map((it, i) => tplItemCardHtml(it, i, ratio)).join("");
   updateTplItemsMeta();
+  refreshCoverAutoCollage();
 }
 
 function addTplItem() {
@@ -1953,6 +1994,7 @@ function onItemImageInput(input) {
     const src = mediaUrl(input.value.trim());
     prev.innerHTML = src ? `<img src="${esc(src)}" alt="条目图片预览">` : '<span class="muted">暂无图片</span>';
   }
+  refreshCoverAutoCollage();
   scheduleDraftSave();
 }
 
@@ -1974,6 +2016,7 @@ async function uploadItemFile(input) {
     const urlInput = card.querySelector(".ti-image");
     if (urlInput) urlInput.value = res.url;
     if (preview) preview.innerHTML = `<img src="${esc(mediaUrl(res.url))}" alt="条目图片预览">`;
+    refreshCoverAutoCollage();
     scheduleDraftSave();
     toast("图片上传成功");
   } catch (err) {
@@ -2026,6 +2069,7 @@ function tplEditorHtml() {
   } else {
     items = [blankTplItem()];
   }
+  const coverAutoImgs = cover ? [] : collageImagesFromItems(items);
   return `<form id="tpl-form" onsubmit="return saveTpl(event)" oninput="scheduleDraftSave()" onchange="scheduleDraftSave()" novalidate>
     <div class="editor-head">
       <div><h3>${editing ? `编辑模板 #${editing.id}` : "发布新模板"}</h3><p>${
@@ -2062,11 +2106,15 @@ function tplEditorHtml() {
     <div class="editor-section">
       <h4><span>02</span>封面图</h4>
       <div class="cover-field">
-        <div class="cover-drop${cover ? " has-img" : ""}" id="cover-drop" role="button" tabindex="0" aria-label="上传封面图"
+        <div class="cover-drop${cover || coverAutoImgs.length ? " has-img" : ""}${coverAutoImgs.length ? " has-auto" : ""}" id="cover-drop" role="button" tabindex="0" aria-label="上传封面图"
           onclick="pickCover()" ondragover="coverDrag(event,true)" ondragleave="coverDrag(event,false)" ondrop="coverDrop(event)"
           onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();pickCover();}">
           <div class="cover-preview" id="cover-preview">${
-            cover ? `<img src="${esc(mediaUrl(cover))}" alt="封面预览">` : `<div class="cover-empty">${ico("image")}<span>点击、拖拽或 Ctrl+V 粘贴图片</span></div>`
+            cover
+              ? `<img src="${esc(mediaUrl(cover))}" alt="封面预览">`
+              : coverAutoImgs.length
+                ? collageHtml(coverAutoImgs)
+                : `<div class="cover-empty">${ico("image")}<span>点击、拖拽或 Ctrl+V 粘贴图片</span></div>`
           }</div>
           <div class="cover-mask" id="cover-mask" hidden><span class="spinner"></span><span>上传中…</span></div>
         </div>
@@ -2078,7 +2126,7 @@ function tplEditorHtml() {
           <label class="field"><span>展示比例<small class="field-hint" id="ratio-hint">${esc(ratioHintText(t.cat))}</small></span>
             <select id="t-ratio" onchange="onRatioChange()">${ratioOpts}</select></label>
           <p class="cover-ratio-hint" id="cover-meta"></p>
-          <p class="muted small">支持 JPG / PNG / WebP / GIF / AVIF，单张 ≤ 5MB，<strong>任意比例都可以上传</strong>；可按分类推荐选择展示比例，选「原图比例」则完整展示、不裁切。点击上传、拖拽到左侧或 Ctrl+V 粘贴截图；不传封面则使用分类图标与主题色占位。</p>
+          <p class="muted small">支持 JPG / PNG / WebP / GIF / AVIF，单张 ≤ 5MB，<strong>任意比例都可以上传</strong>；可按分类推荐选择展示比例，选「原图比例」则完整展示、不裁切。<strong>封面留空时，自动取本组前 4 张提示词图拼成 2×2 封面</strong>（不足 4 张按实际张数排布）；连图片也没有才使用分类图标与主题色占位。</p>
           <label class="field"><span>或填写图片链接</span><input id="t-cover" maxlength="500" placeholder="https://… 或 /api/media/…" value="${esc(
             cover,
           )}" oninput="setCoverPreview(this.value, true)"></label>
@@ -2117,9 +2165,9 @@ function renderParamChips() {
 function renderTplEditor() {
   const box = $("#tpl-editor");
   if (box) box.innerHTML = tplEditorHtml();
-  applyCoverRatioBox();
   const cv = $("#t-cover");
-  if (cv && cv.value.trim()) coverRatioMeta(cv.value);
+  if (cv) setCoverPreview(cv.value.trim());
+  else applyCoverRatioBox();
 }
 /* ---- 未发布草稿暂存（仅新建模板时） ---- */
 
@@ -2265,8 +2313,14 @@ function coverRatioMeta(url, autoApply = false) {
   if (!meta) return;
   const src = mediaUrl(url);
   if (!src) {
-    meta.textContent = "";
-    meta.className = "cover-ratio-hint";
+    const imgs = autoCollageImages();
+    if (imgs.length) {
+      meta.textContent = `未上传封面：前台自动取前 ${imgs.length} 张提示词图生成拼图封面`;
+      meta.className = "cover-ratio-hint ok";
+    } else {
+      meta.textContent = "";
+      meta.className = "cover-ratio-hint";
+    }
     return;
   }
   meta.textContent = "正在读取图片尺寸…";
@@ -2319,12 +2373,28 @@ function setCoverPreview(url, autoRatio = false) {
   if (src) {
     preview.innerHTML = `<img src="${esc(src)}" alt="封面预览">`;
     drop.classList.add("has-img");
+    drop.classList.remove("has-auto");
   } else {
-    preview.innerHTML = `<div class="cover-empty">${ico("image")}<span>点击、拖拽或 Ctrl+V 粘贴图片</span></div>`;
-    drop.classList.remove("has-img");
+    const imgs = autoCollageImages();
+    if (imgs.length) {
+      preview.innerHTML = collageHtml(imgs);
+      drop.classList.add("has-img", "has-auto");
+    } else {
+      preview.innerHTML = `<div class="cover-empty">${ico("image")}<span>点击、拖拽或 Ctrl+V 粘贴图片</span></div>`;
+      drop.classList.remove("has-img", "has-auto");
+    }
   }
   applyCoverRatioBox();
   coverRatioMeta(url, autoRatio);
+}
+function autoCollageImages() {
+  if (typeof document === "undefined" || !$("#tpl-items")) return [];
+  return collageImagesFromItems(readTplItems());
+}
+function refreshCoverAutoCollage() {
+  const input = $("#t-cover");
+  if (!input || input.value.trim()) return;
+  setCoverPreview("");
 }
 function pickCover() {
   if (state.admin && state.admin.coverUploading) return;

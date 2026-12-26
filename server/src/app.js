@@ -236,7 +236,7 @@ function legacyItemFromTemplate(t) {
 }
 
 async function getCatalog(env) {
-  const [cats, tpls] = await Promise.all([
+  const [cats, tpls, itemImgs] = await Promise.all([
     env.DB.prepare("SELECT id, name, icon, color FROM categories ORDER BY sort_order ASC, id ASC").all(),
     env.DB.prepare(
       `SELECT t.id, t.cat, c.name AS catName, t.title, t.tool, t.ratio, t.tags, t.points, t.cover, t.icon, t.color, t.created,
@@ -244,7 +244,17 @@ async function getCatalog(env) {
        FROM templates t LEFT JOIN categories c ON c.id = t.cat
        ORDER BY unlock_count DESC, t.id DESC`,
     ).all(),
+    env.DB.prepare(
+      "SELECT template_id, image FROM template_items WHERE image IS NOT NULL AND image != '' ORDER BY template_id ASC, sort_order ASC, id ASC",
+    ).all(),
   ]);
+  // 未设置封面时，前台用前 4 张条目图片自动拼成 2×2 封面
+  const previewByTpl = new Map();
+  for (const r of itemImgs.results || []) {
+    const list = previewByTpl.get(r.template_id) || [];
+    if (list.length < 4 && !list.includes(r.image)) list.push(r.image);
+    previewByTpl.set(r.template_id, list);
+  }
   return {
     categories: cats.results || [],
     templates: (tpls.results || []).map(({ unlock_count, fav_count, item_count, ...t }) => ({
@@ -252,6 +262,7 @@ async function getCatalog(env) {
       tags: parseTags(t.tags),
       points: Number(t.points) || 0,
       itemCount: item_count || 0,
+      previewImages: previewByTpl.get(t.id) || [],
       unlocks: unlock_count || 0,
       favs: fav_count || 0,
       catName: t.catName || "",

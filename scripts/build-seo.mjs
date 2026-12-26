@@ -53,10 +53,17 @@ function pageHtml(t, apiBase) {
   const color = safeColor(t.color);
   const icon = String(t.icon || t.catIcon || "✦").trim();
   const cover = absoluteMedia(t.cover, apiBase);
+  // 封面留空时与前台一致：取前 4 张条目图拼成 2×2 封面
+  const previews = (!cover && Array.isArray(t.previewImages) ? t.previewImages : [])
+    .map((x) => absoluteMedia(x, apiBase))
+    .filter(Boolean)
+    .filter((x, i, arr) => arr.indexOf(x) === i)
+    .slice(0, 4);
   const ratio = normalizeRatio(t.ratio);
   const ratioCss = ratio ? ratio.replace(":", " / ") : "";
   const coverAuto = !ratio && !!cover;
-  const ogImage = cover || `${SITE}/og-image.png?v=2`;
+  const coverCollage = !cover && previews.length > 0;
+  const ogImage = cover || previews[0] || `${SITE}/og-image.png?v=2`;
   const pageUrl = `${SITE}/templates/${t.id}/`;
   const catLink = `${SITE}/#/category/${cat}`;
   const detailLink = `${SITE}/#/template/${t.id}`;
@@ -135,6 +142,12 @@ main{max-width:980px;margin:0 auto;padding:6px 20px 40px}
 .cover img{width:100%;height:100%;object-fit:cover;display:block}
 .cover.cover-auto{aspect-ratio:auto}
 .cover.cover-auto img{height:auto;object-fit:initial}
+.cover.cover-collage{aspect-ratio:var(--ratio,1/1)}
+.collage{position:absolute;inset:0;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));grid-template-rows:repeat(2,minmax(0,1fr));gap:2px;background:#fff}
+.collage img{width:100%;height:100%;object-fit:cover;display:block;min-width:0;min-height:0}
+.collage-1{grid-template-columns:1fr;grid-template-rows:1fr}
+.collage-2{grid-template-columns:repeat(2,minmax(0,1fr));grid-template-rows:1fr}
+.collage-3 img:first-child{grid-row:span 2}
 .cover .emoji{font-size:92px;line-height:1;filter:drop-shadow(0 12px 26px rgba(0,0,0,.18))}
 .price{position:absolute;left:18px;bottom:18px;padding:6px 14px;border-radius:999px;background:rgba(11,13,18,.78);color:#fff;font-size:13px;font-weight:700;backdrop-filter:blur(6px)}
 .body{padding:34px 36px 32px;display:flex;flex-direction:column;align-items:flex-start}
@@ -174,10 +187,12 @@ footer a:hover{color:var(--ink)}
 <main>
   <nav class="crumb" aria-label="面包屑"><a href="${SITE}/">首页</a><span>/</span><a href="${catLink}">${esc(catName)}</a><span>/</span><em>${esc(title)}</em></nav>
   <article class="card">
-    <div class="cover${coverAuto ? " cover-auto" : ""}"${ratioCss ? ` style="--ratio:${ratioCss}"` : ""}>${
+    <div class="cover${coverAuto ? " cover-auto" : ""}${coverCollage ? " cover-collage" : ""}"${ratioCss ? ` style="--ratio:${ratioCss}"` : ""}>${
       cover
         ? `<img src="${esc(cover)}" alt="${esc(title)} 封面" loading="eager">`
-        : `<span class="emoji" aria-hidden="true">${esc(icon)}</span>`
+        : coverCollage
+          ? `<div class="collage collage-${previews.length}">${previews.map((u) => `<img src="${esc(u)}" alt="" loading="lazy">`).join("")}</div>`
+          : `<span class="emoji" aria-hidden="true">${esc(icon)}</span>`
     }<span class="price">${points} 积分</span></div>
     <div class="body">
       <div class="tags"><a href="${catLink}">${esc(catName)}</a><span>全模型通用</span>${tags
