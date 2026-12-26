@@ -671,7 +671,7 @@ function promptStageHtml(t, idx) {
     return `${head}
     <div class="lock-panel">
       <div class="lock-icon">${ico("lock")}</div>
-      <div class="lock-body"><h3>解锁整组提示词</h3><p>本组共 ${total} 张图可直接左右滑动预览（不隐藏图片）；解锁仅解锁每张图对应的中文提示词、英文提示词、参数建议与使用技巧，永久有效。</p></div>
+      <div class="lock-body"><h3>解锁整组提示词</h3><p>解锁后可查看每张图对应的中英文提示词、参数建议与使用技巧，永久有效。</p></div>
       <div class="lock-price"><strong>${t.points}</strong><span>积分</span></div>
     </div>
     <div class="lock-actions">
@@ -843,8 +843,8 @@ async function detail(id) {
       }
       <p class="detail-sub">${
         un
-          ? `共 ${items.length} 个提示词：左右滑动左侧图片，右侧中英文提示词会同步切换；解锁记录永久有效。`
-          : `整组 ${items.length} 张图可自由左右滑动预览；解锁仅解锁每张图对应的中英文提示词、参数建议与使用技巧，永久有效。`
+          ? `共 ${items.length} 个提示词：左右滑动左侧图片，右侧提示词会同步切换。`
+          : `共 ${items.length} 张图，左右滑动即可预览；提示词需解锁查看。`
       }</p>
       <div class="prompt-stage" id="prompt-stage">${promptStageHtml(t, 0)}</div>
     </div>
