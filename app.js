@@ -702,11 +702,19 @@ function promptStageHtml(t, idx) {
     <p class="prompt-tip">${ico("info")}<span><strong>使用提示</strong>：复制后请把提示词里的品牌名、产品信息与画面元素替换成你自己的内容再生成，不要直接照搬。</span></p>`;
 }
 
+function markPromptScroll(root) {
+  (root || document).querySelectorAll(".prompt").forEach((el) => {
+    const block = el.closest(".prompt-block");
+    if (block) block.classList.toggle("is-scroll", el.scrollHeight > el.clientHeight + 1);
+  });
+}
+
 function renderPromptStage(idx, animate = true) {
   const t = state.detail;
   const stage = $("#prompt-stage");
   if (!t || !stage) return;
   stage.innerHTML = promptStageHtml(t, idx);
+  markPromptScroll(stage);
   if (animate) {
     stage.classList.remove("is-swapping");
     void stage.offsetWidth;
@@ -855,6 +863,7 @@ async function detail(id) {
     </div>
   </div>`;
   bindGallerySwipe();
+  markPromptScroll($("#prompt-stage"));
 }
 function copyText(lang, btn) {
   const t = state.detail;
