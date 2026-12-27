@@ -40,6 +40,7 @@ const ICONS = {
   refresh: '<path d="M20 11a8 8 0 1 0-2.4 5.8"/><path d="M20 5v6h-6"/>',
   plus: '<path d="M12 5v14M5 12h14"/>',
   edit: '<path d="M4 20h4L18.5 9.5l-4-4L4 16v4z"/><path d="m13.5 6.5 4 4"/>',
+  expand: '<path d="M15 3h6v6"/><path d="M9 21H3v-6"/><path d="M21 3l-7 7"/><path d="M3 21l7-7"/>',
   trash: '<path d="M4 7h16"/><path d="M9 7V5h6v2"/><path d="M6.5 7l1 12h9l1-12"/>',
   upload: '<path d="M12 16V4"/><path d="m7.5 8.5 4.5-4.5 4.5 4.5"/><path d="M5 20h14"/>',
   eye: '<path d="M2.5 12S6 6 12 6s9.5 6 9.5 6-3.5 6-9.5 6-9.5-6-9.5-6z"/><circle cx="12" cy="12" r="2.6"/>',
@@ -633,49 +634,166 @@ function detailItems(t) {
   ];
 }
 
+// 详情页封面：把模板前几条图排成一张封面（参考小红书长图封面的拼版方式），和商品卡片缩略图保持同一套拼图规则：
+// 1 张铺满；2 张左右并排；3 张左侧上下 + 右侧通高；4 张 2×2。
+// 详情页图片本身是竖长图（如 9:16），拼图改用接近卡片封面的 4:3 横版，避免整张竖长封面把右侧提示词挤到很下面。
+function galleryCoverImages(t, items, limit = 4) {
+  const list = (items || [])
+    .map((it, i) => ({ it, i, image: String((it && it.image) || "").trim() }))
+    .filter((x) => x.image);
+  // items 里没有图片（列表接口只返 previewImages）时，退到 previewImages；点击效果同查看大图
+  if (list.length) return list.slice(0, limit);
+  const previews = Array.isArray(t && t.previewImages) ? t.previewImages : [];
+  return previews
+    .map((image, i) => ({ it: { image, title: "" }, i, image: String(image || "").trim() }))
+    .filter((x) => x.image)
+    .slice(0, limit);
+}
+function galleryCoverHtml(t, items) {
+  const imgs = galleryCoverImages(t, items, 4);
+  if (!imgs.length) return "";
+  const n = Math.min(imgs.length, 4);
+  const css = ratioToCss(t.ratio);
+  const fallback = imgs.every((x) => !(x.it && x.it.image && items.some((y) => y === x.it)));
+  const openExpr = (i) => (fallback ? `openPreviewView(${i}, this)` : `openCoverView(${i})`);
+  const [rw, rh] = css ? css.split("/").map(Number) : [16, 9];
+  // 竖图模板（高比宽大）用 4:3 拼版，横图模板保留原比例；单张图按模板原比例展示
+  const aspect = n === 1 ? (css || "1/1") : rh > rw ? "4/3" : css || "4/3";
+  return `<div class="gcover gcover-${n}" style="--gcover-aspect:${aspect}">${imgs
+    .map(
+      (x, idx) =>
+        `<button type="button" class="gcover-cell gcover-cell-${idx}" data-i="${x.i}" aria-label="查看第 ${x.i + 1} 张图，共 ${items.length} 张" onclick="${openExpr(x.i)}">
+          <img src="${esc(mediaUrl(x.image))}" alt="${esc((x.it.title || t.title || "") + " · 第 " + (x.i + 1) + " 张")}" draggable="false" loading="${idx ? "lazy" : "eager"}">
+        </button>`,
+    )
+    .join("")}</div>`;
+}
+
 function galleryHtml(t, items) {
   const css = ratioToCss(t.ratio);
   const multi = items.length > 1;
-  return `<div class="gallery${css ? "" : " gallery-auto"}" id="gallery"${css ? ` style="--ratio:${css}"` : ""}>
-    <div class="gallery-viewport" id="gallery-viewport" tabindex="0" role="group" aria-label="模板图片预览，可左右滑动或使用方向键切换"
-      onkeydown="if(event.key==='ArrowLeft'){stepGallery(-1);event.preventDefault()}else if(event.key==='ArrowRight'){stepGallery(1);event.preventDefault()}">
-      <div class="gallery-track" id="gallery-track">
-        ${items
-          .map(
-            (it, i) =>
-              `<div class="gallery-slide" data-i="${i}">${
-                it.image
-                  ? `<img src="${esc(mediaUrl(it.image))}" alt="${esc((it.title || t.title || "") + " · 第 " + (i + 1) + " 张")}" draggable="false">`
-                  : `<div class="gallery-ph">${esc(t.icon || "✦")}</div>`
-              }</div>`,
-          )
-          .join("")}
+  const cover = galleryCoverImages(t, items, 4);
+  const previewOnly = cover.length > 0 && !cover.some((x) => items.includes(x.it)) || !cover.length && !items.some((it) => it && it.image);
+  const totalCount = Math.max(items.length, (t.previewImages || []).length);
+  const open0 = previewOnly ? "openPreviewView(0, this)" : "openCoverView(0)";
+  return `<div class="gallery${css ? "" : " gallery-auto"}${cover.length >= 2 ? " has-cover" : ""}" id="gallery"${css ? ` style="--ratio:${css}"` : ""}>
+    ${
+      cover.length >= 2
+        ? `<div class="gallery-cover" id="gallery-cover" role="group" aria-label="模板封面图，点击可查看大图">
+            ${galleryCoverHtml(t, items)}
+            <span class="gcover-count">共 ${totalCount} 张</span>
+            <button type="button" class="gcover-expand" onclick="${open0}" aria-label="展开全部图片">${ico("expand")}<span>展开</span></button>
+          </div>`
+        : ""
+    }
+    <div class="gallery-viewer" id="gallery-viewer" hidden>
+      <div class="gallery-viewport" id="gallery-viewport" tabindex="0" role="group" aria-label="模板图片预览，可左右滑动或使用方向键切换"
+        onkeydown="if(event.key==='ArrowLeft'){stepGallery(-1);event.preventDefault()}else if(event.key==='ArrowRight'){stepGallery(1);event.preventDefault()}else if(event.key==='Escape'){closeCoverView();event.preventDefault()}">
+        <div class="gallery-track" id="gallery-track">
+          ${items
+            .map(
+              (it, i) =>
+                `<div class="gallery-slide" data-i="${i}">${
+                  it.image
+                    ? `<img src="${esc(mediaUrl(it.image))}" alt="${esc((it.title || t.title || "") + " · 第 " + (i + 1) + " 张")}" draggable="false">`
+                    : `<div class="gallery-ph">${esc(t.icon || "✦")}</div>`
+                }</div>`,
+            )
+            .join("")}
+        </div>
+        ${
+          multi
+            ? `<button type="button" class="gallery-nav prev" aria-label="上一张" onclick="stepGallery(-1)">${ico("chev")}</button>
+        <button type="button" class="gallery-nav next" aria-label="下一张" onclick="stepGallery(1)">${ico("chev")}</button>
+        <span class="gallery-count" id="gallery-count">1 / ${items.length}</span>`
+            : ""
+        }
       </div>
       ${
         multi
-          ? `<button type="button" class="gallery-nav prev" aria-label="上一张" onclick="stepGallery(-1)">${ico("chev")}</button>
-      <button type="button" class="gallery-nav next" aria-label="下一张" onclick="stepGallery(1)">${ico("chev")}</button>
-      <span class="gallery-count" id="gallery-count">1 / ${items.length}</span>`
+          ? `<div class="gallery-thumbs" id="gallery-thumbs" role="tablist" aria-label="选择图片">${items
+              .map(
+                (it, i) =>
+                  `<button type="button" class="gallery-thumb${i === 0 ? " on" : ""}" data-i="${i}" role="tab" aria-label="第 ${
+                    i + 1
+                  } 张" onclick="setGallery(${i})">${
+                    it.image ? `<img src="${esc(mediaUrl(it.image))}" alt="" loading="lazy" draggable="false">` : `<span>${i + 1}</span>`
+                  }</button>`,
+              )
+              .join("")}</div>`
           : ""
       }
     </div>
-    ${
-      multi
-        ? `<div class="gallery-thumbs" id="gallery-thumbs" role="tablist" aria-label="选择图片">${items
-            .map(
-              (it, i) =>
-                `<button type="button" class="gallery-thumb${i === 0 ? " on" : ""}" data-i="${i}" role="tab" aria-label="第 ${
-                  i + 1
-                } 张" onclick="setGallery(${i})">${
-                  it.image ? `<img src="${esc(mediaUrl(it.image))}" alt="" loading="lazy" draggable="false">` : `<span>${i + 1}</span>`
-                }</button>`,
-            )
-            .join("")}</div>`
-        : ""
-    }
   </div>`;
 }
 
+// 列表接口只带 previewImages 时，用模板详情接口补齐 items 后再打开图集
+async function openPreviewView(idx = 0, el) {
+  const t = state.detail;
+  if (!t) return;
+  if (el) el.disabled = true;
+  try {
+    const full = await api(`/api/templates/${t.id}`);
+    if (full && !Array.isArray(full.items) && Array.isArray(t.previewImages) && t.previewImages.length) {
+      full.items = t.previewImages.map((image, i) => ({ id: i, title: "", image, promptZh: "", promptEn: "", params: "", tips: "" }));
+    }
+    if (full && Array.isArray(full.items) && full.items.length) {
+      state.detail = full;
+      state.detailIndex = Math.max(0, Math.min(full.items.length - 1, Number(idx) || 0));
+      const media = $(".detail-media");
+      if (media) {
+        const meta = media.querySelector(".detail-media-meta")?.outerHTML || "";
+        media.innerHTML = `${galleryHtml(full, full.items)}${meta}`;
+        bindGallerySwipe();
+        openCoverView(state.detailIndex);
+        renderPromptStage(state.detailIndex, false);
+      }
+      return;
+    }
+  } catch {
+    /* 拉取失败则退回用 previewImages 直接展示 */
+  }
+  const previews = Array.isArray(t.previewImages) ? t.previewImages : [];
+  if (previews.length) {
+    const pseudo = previews.map((image, i) => ({ id: i, title: "", image, promptZh: "", promptEn: "", params: "", tips: "" }));
+    state.detail = { ...t, items: pseudo };
+    state.detailIndex = Math.max(0, Math.min(previews.length - 1, Number(idx) || 0));
+    const media = $(".detail-media");
+    if (media) {
+      const meta = media.querySelector(".detail-media-meta")?.outerHTML || "";
+      media.innerHTML = `${galleryHtml(state.detail, pseudo)}${meta}`;
+      bindGallerySwipe();
+      openCoverView(state.detailIndex);
+      renderPromptStage(state.detailIndex, false);
+    }
+  }
+}
+
+// 封面拼图点击后展开单项大图（保留原来的左右滑动、方向键和缩略图）
+function openCoverView(idx = 0) {
+  const t = state.detail;
+  if (!t) return;
+  const n = detailItems(t).length;
+  if (!n) return;
+  const i = Math.max(0, Math.min(n - 1, Number(idx) || 0));
+  state.detailIndex = i;
+  const viewer = $("#gallery-viewer");
+  const cov = $("#gallery-cover");
+  if (!viewer) return;
+  viewer.hidden = false;
+  if (cov) cov.classList.add("is-hidden");
+  syncGallery();
+  renderPromptStage(i, false);
+  const vp = $("#gallery-viewport");
+  if (vp) vp.focus({ preventScroll: true });
+}
+function closeCoverView() {
+  const viewer = $("#gallery-viewer");
+  const cov = $("#gallery-cover");
+  if (!viewer) return;
+  viewer.hidden = true;
+  if (cov) cov.classList.remove("is-hidden");
+}
 function promptStageHtml(t, idx) {
   const items = detailItems(t);
   const total = items.length;
@@ -752,6 +870,10 @@ function syncGallery() {
     const on = Number(b.dataset.i) === i;
     b.classList.toggle("on", on);
     b.setAttribute("aria-selected", on ? "true" : "false");
+  });
+  document.querySelectorAll("#gallery-cover .gcover-cell").forEach((b) => {
+    const on = Number(b.dataset.i) === i;
+    b.classList.toggle("on", on);
   });
 }
 
@@ -870,8 +992,8 @@ async function detail(id) {
       }
       <p class="detail-sub">${
         un
-          ? `共 ${items.length} 个提示词：左右滑动左侧图片，右侧提示词会同步切换。`
-          : `共 ${items.length} 张图，左右滑动即可预览；提示词需解锁查看。`
+          ? `共 ${items.length} 个提示词：点击左侧封面图可展开查看每张图，提示词会同步切换。`
+          : `共 ${items.length} 张图，点击封面图即可逐张预览；提示词需解锁查看。`
       }</p>
       <div class="prompt-stage" id="prompt-stage">${promptStageHtml(t, 0)}</div>
     </div>

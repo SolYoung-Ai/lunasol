@@ -1132,3 +1132,41 @@ tbody tr:hover td{background:#fcfcfd}
   .rp-ai-head{flex-wrap:wrap}
   .rp-ai-head .btn{margin-left:auto}
 }
+
+/* 详情页：封面拼图（按模板长图比例排成一张封面，点击展开单张） */
+.gallery.has-cover .gallery-viewer{margin-top:12px}
+.gallery-viewer[hidden]{display:none}
+.gallery.has-cover .gallery-cover.is-hidden{display:none}
+.gallery-cover{position:relative;border-radius:26px;overflow:hidden;background:#111318;box-shadow:var(--shadow-sm);isolation:isolate}
+.gcover{display:grid;gap:4px;background:#111318;height:100%;aspect-ratio:var(--gcover-aspect,16/9)}
+.gcover-1{grid-template-columns:1fr}
+.gcover-2{grid-template-columns:repeat(2,minmax(0,1fr));aspect-ratio:var(--gcover-aspect,4/3)}
+.gcover-3{grid-template-columns:repeat(2,minmax(0,1fr));grid-template-rows:repeat(2,minmax(0,1fr));aspect-ratio:var(--gcover-aspect,4/3)}
+.gcover-3 .gcover-cell-0{grid-column:1;grid-row:1}
+.gcover-3 .gcover-cell-1{grid-column:1;grid-row:2}
+.gcover-3 .gcover-cell-2{grid-column:2;grid-row:1 / span 2}
+.gcover-4{grid-template-columns:repeat(2,minmax(0,1fr));grid-template-rows:repeat(2,minmax(0,1fr));aspect-ratio:var(--gcover-aspect,1/1)}
+.gcover-cell{position:relative;display:block;padding:0;border:0;margin:0;background:#e9eaee;overflow:hidden;cursor:zoom-in;min-width:0;min-height:0}
+.gcover-cell img{width:100%;height:100%;object-fit:cover;display:block;transition:transform .5s cubic-bezier(.22,.8,.25,1),filter .3s;filter:saturate(1.02)}
+.gcover-cell:hover img{transform:scale(1.02);filter:saturate(1.05)}
+.gcover-cell:focus-visible{outline:3px solid var(--brand);outline-offset:-3px;z-index:2}
+.gcover-cell::after{content:"";position:absolute;inset:0;box-shadow:inset 0 0 0 0 transparent;transition:.18s;pointer-events:none}
+.gcover-cell.on::after{box-shadow:inset 0 0 0 3px rgba(255,255,255,.75)}
+.gcover-count{position:absolute;right:12px;bottom:12px;z-index:3;padding:4px 10px;border-radius:999px;background:rgba(11,13,18,.62);color:#fff;font-size:11.5px;font-weight:700;letter-spacing:.02em;backdrop-filter:blur(6px);font-variant-numeric:tabular-nums}
+.gcover-expand{position:absolute;left:12px;bottom:12px;z-index:3;display:inline-flex;align-items:center;gap:5px;padding:5px 11px 5px 9px;border-radius:999px;border:0;background:rgba(11,13,18,.62);color:#fff;font:inherit;font-size:11.5px;font-weight:700;cursor:pointer;backdrop-filter:blur(6px);transition:background .16s}
+.gcover-expand:hover{background:rgba(11,13,18,.85)}
+.gcover-expand .ico{width:13px;height:13px}
+@media(hover:none){
+  .gcover-expand{background:rgba(11,13,18,.72)}
+}
+@media(max-width:720px){
+  .gallery-cover{border-radius:20px}
+  .gcover{gap:3px}
+  .gcover-count{right:8px;bottom:8px;font-size:11px;padding:3px 8px}
+  .gcover-expand{left:8px;bottom:8px;font-size:11px;padding:4px 9px 4px 8px}
+}
+
+/* 详情页封面拼图：两列拼版各占一半宽度，避免左窄右宽；与首页卡片缩略图一致 */
+.gcover-2,.gcover-4{grid-template-columns:repeat(2,minmax(0,1fr))}
+.gcover-3{grid-template-columns:repeat(2,minmax(0,1fr));grid-template-rows:repeat(2,minmax(0,1fr))}
+.gcover.gcover-3{grid-template-columns:repeat(2,minmax(0,1fr))!important}
