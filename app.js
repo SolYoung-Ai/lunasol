@@ -342,7 +342,7 @@ function card(t) {
               .join("")}${tags.length > 2 ? `<span class="more">+${tags.length - 2}</span>` : ""}</div>`
           : ""
       }
-      <div class="card-foot"><span>解锁 ${t.unlocks}</span><span>收藏 ${t.favs}</span></div>
+      <div class="card-foot"><span>${esc(ratioLabel(t.ratio))}</span><span>全模型通用</span></div>
     </div>
   </a>`;
 }
@@ -828,8 +828,8 @@ async function detail(id) {
   const un = !t.locked;
   const catLink = `#/category/${encodeURIComponent(t.cat)}`;
   const statsHtml = `<div class="detail-media-meta">
-      <div><strong id="stat-unlocks">${t.unlocks}</strong><span>人已解锁</span></div>
-      <div><strong id="stat-favs">${t.favs}</strong><span>人收藏</span></div>
+      <div><strong>${items.length} 条</strong><span>整组提示词</span></div>
+      <div><strong>${esc(ratioLabel(t.ratio))}</strong><span>${t.ratio ? "展示比例" : "保留原比例"}</span></div>
       <div><strong>全模型</strong><span>适配 AI 工具</span></div>
     </div>`;
   $("#app").innerHTML = `
@@ -848,7 +848,6 @@ async function detail(id) {
       <div class="detail-head">
         <div class="detail-tags">
           <a class="tag" href="${catLink}">${esc(t.catName)}</a>
-          <span class="tag">${items.length} 个提示词</span>
           ${un ? '<span class="tag tag-success">已解锁</span>' : '<span class="tag tag-warm">未解锁</span>'}
         </div>
         <div class="detail-actions">
@@ -938,8 +937,6 @@ async function fav(id) {
       btn.classList.toggle("active", r.favorited);
       btn.innerHTML = `${ico("heart", r.favorited ? "ico-fill" : "")}<span>${r.favorited ? "已收藏" : "收藏"}</span>`;
     }
-    const favStat = $("#stat-favs");
-    if (favStat) favStat.textContent = r.favs;
     toast(r.favorited ? "已收藏" : "已取消收藏", "ok");
     if (!location.hash.startsWith("#/template/")) route();
   } catch (e) {
