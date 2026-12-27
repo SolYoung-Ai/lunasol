@@ -46,6 +46,7 @@ const ICONS = {
   eyeOff: '<path d="M3 3l18 18"/><path d="M10.6 10.6a2 2 0 0 0 2.8 2.8"/><path d="M9.7 5.2A9.8 9.8 0 0 1 12 5c5.5 0 9 7 9 7a12 12 0 0 1-2.4 3.2"/><path d="M6.5 6.5C3.8 8.2 2.5 12 2.5 12c.7 1.6 3.3 5.8 7.3 6.7"/>',
   share: '<circle cx="18" cy="5" r="3"/><circle cx="6" cy="12" r="3"/><circle cx="18" cy="19" r="3"/><path d="m8.6 13.5 6.8 4M15.4 6.5l-6.8 4"/>',
   info: '<circle cx="12" cy="12" r="9"/><path d="M12 11v5"/><circle cx="12" cy="7.8" r=".7" fill="currentColor" stroke="none"/>',
+  cloud: '<path d="M7 18h10a4 4 0 0 0 .6-7.96A6 6 0 0 0 6 9.6 4.5 4.5 0 0 0 7 18z"/>',
   alert: '<circle cx="12" cy="12" r="9"/><path d="M12 7.6v5.2"/><circle cx="12" cy="16.4" r=".8" fill="currentColor" stroke="none"/>',
 };
 function ico(name, cls = "") {
@@ -155,6 +156,7 @@ function updateNav() {
   else if (seg[0] === "me" || seg[0] === "account") key = "me";
   else if (seg[0] === "admin") key = "admin";
   else if (seg[0] === "about") key = "about";
+  else if (seg[0] === "replace") key = "replace";
   document.querySelectorAll(".nav a[data-nav]").forEach((a) => {
     a.classList.toggle("active", a.dataset.nav === key);
   });
@@ -712,7 +714,7 @@ function promptStageHtml(t, idx) {
       <div class="info-card"><h4>参数建议</h4><p>${cur.params ? esc(cur.params) : "—"}</p></div>
       <div class="info-card"><h4>使用技巧</h4><p>${cur.tips ? esc(cur.tips) : "—"}</p></div>
     </div>
-    <p class="prompt-tip">${ico("info")}<span><strong>使用提示</strong>：复制后请把提示词里的品牌名、产品信息与画面元素替换成你自己的内容再生成，不要直接照搬。</span></p>`;
+    <p class="prompt-tip">${ico("info")}<span><strong>使用提示</strong>：复制后请把提示词里的品牌名、产品信息与画面元素替换成你自己的内容再生成，不要直接照搬。<a class="prompt-tip-link" href="#/replace?tpl=${t.id}&i=${idx}">用替换器一键替换 →</a></span></p>`;
 }
 
 function markPromptScroll(root) {
@@ -2973,6 +2975,7 @@ const LEGAL_PAGES = {
           "账号信息：邮箱地址，用于接收登录验证码、密码重置邮件、订单与售后通知。",
           "验证码与登录安全信息：验证码哈希值、发送与校验时间、请求 IP 地址，以及登录密码的加盐哈希值（不可逆，不保存明文密码），用于身份验证、密码校验、频率限制与防刷风控。",
           "使用与交易信息：积分余额、解锁记录、收藏记录、订单号、商品名称、金额、支付状态、支付时间及支付宝交易号。",
+          "替换器产品档案：你在「替换器」中填写的产品名称、品牌、规格、核心卖点等产品信息。登录后这些信息保存到你的账号用于跨设备同步；未登录时仅保存在你本机浏览器，不会上传。",
           "我们不会收集你的支付宝账号、银行卡号、支付密码等支付敏感信息，支付过程由支付宝按其隐私政策处理。",
           "本地存储：登录会话令牌保存在你浏览器的 localStorage 中，用于保持登录状态；我们不使用第三方广告 Cookie 或跨站追踪脚本。",
         ],
@@ -3197,6 +3200,671 @@ function legalPage(key) {
   </article>`;
 }
 
+/* ================= 替换器：把产品信息一次存好，任何提示词一键替换 ================= */
+const RP_KEY = "lunasol_products_v1";
+const RP_ACTIVE_KEY = "lunasol_products_active";
+// 产品档案字段（也是提示词占位符的识别目标）；「关键词替换」单独作为兜底规则，不参与占位识别
+const RP_FORM_FIELDS = [
+  { label: "品牌", ph: "如：山野记" },
+  { label: "规格", ph: "如：500g × 4 盒" },
+  { label: "核心卖点", ph: "如：六年根 / 礼盒装 / 可溯源" },
+  { label: "包装材质", ph: "如：烫金礼盒 + 植绒内衬" },
+  { label: "主色", ph: "如：珊瑚红" },
+  { label: "目标人群", ph: "如：25–45 岁送礼人群" },
+  { label: "场景", ph: "如：春节送礼 / 高端滋补" },
+  { label: "价格", ph: "如：礼盒装 398 元" },
+];
+const RP_FIELD_LABELS = ["产品名", ...RP_FORM_FIELDS.map((f) => f.label)];
+const RP_FIELD_ALIASES = {
+  产品名: ["产品名", "产品名称", "产品", "商品名", "商品", "品名", "主体", "产品词", "product", "product name", "productname"],
+  品牌: ["品牌名", "品牌", "品牌名称", "logo", "logo文字", "brand", "brand name", "brandname"],
+  规格: ["规格", "规格型号", "容量", "净含量", "尺寸", "重量", "spec", "size", "volume"],
+  核心卖点: ["核心卖点", "卖点", "产品卖点", "卖点信息", "主要卖点", "亮点", "功效", "selling point", "sellingpoint", "highlight"],
+  包装材质: ["包装材质", "包装", "材质", "工艺", "material", "package"],
+  主色: ["主色", "颜色", "色调", "品牌色", "color", "colour"],
+  目标人群: ["目标人群", "人群", "受众", "客群", "适用人群", "audience", "target audience"],
+  场景: ["场景", "使用场景", "节日", "节点", "scene", "occasion"],
+  价格: ["价格", "售价", "活动价", "到手价", "price"],
+};
+const RP_ALIAS_RE = {};
+Object.entries(RP_FIELD_ALIASES).forEach(([label, names]) => {
+  RP_ALIAS_RE[label] = names.map((n) => n.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"));
+});
+
+function rpEscRe(s) {
+  return String(s).replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+}
+function rpS() {
+  if (!state.replace) {
+    state.replace = {
+      products: [],
+      activeId: "",
+      prompt: "",
+      source: "",
+      tokens: null,
+      fields: [],
+      values: {},
+      overrides: {},
+      rules: [],
+      result: null,
+      autoRun: false,
+      cloud: "",
+    };
+  }
+  return state.replace;
+}
+function rpNewId() {
+  return "p_" + Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
+}
+function rpCleanProduct(p) {
+  const fields = {};
+  const src = p && p.fields && typeof p.fields === "object" && !Array.isArray(p.fields) ? p.fields : {};
+  Object.keys(src).forEach((k) => {
+    const key = String(k).trim();
+    const val = String(src[k] == null ? "" : src[k]).trim();
+    if (key && val) fields[key] = val;
+  });
+  return {
+    id: String((p && p.id) || ""),
+    name: String((p && p.name) || "").trim(),
+    fields,
+    createdAt: Number(p && p.createdAt) || 0,
+    updatedAt: Number(p && p.updatedAt) || 0,
+  };
+}
+function rpLoadLocal() {
+  const r = rpS();
+  let list = [];
+  try {
+    const raw = JSON.parse(localStorage.getItem(RP_KEY) || "[]");
+    if (Array.isArray(raw)) list = raw.map(rpCleanProduct).filter((p) => p.id && p.name);
+  } catch {
+    list = [];
+  }
+  r.products = list;
+  let saved = "";
+  try {
+    saved = localStorage.getItem(RP_ACTIVE_KEY) || "";
+  } catch {
+    saved = "";
+  }
+  if (!r.products.some((p) => p.id === r.activeId)) {
+    r.activeId = r.products.some((p) => p.id === saved) ? saved : r.products[0] ? r.products[0].id : "";
+  }
+}
+function rpStoreLocal() {
+  const r = rpS();
+  try {
+    localStorage.setItem(RP_KEY, JSON.stringify(r.products));
+    if (r.activeId) localStorage.setItem(RP_ACTIVE_KEY, r.activeId);
+  } catch {
+    /* 隐私模式等场景写入失败不影响当前会话使用 */
+  }
+}
+// 本地与云端合并：同 id 取更新时间较新的那份，单边独有的保留
+function rpMerge(localList, cloudList) {
+  const map = new Map();
+  (localList || []).forEach((p) => map.set(p.id, rpCleanProduct(p)));
+  (cloudList || []).forEach((raw) => {
+    const p = rpCleanProduct(raw);
+    if (!p.id || !p.name) return;
+    const cur = map.get(p.id);
+    if (!cur || p.updatedAt > cur.updatedAt) map.set(p.id, p);
+  });
+  return Array.from(map.values());
+}
+function rpCurrentProduct() {
+  const r = rpS();
+  return r.products.find((p) => p.id === r.activeId) || r.products[0] || null;
+}
+function rpFieldVal(p, label) {
+  if (!p) return "";
+  if (label === "产品名") return p.name || "";
+  return (p.fields && p.fields[label]) || "";
+}
+function rpValues() {
+  const r = rpS();
+  const p = rpCurrentProduct();
+  const out = {};
+  if (!p) return out;
+  RP_FIELD_LABELS.forEach((f) => {
+    out[f] = rpFieldVal(p, f);
+  });
+  Object.keys(p.fields || {}).forEach((k) => {
+    if (k !== "关键词替换" && !(k in out)) out[k] = p.fields[k];
+  });
+  Object.assign(out, r.overrides || {});
+  return out;
+}
+function rpCustomLabels(p) {
+  if (!p || !p.fields) return [];
+  return Object.keys(p.fields).filter((k) => k !== "关键词替换" && !RP_FIELD_LABELS.includes(k));
+}
+// 关键词替换规则：每行「原词=替换词」或「原词→替换词」
+function rpKeyRules(fields) {
+  const raw = (fields && fields["关键词替换"]) || "";
+  return String(raw)
+    .split(/\r?\n/)
+    .map((s) => s.trim())
+    .filter(Boolean)
+    .map((line) => {
+      const m = line.match(/^(.+?)\s*(?:=|=>|→|->)\s*(.*)$/);
+      if (!m) return null;
+      const from = m[1].trim();
+      const to = m[2].trim();
+      return from ? { from, to } : null;
+    })
+    .filter(Boolean);
+}
+function rpNormName(raw) {
+  return String(raw || "")
+    .trim()
+    .replace(/[\s:：]+$/g, "")
+    .replace(/\s+/g, "")
+    .toLowerCase();
+}
+function rpMatchField(raw, customLabels) {
+  const n = rpNormName(raw);
+  if (!n) return "";
+  for (const [label, names] of Object.entries(RP_FIELD_ALIASES)) {
+    if (names.some((x) => rpNormName(x) === n)) return label;
+  }
+  for (const c of customLabels || []) {
+    if (rpNormName(c) === n) return c;
+  }
+  return "";
+}
+function rpLabelBefore(text, customLabels) {
+  const tail = text.slice(-30);
+  const groups = Object.entries(RP_ALIAS_RE).map(([label, regs]) => [label, regs]);
+  (customLabels || []).forEach((c) => groups.push([c, [rpEscRe(c)]]));
+  for (const [label, regs] of groups) {
+    for (const reg of regs) {
+      if (new RegExp(`(?:^|[^A-Za-z0-9])${reg}\\s*[:：]\\s*$`, "i").test(tail)) return label;
+    }
+  }
+  return "";
+}
+// 扫描提示词中的占位符：[产品名] / 【牌子】 / {规格} / {{brand}}，以及「产品名：[ ]」这类空括号
+// 只把能匹配到字段名的括号当占位符，其余括号（如【参考图】）原样保留
+function rpScan(text, customLabels) {
+  const tokens = [];
+  const fields = [];
+  const re = /\[\s*([^\[\]\n]{0,30}?)\s*\]|【\s*([^【】\n]{0,30}?)\s*】|\{\{\s*([^{}\n]{0,30}?)\s*\}\}|\{\s*([^{}\n]{0,30}?)\s*\}/g;
+  let last = 0;
+  let m;
+  while ((m = re.exec(text))) {
+    const raw = m[0];
+    const inner = String(m[1] != null ? m[1] : m[2] != null ? m[2] : m[3] != null ? m[3] : m[4] || "").trim();
+    let label = "";
+    if (inner && inner.replace(/[:：]/g, "").trim()) {
+      label = rpMatchField(inner, customLabels);
+      if (!label) {
+        const pre = inner.split(/[:：]/)[0];
+        if (pre && pre !== inner) label = rpMatchField(pre, customLabels);
+      }
+    } else {
+      label = rpLabelBefore(text.slice(0, m.index), customLabels);
+    }
+    if (!label) continue;
+    if (m.index > last) tokens.push({ t: "text", v: text.slice(last, m.index) });
+    tokens.push({ t: "ph", field: label, raw });
+    if (!fields.includes(label)) fields.push(label);
+    last = m.index + raw.length;
+    if (m.index === re.lastIndex) re.lastIndex++;
+  }
+  if (last < text.length) tokens.push({ t: "text", v: text.slice(last) });
+  return { tokens, fields };
+}
+// 对普通文本应用关键词替换；已替换出的片段不再被后续规则二次匹配
+function rpKeyReplace(text, rules) {
+  let segs = [{ text, hit: false }];
+  for (const rule of rules) {
+    if (!rule.from) continue;
+    const re = new RegExp(rpEscRe(rule.from), "gi");
+    const next = [];
+    for (const seg of segs) {
+      if (seg.hit) {
+        next.push(seg);
+        continue;
+      }
+      let last = 0;
+      let m;
+      re.lastIndex = 0;
+      while ((m = re.exec(seg.text))) {
+        if (m.index > last) next.push({ text: seg.text.slice(last, m.index), hit: false });
+        next.push({ text: rule.to, hit: true });
+        last = m.index + m[0].length;
+        if (m[0].length === 0) re.lastIndex++;
+      }
+      if (last < seg.text.length) next.push({ text: seg.text.slice(last), hit: false });
+    }
+    segs = next;
+  }
+  return segs;
+}
+// 应用替换：有值的占位符换成产品信息，没值的保留原占位符并记入缺失列表
+function rpApply(tokens, values, rules) {
+  const segs = [];
+  const missing = [];
+  const used = [];
+  for (const tok of tokens) {
+    if (tok.t === "text") {
+      rpKeyReplace(tok.v, rules || []).forEach((s) => {
+        if (s.text) segs.push(s);
+      });
+      continue;
+    }
+    const val = String((values && values[tok.field]) || "").trim();
+    if (val) {
+      segs.push({ text: val, hit: true });
+      if (!used.includes(tok.field)) used.push(tok.field);
+    } else {
+      segs.push({ text: tok.raw, hit: false });
+      if (!missing.includes(tok.field)) missing.push(tok.field);
+    }
+  }
+  return { segs, missing, used };
+}
+function rpSegHtml(segs) {
+  return (segs || []).map((s) => (s.hit ? `<mark class="rp-mark">${esc(s.text)}</mark>` : esc(s.text))).join("");
+}
+function rpPlain(segs) {
+  return (segs || []).map((s) => s.text).join("");
+}
+function rpProductListHtml() {
+  const r = rpS();
+  if (!r.products.length) {
+    return `<div class="rp-no-product"><p>还没有产品档案</p><button type="button" class="btn btn-ghost btn-sm" onclick="rpEditProduct()">${ico("plus")} 新建第一个产品</button></div>`;
+  }
+  const cur = rpCurrentProduct();
+  return r.products
+    .map((p) => {
+      const filled = RP_FIELD_LABELS.filter((k) => rpFieldVal(p, k)).length;
+      const sub = rpFieldVal(p, "规格") || rpFieldVal(p, "核心卖点");
+      const on = cur && cur.id === p.id;
+      return `<div class="rp-product ${on ? "on" : ""}" role="button" tabindex="0" onclick="rpPick('${esc(p.id)}')" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();rpPick('${esc(p.id)}')}">
+        <div class="rp-product-main"><strong>${esc(p.name)}</strong><small>${filled} 项信息${sub ? " · " + esc(sub) : ""}</small></div>
+        <div class="rp-product-acts">
+          <button type="button" class="rp-mini" aria-label="编辑产品" onclick="event.stopPropagation();rpEditProduct('${esc(p.id)}')">${ico("edit")}</button>
+          <button type="button" class="rp-mini" aria-label="删除产品" onclick="event.stopPropagation();rpDeleteProduct('${esc(p.id)}')">${ico("trash")}</button>
+        </div>
+      </div>`;
+    })
+    .join("");
+}
+function rpCloudHtml() {
+  const r = rpS();
+  const u = state.user;
+  if (!u) {
+    return `<div class="rp-cloud-tip">${ico("cloud")}<span>产品保存在本机浏览器。<a href="${esc(loginHref("#/replace"))}">登录</a>后可保存到云端，换设备也能看到。</span></div>`;
+  }
+  if (r.cloud === "syncing") return `<div class="rp-cloud-tip">${ico("cloud")}<span>正在同步云端…</span></div>`;
+  if (r.cloud === "err") {
+    return `<div class="rp-cloud-tip is-err">${ico("alert")}<span>云端同步失败，已保存在本机 <button type="button" class="rp-linkbtn" onclick="rpCloudSync()">重试</button></span></div>`;
+  }
+  return `<div class="rp-cloud-tip is-ok">${ico("check")}<span>已同步到账号 ${esc(u.email)}，换设备登录即可看到</span></div>`;
+}
+function rpRender() {
+  const root = $("#app");
+  if (!root) return;
+  const r = rpS();
+  const p = rpCurrentProduct();
+  setTitle("提示词替换器");
+  root.innerHTML = `<section class="rp-page">
+    <div class="page-head rp-head">
+      <div>
+        <span class="eyebrow small"><span class="dot"></span>${ico("sparkle")} 免费工具 · 无需登录</span>
+        <h1>提示词替换器</h1>
+        <p>把你的产品信息存一次，任何模板提示词粘贴进来，一键换成你的产品。</p>
+      </div>
+    </div>
+    <div class="rp-layout">
+      <aside class="rp-side">
+        <div class="rp-side-head">
+          <h2>我的产品</h2>
+          <button type="button" class="btn btn-ghost btn-sm" onclick="rpEditProduct()">${ico("plus")} 新建</button>
+        </div>
+        <div class="rp-products" id="rp-products">${rpProductListHtml()}</div>
+        <div class="rp-cloud" id="rp-cloud">${rpCloudHtml()}</div>
+      </aside>
+      <div class="rp-main">
+        <div class="rp-card">
+          <div class="rp-card-head">
+            <h2><span class="rp-step">1</span>粘贴提示词</h2>
+            <span class="rp-head-hint">中文 / 英文都行</span>
+          </div>
+          <textarea id="rp-prompt" class="rp-textarea" aria-label="粘贴提示词" placeholder="把模板里的提示词整段粘贴到这里，例如：&#10;生成一套国风电商主图：产品名 [产品名]，品牌 [品牌]，规格 [规格]，核心卖点 [卖点]……" oninput="rpOnPromptInput(this)">${esc(r.prompt || "")}</textarea>
+          <div class="rp-input-foot">
+            <span class="rp-source">${r.source ? esc(r.source) : p ? `当前使用产品：${esc(p.name)}` : "先在左侧新建一个产品"}</span>
+            <div class="rp-input-acts">
+              <button type="button" class="btn btn-ghost btn-sm" onclick="rpClear()">清空</button>
+              <button type="button" class="btn btn-primary" onclick="rpRun()">${ico("sparkle")} 一键替换</button>
+            </div>
+          </div>
+        </div>
+        <div class="rp-card" id="rp-result">${rpResultHtml()}</div>
+      </div>
+    </div>
+  </section>`;
+}
+function rpPaintProducts() {
+  const box = $("#rp-products");
+  if (box) box.innerHTML = rpProductListHtml();
+  const src = document.querySelector(".rp-source");
+  const r = rpS();
+  const p = rpCurrentProduct();
+  if (src) src.textContent = r.source ? r.source : p ? `当前使用产品：${p.name}` : "先在左侧新建一个产品";
+}
+function rpPaintCloud() {
+  const box = $("#rp-cloud");
+  if (box) box.innerHTML = rpCloudHtml();
+}
+
+function rpMissingHtml() {
+  const r = rpS();
+  const miss = (r.result && r.result.missing) || [];
+  if (!miss.length) return "";
+  return `<p class="rp-missing-tip">${ico("alert")} <span>还有 ${miss.length} 个字段待填写：${miss.map(esc).join("、")}。可以直接在上方补填，未补的保留原占位符。</span></p>`;
+}
+function rpResultHtml() {
+  const r = rpS();
+  if (!r.result) {
+    return `<div class="rp-card-head"><h2><span class="rp-step">2</span>替换结果</h2></div>
+      <div class="rp-placeholder">${ico("sparkle")}<p>粘贴提示词后点击「一键替换」，这里会显示替换好的提示词，改动的部分会高亮显示。</p></div>`;
+  }
+  const fieldInputs = r.fields
+    .map((f) => {
+      const v = r.values[f] || "";
+      return `<label class="rp-fitem ${v ? "is-ok" : "is-miss"}"><span>${esc(f)}</span><input data-rp-field="${esc(f)}" value="${esc(v)}" placeholder="待填" oninput="rpOverride(this.dataset.rpField, this.value)"></label>`;
+    })
+    .join("");
+  const noHit = !r.result.segs.some((s) => s.hit);
+  return `<div class="rp-card-head">
+      <h2><span class="rp-step">2</span>替换结果</h2>
+      <button type="button" class="btn btn-ghost btn-sm" onclick="rpCopy()">${ico("copy")} 复制结果</button>
+    </div>
+    ${
+      r.fields.length
+        ? `<div class="rp-fields"><p class="rp-fields-title">识别到 ${r.fields.length} 个字段，可在这里微调本次替换值（不会改动产品档案）</p><div class="rp-fitems">${fieldInputs}</div></div>`
+        : ""
+    }
+    ${
+      noHit
+        ? `<p class="rp-note">${ico("info")}<span>这条提示词里没有识别到 <code>[产品名]</code>、<code>[品牌]</code> 这类占位符，也没有命中关键词替换，下面仍是原文。可以给提示词加上占位符，或在产品档案里设置「关键词替换」。</span></p>`
+        : ""
+    }
+    <div class="rp-missing" id="rp-missing">${rpMissingHtml()}</div>
+    <div class="rp-output" id="rp-output">${rpSegHtml(r.result.segs)}</div>
+    <p class="rp-note rp-note-soft">${ico("info")}<span>橙色为已替换内容；未填写的字段保留原占位符，不会悄悄删掉信息。生成前记得全部补齐。</span></p>`;
+}
+function rpPaintResult() {
+  const box = $("#rp-result");
+  if (box) box.innerHTML = rpResultHtml();
+}
+function rpPaintOutput() {
+  const r = rpS();
+  if (!r.result) return;
+  const out = $("#rp-output");
+  if (out) out.innerHTML = rpSegHtml(r.result.segs);
+  const miss = $("#rp-missing");
+  if (miss) miss.innerHTML = rpMissingHtml();
+  document.querySelectorAll("#rp-result .rp-fitem").forEach((el) => {
+    const inp = el.querySelector("input");
+    if (!inp) return;
+    const ok = !!String(inp.value || "").trim();
+    el.classList.toggle("is-ok", ok);
+    el.classList.toggle("is-miss", !ok);
+  });
+}
+function rpOnPromptInput(el) {
+  rpS().prompt = el.value;
+}
+function rpRun(silent = false) {
+  const r = rpS();
+  const ta = $("#rp-prompt");
+  if (ta) r.prompt = ta.value;
+  const text = String(r.prompt || "");
+  if (!text.trim()) {
+    if (!silent) toast("请先粘贴提示词", "warn");
+    return;
+  }
+  const p = rpCurrentProduct();
+  if (!p) {
+    if (!silent) toast("先新建一个产品，填好产品信息", "warn");
+    return;
+  }
+  r.autoRun = true;
+  r.overrides = {};
+  const scanned = rpScan(text, rpCustomLabels(p));
+  r.tokens = scanned.tokens;
+  r.fields = scanned.fields;
+  r.rules = rpKeyRules(p.fields);
+  r.values = rpValues();
+  r.result = rpApply(r.tokens, r.values, r.rules);
+  rpPaintResult();
+}
+function rpOverride(field, value) {
+  const r = rpS();
+  if (!r.result) return;
+  r.overrides[field] = value;
+  r.values[field] = value;
+  r.result = rpApply(r.tokens, r.values, r.rules);
+  rpPaintOutput();
+}
+function rpCopy() {
+  const r = rpS();
+  if (!r.result) return toast("还没有可复制的结果", "warn");
+  const text = rpPlain(r.result.segs);
+  const done = () => toast("已复制替换后的提示词", "ok");
+  if (navigator.clipboard && navigator.clipboard.writeText) {
+    navigator.clipboard.writeText(text).then(done, () => toast("复制失败，请手动选择复制", "err"));
+  } else {
+    toast("复制失败，请手动选择复制", "err");
+  }
+}
+function rpClear() {
+  const r = rpS();
+  r.prompt = "";
+  r.source = "";
+  r.result = null;
+  r.tokens = null;
+  r.fields = [];
+  r.values = {};
+  r.overrides = {};
+  r.rules = [];
+  r.autoRun = false;
+  rpRender();
+}
+function rpPick(id) {
+  const r = rpS();
+  if (r.activeId === id || !r.products.some((p) => p.id === id)) return;
+  r.activeId = id;
+  r.overrides = {};
+  rpStoreLocal();
+  rpRender();
+  if (r.autoRun && r.prompt) rpRun(true);
+}
+function rpCommit(rerun = true) {
+  const r = rpS();
+  rpStoreLocal();
+  rpRender();
+  if (rerun && r.autoRun && r.prompt) rpRun(true);
+  rpSyncCloud();
+}
+function rpEditProduct(id) {
+  const r = rpS();
+  const editing = id ? r.products.find((p) => p.id === id) : null;
+  const f = (editing && editing.fields) || {};
+  const formHtml = RP_FORM_FIELDS.map(
+    (fi) =>
+      `<label class="field"><span>${esc(fi.label)}</span><input data-rpf="${esc(fi.label)}" maxlength="500" value="${esc(f[fi.label] || "")}" placeholder="${esc(fi.ph)}"></label>`,
+  ).join("");
+  const old = $("#rp-modal");
+  if (old) old.remove();
+  document.body.insertAdjacentHTML(
+    "beforeend",
+    `<div class="rp-modal" id="rp-modal" role="presentation" onclick="if(event.target===this)rpCloseModal()">
+      <div class="rp-modal-card" role="dialog" aria-modal="true" aria-label="${editing ? "编辑产品" : "新建产品"}">
+        <div class="rp-modal-head">
+          <h3>${editing ? "编辑产品" : "新建产品"}</h3>
+          <button type="button" class="rp-mini" aria-label="关闭" onclick="rpCloseModal()">${ico("close")}</button>
+        </div>
+        <div class="rp-modal-body">
+          <div class="form-grid rp-form">
+            <label class="field span-2"><span>产品名 <em>*</em></span><input id="rpf-name" maxlength="60" value="${esc(editing ? editing.name : "")}" placeholder="如：长白山人参礼盒"></label>
+            ${formHtml}
+            <label class="field span-2"><span>关键词替换 <small class="field-hint">可选 · 每行一条：原词=替换词</small></span><textarea data-rpf="关键词替换" rows="3" placeholder="人参=西洋参&#10;长白山=云南">${esc(f["关键词替换"] || "")}</textarea></label>
+          </div>
+          <p class="rp-form-hint">产品名、品牌、规格等字段用于替换提示词里的 <code>[产品名]</code>、<code>[品牌]</code>、<code>[规格]</code>；关键词替换用于提示词里写死了别的产品词时的兜底。</p>
+        </div>
+        <div class="rp-modal-foot">
+          ${editing ? `<button type="button" class="btn btn-ghost rp-del" onclick="rpDeleteProduct('${esc(editing.id)}', true)">删除</button>` : ""}
+          <span class="rp-modal-gap"></span>
+          <button type="button" class="btn btn-ghost" onclick="rpCloseModal()">取消</button>
+          <button type="button" class="btn btn-primary" onclick="rpSaveProduct('${editing ? esc(editing.id) : ""}')">保存</button>
+        </div>
+      </div>
+    </div>`,
+  );
+  const inp = $("#rpf-name");
+  if (inp) inp.focus();
+}
+function rpCloseModal() {
+  const el = $("#rp-modal");
+  if (el) el.remove();
+}
+function rpSaveProduct(id) {
+  const r = rpS();
+  const nameEl = $("#rpf-name");
+  const name = ((nameEl && nameEl.value) || "").trim();
+  if (!name) return toast("请填写产品名", "err");
+  const fields = {};
+  document.querySelectorAll("#rp-modal [data-rpf]").forEach((el) => {
+    const k = el.dataset.rpf;
+    const v = String(el.value || "").trim();
+    if (k && v) fields[k] = v;
+  });
+  const now = Date.now();
+  if (id) {
+    const p = r.products.find((x) => x.id === id);
+    if (!p) return rpCloseModal();
+    p.name = name.slice(0, 60);
+    p.fields = fields;
+    p.updatedAt = now;
+  } else {
+    if (r.products.length >= 50) return toast("最多保存 50 个产品", "warn");
+    const np = { id: rpNewId(), name: name.slice(0, 60), fields, createdAt: now, updatedAt: now };
+    r.products.push(np);
+    r.activeId = np.id;
+  }
+  r.overrides = {};
+  rpCloseModal();
+  rpCommit(true);
+  toast(id ? "产品已更新" : "产品已添加", "ok");
+}
+function rpDeleteProduct(id, fromModal) {
+  const r = rpS();
+  const p = r.products.find((x) => x.id === id);
+  if (!p) return;
+  if (!confirm(`确认删除产品「${p.name}」？`)) return;
+  r.products = r.products.filter((x) => x.id !== id);
+  if (r.activeId === id) r.activeId = r.products[0] ? r.products[0].id : "";
+  r.overrides = {};
+  r.result = null;
+  r.tokens = null;
+  r.fields = [];
+  r.values = {};
+  r.rules = [];
+  if (fromModal) rpCloseModal();
+  rpCommit(false);
+  toast("产品已删除", "ok");
+}
+async function rpPutProducts(list) {
+  return api("/api/products", { method: "PUT", body: { products: list } });
+}
+// 保存产品后同步到云端（未登录时只写本地）
+async function rpSyncCloud() {
+  const r = rpS();
+  if (!state.user || !state.token) return;
+  r.cloud = "syncing";
+  rpPaintCloud();
+  try {
+    await rpPutProducts(r.products);
+    r.cloud = "ok";
+  } catch (e) {
+    r.cloud = "err";
+    toast("已保存到本机，云端同步失败：" + e.message, "warn");
+  }
+  if ($("#rp-cloud")) rpPaintCloud();
+}
+// 登录后进入替换器：拉取云端产品，与本地合并（按更新时间取新），有差异再回写云端
+async function rpCloudSync() {
+  const r = rpS();
+  if (!state.user || !state.token) {
+    rpPaintCloud();
+    return;
+  }
+  r.cloud = "syncing";
+  rpPaintCloud();
+  try {
+    const res = await api("/api/products");
+    const cloud = (res && res.products) || [];
+    const merged = rpMerge(r.products, cloud);
+    r.products = merged;
+    if (!r.products.some((p) => p.id === r.activeId)) r.activeId = r.products[0] ? r.products[0].id : "";
+    rpStoreLocal();
+    const same =
+      cloud.length === merged.length &&
+      cloud.every((c) => merged.some((m) => m.id === c.id && Number(m.updatedAt) === Number(c.updatedAt)));
+    if (!same) await rpPutProducts(merged);
+    r.cloud = "ok";
+  } catch (e) {
+    r.cloud = "err";
+  }
+  if ((location.hash.slice(2) || "").split("/")[0].split("?")[0] === "replace") {
+    rpPaintCloud();
+    rpPaintProducts();
+    if (r.autoRun && r.prompt) rpRun(true);
+  }
+}
+async function rpLoadTemplatePrompt(id, idx) {
+  const seq = state.routeSeq;
+  try {
+    const t = await api("/api/templates/" + encodeURIComponent(id));
+    if (seq !== state.routeSeq || !t) return;
+    const items = detailItems(t);
+    const cur = items[idx] || items[0];
+    if (!cur || !cur.promptZh) {
+      toast("解锁这条提示词后，就能一键带入替换", "warn");
+      return;
+    }
+    const r = rpS();
+    r.prompt = cur.promptZh;
+    r.source = `来自「${t.title}」· 提示词 ${Math.min(idx + 1, items.length)}`;
+    rpRender();
+    rpRun(true);
+  } catch {
+    /* 模板不存在或网络异常时保持可手动粘贴 */
+  }
+}
+async function replacePage(q) {
+  const r = rpS();
+  rpLoadLocal();
+  r.autoRun = false;
+  r.result = null;
+  r.tokens = null;
+  r.fields = [];
+  r.values = {};
+  r.overrides = {};
+  r.rules = [];
+  r.source = "";
+  const tplId = q && q.get("tpl");
+  rpRender();
+  if (tplId) rpLoadTemplatePrompt(tplId, Number((q && q.get("i")) || 0));
+  if (state.user && state.token) rpCloudSync();
+}
+
 async function route() {
   if (!state.ready) return;
   clearInterval(state.pollTimer);
@@ -3228,6 +3896,7 @@ async function route() {
   else if (seg[0] === "account") accountPage();
   else if (seg[0] === "admin") admin();
   else if (seg[0] === "about") aboutPage();
+  else if (seg[0] === "replace") replacePage(q);
   else if (seg[0] === "terms" || seg[0] === "privacy" || seg[0] === "refund") legalPage(seg[0]);
   else home();
   scrollTo(0, 0);

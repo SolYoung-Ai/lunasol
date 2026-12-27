@@ -127,6 +127,10 @@ export async function handleRequest(request, env) {
     if (path === "/api/me/profile" && method === "PUT") return json(await updateProfile(request, env));
     if (path === "/api/me/avatar" && method === "POST") return json(await uploadAvatar(request, env), 201);
 
+    // ---- 替换器：我的产品（登录后云端保存，换设备可见）----
+    if (path === "/api/products" && method === "GET") return json(await handleGetProducts(request, env));
+    if (path === "/api/products" && method === "PUT") return json(await handlePutProducts(request, env));
+
     // ---- 模板 ----
     if (parts[1] === "templates" && parts.length === 3 && method === "GET") {
       return json(await getTemplate(request, env, parts[2]));
@@ -459,6 +463,109 @@ async function loadMe(env, userId) {
     favs: (favs.results || []).map((r) => r.template_id),
     orders: (orders.results || []).map(orderView),
   };
+}
+
+/* ---------------- 替换器：我的产品 ---------------- */
+
+const MAX_PRODUCTS = 50;
+const MAX_PRODUCT_FIELDS = 20;
+const MAX_PRODUCT_FIELD_VAL = 500;
+const MAX_PRODUCT_FIELDS_CHARS = 8000;
+
+// 去掉控制字符并截断长度，避免把异常字符写进数据库或撑爆展示
+function cleanProductText(raw, maxLen) {
+  return String(raw == null ? "" : raw)
+    .replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F]/g, "")
+    .trim()
+    .slice(0, maxLen);
+}
+
+function productView(row) {
+  let fields = {};
+  try {
+    const parsed = JSON.parse(row.fields || "{}");
+    if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) fields = parsed;
+  } catch {
+    fields = {};
+  }
+  return { id: row.id, name: row.name || "", fields, createdAt: row.created_at, updatedAt: row.updated_at };
+}
+
+// 校验并规范化前端上送的产品档案列表（纯函数，便于单测）
+export function normalizeProducts(input) {
+  if (!Array.isArray(input)) throw new HttpError(400, "产品列表格式不正确");
+  if (input.length > MAX_PRODUCTS) throw new HttpError(400, `最多保存 ${MAX_PRODUCTS} 个产品`);
+  const seen = new Set();
+  const out = [];
+  for (const raw of input) {
+    if (!raw || typeof raw !== "object" || Array.isArray(raw)) throw new HttpError(400, "产品信息格式不正确");
+    const id = String(raw.id || "").trim();
+    if (!/^[A-Za-z0-9_-]{8,40}$/.test(id)) throw new HttpError(400, "产品标识不正确");
+    if (seen.has(id)) throw new HttpError(400, "存在重复的产品标识");
+    seen.add(id);
+    const name = cleanProductText(raw.name, 60);
+    if (!name) throw new HttpError(400, "产品名称不能为空");
+    const src = raw.fields && typeof raw.fields === "object" && !Array.isArray(raw.fields) ? raw.fields : {};
+    const fields = {};
+    let used = 0;
+    let count = 0;
+    for (const [k, v] of Object.entries(src)) {
+      if (count >= MAX_PRODUCT_FIELDS) break;
+      const key = cleanProductText(k, 24);
+      const val = cleanProductText(v, MAX_PRODUCT_FIELD_VAL);
+      if (!key || !val) continue;
+      used += key.length + val.length;
+      if (used > MAX_PRODUCT_FIELDS_CHARS) throw new HttpError(400, "产品信息内容过长");
+      fields[key] = val;
+      count++;
+    }
+    out.push({
+      id,
+      name,
+      fields,
+      createdAt: Number(raw.createdAt) > 0 ? Math.floor(Number(raw.createdAt)) : 0,
+      updatedAt: Number(raw.updatedAt) > 0 ? Math.floor(Number(raw.updatedAt)) : 0,
+    });
+  }
+  return out;
+}
+
+async function handleGetProducts(request, env) {
+  const { user } = await requireAuth(request, env);
+  const rows = await env.DB.prepare(
+    "SELECT id, name, fields, created_at, updated_at FROM product_profiles WHERE user_id = ? ORDER BY created_at ASC, id ASC",
+  )
+    .bind(user.id)
+    .all();
+  return { products: (rows.results || []).map(productView) };
+}
+
+// 全量覆盖保存该用户的产品档案（前端合并后整体上送，避免逐条冲突）
+async function handlePutProducts(request, env) {
+  const { user } = await requireAuth(request, env);
+  const body = await readJson(request);
+  const list = normalizeProducts(body.products);
+  const rows = await env.DB.prepare("SELECT id, created_at FROM product_profiles WHERE user_id = ?").bind(user.id).all();
+  const existed = new Map((rows.results || []).map((r) => [r.id, r.created_at]));
+  const now = Date.now();
+  const stmts = [env.DB.prepare("DELETE FROM product_profiles WHERE user_id = ?").bind(user.id)];
+  for (const p of list) {
+    const created = existed.get(p.id) || p.createdAt || now;
+    // 保留客户端更新时间用于多设备合并展示，但不允许跑到未来
+    const updated = p.updatedAt ? Math.min(Math.max(p.updatedAt, created), now) : now;
+    stmts.push(
+      env.DB.prepare(
+        "INSERT INTO product_profiles (id, user_id, name, fields, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?)",
+      ).bind(p.id, user.id, p.name, JSON.stringify(p.fields), created, updated),
+    );
+  }
+  await env.DB.batch(stmts);
+  const fresh = await env.DB.prepare(
+    "SELECT id, name, fields, created_at, updated_at FROM product_profiles WHERE user_id = ? ORDER BY created_at ASC, id ASC",
+  )
+    .bind(user.id)
+    .all();
+  return { products: (fresh.results || []).map(productView) };
 }
 
 async function handleSendCode(request, env, scene = "login") {
