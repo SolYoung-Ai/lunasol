@@ -41,6 +41,7 @@ const ICONS = {
   plus: '<path d="M12 5v14M5 12h14"/>',
   edit: '<path d="M4 20h4L18.5 9.5l-4-4L4 16v4z"/><path d="m13.5 6.5 4 4"/>',
   expand: '<path d="M15 3h6v6"/><path d="M9 21H3v-6"/><path d="M21 3l-7 7"/><path d="M3 21l7-7"/>',
+  scroll: '<rect x="7" y="3" width="10" height="18" rx="5"/><path d="M12 7v3"/><path d="M12 10l-1.5-1.5M12 10l1.5-1.5"/>',
   trash: '<path d="M4 7h16"/><path d="M9 7V5h6v2"/><path d="M6.5 7l1 12h9l1-12"/>',
   upload: '<path d="M12 16V4"/><path d="m7.5 8.5 4.5-4.5 4.5 4.5"/><path d="M5 20h14"/>',
   eye: '<path d="M2.5 12S6 6 12 6s9.5 6 9.5 6-3.5 6-9.5 6-9.5-6-9.5-6z"/><circle cx="12" cy="12" r="2.6"/>',
@@ -794,6 +795,51 @@ function closeCoverView() {
   viewer.hidden = true;
   if (cov) cov.classList.remove("is-hidden");
 }
+// 详情页「长图预览」：把这一组竖版图按顺序拼成一条可上下滚动的长图（模拟最终详情页的阅读效果）。
+// 仅当模板是长图类（详情页/海报分类，或比例为 9:16 之类竖版且条目 ≥ 2 张）时展示，避免把主图拼成长图。
+function isLongDetail(t, items) {
+  const imgs = (items || []).filter((it) => it && it.image);
+  if (imgs.length < 2) return false;
+  const css = ratioToCss(t.ratio);
+  const ratio = css ? css.split("/").map(Number) : [];
+  const tall = ratio.length === 2 ? ratio[1] > ratio[0] : t.cat === "detail";
+  if (!tall) return false;
+  if (t.cat === "detail" || t.cat === "poster") return true;
+  return !!ratio.length && ratio[1] / ratio[0] >= 1.5;
+}
+function longPreviewHtml(t, items) {
+  if (!isLongDetail(t, items)) return "";
+  const css = ratioToCss(t.ratio) || "9/16";
+  const imgs = (items || []).filter((it) => it && it.image);
+  return `<div class="long-preview" id="long-preview" style="--long-ratio:${css}">
+    <div class="long-head">
+      <h3>${ico("scroll")} 长图预览<span class="long-count">共 ${imgs.length} 屏</span></h3>
+      <button type="button" class="btn btn-ghost btn-sm" onclick="openLongView()">${ico("expand")} 放大查看</button>
+    </div>
+    <div class="long-scroll" id="long-scroll" tabindex="0" aria-label="模板长图预览，可上下滚动查看">
+      <div class="long-strip">
+        ${imgs
+          .map(
+            (it, i) =>
+              `<figure class="long-item" data-i="${i}"><img src="${esc(mediaUrl(it.image))}" alt="${esc((it.title || t.title || "") + " · 第 " + (i + 1) + " 屏")}" loading="${i < 2 ? "eager" : "lazy"}" draggable="false"></figure>`,
+          )
+          .join("")}
+      </div>
+    </div>
+    <p class="long-tip">上下滑动查看按顺序拼接好的整组详情页，点「放大查看」可全屏逐屏浏览。</p>
+  </div>`;
+}
+function openLongView() {
+  const el = $("#long-preview");
+  if (!el) return;
+  el.classList.toggle("is-expanded");
+  const btn = el.querySelector(".long-head .btn");
+  if (btn) btn.innerHTML = el.classList.contains("is-expanded") ? `${ico("close")} 收起` : `${ico("expand")} 放大查看`;
+  if (el.classList.contains("is-expanded")) {
+    el.scrollIntoView({ behavior: "smooth", block: "start" });
+  }
+}
+
 function promptStageHtml(t, idx) {
   const items = detailItems(t);
   const total = items.length;
@@ -995,6 +1041,7 @@ async function detail(id) {
           ? `共 ${items.length} 个提示词：点击左侧封面图可展开查看每张图，提示词会同步切换。`
           : `共 ${items.length} 张图，点击封面图即可逐张预览；提示词需解锁查看。`
       }</p>
+      ${longPreviewHtml(t, items)}
       <div class="prompt-stage" id="prompt-stage">${promptStageHtml(t, 0)}</div>
     </div>
   </div>`;
