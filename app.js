@@ -2935,12 +2935,15 @@ const LEGAL_PAGES = {
       {
         h: "五、知识产权",
         ps: [
-          "本平台的页面设计、图标、文案及提示词模板的汇编与表达受相关法律保护。AI 生成图片或视频的权属与使用规则，以你使用的第三方 AI 工具服务条款为准，本平台不主张对你生成作品的著作权。",
+          "本平台的页面设计、图标、文案及提示词模板的汇编与表达受相关法律保护。站内模板示例图由本平台使用 AI 工具生成并经我们筛选整理，仅作为提示词效果参考，用于学习、交流与个人研究；其著作权归属与保护范围以适用法律及所用 AI 工具服务条款为准，本平台不对 AI 生成图的独创性或权利归属作任何保证。",
+          "AI 生成图片或视频的权属与使用规则，以你使用的第三方 AI 工具服务条款为准，本平台不主张对你生成作品的著作权；如果你将与本平台模板、示例图或在先作品实质性相似的内容用于商业用途，相关合规与授权责任由你自行承担。",
+          "模板提示词是供你理解方法、替换成自己的产品信息后再使用的设计思路，请勿直接照搬示例图中的品牌名、产品、人物肖像、知名 IP 或他人作品元素；由此产生的侵权或不正当竞争风险由使用者自行承担。",
         ],
       },
       {
         h: "六、免责声明",
         ps: [
+          "替换器中的「AI 智能替换」为免费辅助功能，由第三方模型服务提供，受模型状态、网络与额度限制影响，可能暂时不可用、超时或结果不准确；此时可改用「一键替换」或直接编辑结果，本平台不对 AI 替换的可用性与准确性作出保证。",
           "AI 生成结果受工具版本、模型、随机种子等因素影响，本平台不保证提示词在任何工具或版本下均能达到特定效果。",
           "因第三方 AI 工具停服、改版、故障，或不可抗力、网络中断、基础云服务异常导致的服务中断或效果差异，本平台不承担赔偿责任，但会尽力维护模板的可用性。",
           "在法律允许的范围内，本平台就相关订单对你承担的赔偿责任以你实际支付的金额为上限。",
@@ -3244,6 +3247,7 @@ function rpS() {
       rules: [],
       result: null,
       ai: null,
+      aiError: "",
       autoRun: false,
       cloud: "",
     };
@@ -3794,9 +3798,6 @@ function rpAiHtml() {
       <p class="rp-ai-status">正在找出提示词里产品信息该换的位置，通常几秒钟就好。</p>
     </div>`;
   }
-  if (ai.status === "err") {
-    return `<p class="rp-note rp-ai-err">${ico("alert")}<span>AI 智能替换没有成功：${esc(ai.msg || "请稍后再试")}。可以先看上面的规则替换结果，或稍后重试。</span></p>`;
-  }
   const changes = ai.changes || [];
   const chips = changes.length
     ? `<div class="rp-ai-changes">${changes
@@ -3807,25 +3808,36 @@ function rpAiHtml() {
             }<i>→</i>${esc(c.to || "")}</span>`,
         )
         .join("")}</div>`
-    : `<p class="rp-note">${ico("info")}<span>AI 看完了这段提示词，没有找到需要替换的产品信息（可能它本身就是一段通用风格描述，或产品档案里还没有对应内容）。</span></p>`;
+    : ai.source === "fallback"
+      ? ""
+      : `<p class="rp-note">${ico("info")}<span>AI 看完了这段提示词，没有找到需要替换的产品信息（可能它本身就是一段通用风格描述，或产品档案里还没有对应内容）。</span></p>`;
   return `<div class="rp-ai">
     <div class="rp-ai-head">
-      <h3>${ico("sparkle")} AI 智能替换结果</h3>
-      <button type="button" class="btn btn-ghost btn-sm" onclick="rpCopyAi()">${ico("copy")} 复制 AI 结果</button>
+      <h3>${ico("sparkle")} ${ai.source === "fallback" ? "已按规则完成替换" : "AI 智能替换结果"}</h3>
+      <button type="button" class="btn btn-ghost btn-sm" onclick="rpCopyAi()">${ico("copy")} 复制结果</button>
     </div>
+    ${ai.source === "fallback" ? `<p class="rp-note">${ico("info")}<span>AI 暂时没连上，已自动改用规则替换，结果可以直接编辑后使用。</span></p>` : ""}
     ${chips}
-    <div class="rp-output" id="rp-ai-output">${rpSegHtml(rpAiSegs(ai.text, changes))}</div>
-    <p class="rp-note rp-note-soft">${ico("info")}<span>AI 只替换产品相关的信息，其余画面描述、风格与排除项保持原文；生成前建议再对照核对一遍。</span></p>
+    <div class="rp-output rp-editable" id="rp-ai-output" contenteditable="true" spellcheck="false" data-placeholder="在此直接修改替换结果" oninput="rpOnAiEdit(this)" onblur="rpOnAiEdit(this)">${rpSegHtml(rpAiSegs(ai.text, changes))}</div>
+    <p class="rp-note rp-note-soft">${ico("info")}<span>橙色为已替换内容，上方结果可直接点击修改；AI 只替换产品相关的信息，其余画面描述、风格与排除项保持原文，生成前建议再核对一遍。</span></p>
   </div>`;
+}
+function rpOnAiEdit(el) {
+  const r = rpS();
+  if (!r.ai) return;
+  r.ai.text = String(el.innerText || "").replace(/\u00a0/g, " ");
+  if (r.ai.status !== "done") r.ai.status = "done";
 }
 function rpResultHtml() {
   const r = rpS();
   if (!r.result) {
     return `<div class="rp-card-head"><h2><span class="rp-step">2</span>替换结果</h2></div>
-      <div class="rp-placeholder">${ico("sparkle")}<p>粘贴提示词后点击「一键替换」或「AI 智能替换」，这里会显示替换好的提示词，改动的部分会高亮显示。</p></div>`;
+      <div class="rp-placeholder">${ico("sparkle")}<p>粘贴提示词后点击「一键替换」或「AI 智能替换」，这里会显示替换好的提示词，改动的部分会高亮显示，也可以直接编辑。</p></div>`;
   }
   if (r.ai && (r.ai.status === "loading" || r.ai.status === "done")) {
-    return `<div class="rp-card-head"><h2><span class="rp-step">2</span>替换结果</h2></div>${rpAiHtml()}`;
+    return `<div class="rp-card-head"><h2><span class="rp-step">2</span>替换结果</h2>${
+      r.ai.status === "done" ? `<button type="button" class="btn btn-ghost btn-sm" onclick="rpCopyAi()">${ico("copy")} 复制结果</button>` : ""
+    }</div>${rpAiHtml()}`;
   }
   const fieldInputs = r.fields
     .map((f) => {
@@ -3836,7 +3848,10 @@ function rpResultHtml() {
   const noHit = !r.result.segs.some((s) => s.hit);
   return `<div class="rp-card-head">
       <h2><span class="rp-step">2</span>替换结果</h2>
-      <button type="button" class="btn btn-ghost btn-sm" onclick="rpCopy()">${ico("copy")} 复制结果</button>
+      <div class="rp-head-acts">
+        <button type="button" class="btn btn-ghost btn-sm" onclick="rpToggleEdit()">${ico("edit")} ${r.editing ? "完成编辑" : "编辑结果"}</button>
+        <button type="button" class="btn btn-ghost btn-sm" onclick="rpCopy()">${ico("copy")} 复制结果</button>
+      </div>
     </div>
     ${
       r.fields.length
@@ -3849,9 +3864,14 @@ function rpResultHtml() {
         : ""
     }
     <div class="rp-missing" id="rp-missing">${rpMissingHtml()}</div>
-    <div class="rp-output" id="rp-output">${rpSegHtml(r.result.segs)}</div>
-    ${r.ai && r.ai.status === "err" ? rpAiHtml() : ""}
-    <p class="rp-note rp-note-soft">${ico("info")}<span>橙色为已替换内容；未填写的字段保留原占位符，不会悄悄删掉信息。生成前记得全部补齐。</span></p>`;
+    ${
+      r.editing
+        ? `<textarea id="rp-edit" class="rp-textarea rp-edit-area" aria-label="编辑替换结果" oninput="rpOnEditResult(this)">${esc(rpPlain(r.result.segs))}</textarea>
+           <p class="rp-note rp-note-soft">${ico("info")}<span>正在直接编辑结果；点「完成编辑」回到高亮视图，或直接复制/继续修改。</span></p>`
+        : `<div class="rp-output rp-editable" id="rp-output" contenteditable="true" spellcheck="false" data-placeholder="在此直接修改替换结果" oninput="rpOnOutputEdit(this)">${rpSegHtml(r.result.segs)}</div>
+           <p class="rp-note rp-note-soft">${ico("info")}<span>橙色为已替换内容，结果可以直接点击修改；未填写的字段保留原占位符，不会悄悄删掉信息。生成前记得全部补齐。</span></p>`
+    }
+    ${r.aiError ? `<p class="rp-note rp-ai-err">${ico("alert")}<span>${esc(r.aiError)}</span></p>` : ""}`;
 }
 function rpPaintResult() {
   const box = $("#rp-result");
@@ -3860,8 +3880,10 @@ function rpPaintResult() {
 function rpPaintOutput() {
   const r = rpS();
   if (!r.result) return;
+  const edit = $("#rp-edit");
+  if (edit && r.editing) edit.value = rpPlain(r.result.segs);
   const out = $("#rp-output");
-  if (out) out.innerHTML = rpSegHtml(r.result.segs);
+  if (out && !r.editing) out.innerHTML = rpSegHtml(r.result.segs);
   const miss = $("#rp-missing");
   if (miss) miss.innerHTML = rpMissingHtml();
   document.querySelectorAll("#rp-result .rp-fitem").forEach((el) => {
@@ -3892,6 +3914,8 @@ function rpRun(silent = false) {
   r.autoRun = true;
   r.overrides = {};
   r.ai = null;
+  r.aiError = "";
+  r.editing = false;
   const scanned = rpScan(text, rpCustomLabels(p));
   r.tokens = scanned.tokens;
   r.fields = scanned.fields;
@@ -3908,16 +3932,64 @@ function rpOverride(field, value) {
   r.result = rpApply(r.tokens, r.values, r.rules);
   rpPaintOutput();
 }
+function rpOnOutputEdit(el) {
+  const r = rpS();
+  if (!r.result) return;
+  r.result.segs = [{ text: String(el.innerText || "").replace(/\u00a0/g, " "), hit: false }];
+}
+function rpOnEditResult(el) {
+  const r = rpS();
+  if (!r.result) return;
+  r.result.segs = [{ text: el.value, hit: false }];
+}
+function rpToggleEdit() {
+  const r = rpS();
+  if (!r.result) return;
+  const out = $("#rp-output");
+  const edit = $("#rp-edit");
+  if (out && r.editing === false) r.result.segs = [{ text: String(out.innerText || "").replace(/\u00a0/g, " "), hit: false }];
+  if (edit && r.editing) r.result.segs = [{ text: edit.value, hit: false }];
+  r.editing = !r.editing;
+  rpPaintResult();
+  if (r.editing) {
+    const ta = $("#rp-edit");
+    if (ta) { ta.focus(); ta.setSelectionRange(ta.value.length, ta.value.length); }
+  }
+}
+function copyTextFallback(text, done) {
+  try {
+    const ta = document.createElement("textarea");
+    ta.value = text;
+    ta.setAttribute("readonly", "");
+    ta.style.position = "fixed";
+    ta.style.top = "-1000px";
+    ta.style.opacity = "0";
+    document.body.appendChild(ta);
+    ta.select();
+    ta.setSelectionRange(0, text.length);
+    const ok = document.execCommand("copy");
+    ta.remove();
+    done();
+    return ok;
+  } catch {
+    /* 忽略，提示手动复制 */
+  }
+  toast("复制失败，请手动选择复制", "err");
+  return false;
+}
+function copyToClipboard(text, done) {
+  if (navigator.clipboard && navigator.clipboard.writeText) {
+    return navigator.clipboard.writeText(text).then(done, () => copyTextFallback(text, done));
+  }
+  return copyTextFallback(text, done);
+}
 function rpCopy() {
   const r = rpS();
   if (!r.result) return toast("还没有可复制的结果", "warn");
-  const text = rpPlain(r.result.segs);
-  const done = () => toast("已复制替换后的提示词", "ok");
-  if (navigator.clipboard && navigator.clipboard.writeText) {
-    navigator.clipboard.writeText(text).then(done, () => toast("复制失败，请手动选择复制", "err"));
-  } else {
-    toast("复制失败，请手动选择复制", "err");
-  }
+  const edit = $("#rp-edit");
+  const out = $("#rp-output");
+  const text = r.editing && edit ? edit.value : out ? String(out.innerText || "") : rpPlain(r.result.segs);
+  copyToClipboard(text, () => toast("已复制替换后的提示词", "ok"));
 }
 async function rpRunAi() {
   const r = rpS();
@@ -3947,22 +4019,24 @@ async function rpRunAi() {
     const res = await api("/api/replacer/ai", { method: "POST", body: { prompt: text, product: { name: p.name, fields } } });
     const out = String((res && res.prompt) || "");
     if (!out.trim()) throw new Error("AI 没有返回内容");
-    r.ai = { status: "done", text: out, changes: Array.isArray(res.changes) ? res.changes.slice(0, 20) : [] };
-    toast("AI 替换好了，请核对结果", "ok");
+    r.ai = {
+      status: "done",
+      text: out,
+      changes: Array.isArray(res.changes) ? res.changes.slice(0, 20) : [],
+      source: res.source === "fallback" ? "fallback" : "ai",
+    };
+    r.aiError = "";
+    toast(r.ai.source === "fallback" ? "AI 暂时繁忙，已用规则完成替换，请核对结果" : "AI 替换好了，请核对结果", "ok");
   } catch (e) {
-    r.ai = { status: "err", msg: (e && e.message) || "网络异常，请稍后重试" };
+    r.ai = null;
+    r.aiError = "AI 智能替换这次没有成功（" + ((e && e.message) || "网络异常") + "）。上面的一键替换结果仍然可以直接编辑使用，稍后也可以再点「AI 智能替换」重试。";
   }
   rpPaintResult();
 }
 function rpCopyAi() {
   const r = rpS();
   if (!r.ai || r.ai.status !== "done" || !r.ai.text) return toast("还没有可复制的结果", "warn");
-  const done = () => toast("已复制 AI 替换后的提示词", "ok");
-  if (navigator.clipboard && navigator.clipboard.writeText) {
-    navigator.clipboard.writeText(r.ai.text).then(done, () => toast("复制失败，请手动选择复制", "err"));
-  } else {
-    toast("复制失败，请手动选择复制", "err");
-  }
+  copyToClipboard(r.ai.text, () => toast("已复制 AI 替换后的提示词", "ok"));
 }
 function rpClear() {
   const r = rpS();
@@ -3975,6 +4049,7 @@ function rpClear() {
   r.overrides = {};
   r.rules = [];
   r.ai = null;
+  r.aiError = "";
   r.autoRun = false;
   rpRender();
 }

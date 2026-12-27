@@ -201,7 +201,7 @@ export async function handleRequest(request, env) {
 
     throw new HttpError(404, "接口不存在");
   } catch (e) {
-    if (e instanceof HttpError) return json({ error: e.message }, e.status);
+    if (e instanceof HttpError) return json(e.debug ? { error: e.message, debug: e.debug } : { error: e.message }, e.status);
     console.error("[lunasol] unhandled error", (e && e.stack) || e);
     return json({ error: "服务器繁忙，请稍后重试" }, 500);
   }
@@ -574,7 +574,7 @@ async function handlePutProducts(request, env) {
 const REPLACER_AI_MAX_CHARS = 6000;
 const REPLACER_AI_DAILY_PER_IP = 30;
 const REPLACER_AI_DAILY_GLOBAL = 500;
-const REPLACER_AI_MODELS = ["@cf/qwen/qwen3.8-27b", "@cf/deepseek-ai/deepseek-v4.1-flash-1214"];
+const REPLACER_AI_MODELS = ["@cf/openai/gpt-oss-20b", "@cf/qwen/qwen3.8-27b"];
 
 function normalizeReplacerProduct(raw) {
   const name = String((raw && raw.name) || "").replace(/[\u0000-\u001f]/g, " ").trim().slice(0, 60);
@@ -592,23 +592,32 @@ function normalizeReplacerProduct(raw) {
   return { name, fields };
 }
 
-function replacerAiMessages(prompt, product) {
+function replacerAiMessages(prompt, product, concise = false) {
   const profile = Object.entries(product.fields)
     .map(([k, v]) => `- ${k}：${v}`)
     .join("\n");
-  const system = [
-    "你是电商设计提示词的「产品信息替换助手」。用户会给你一段提示词（可能来自任何网站或 AI，格式不固定）和一个产品档案。",
-    "你的唯一任务：把提示词里所有与具体产品绑定的信息，替换成产品档案里的信息。",
-    "需要替换的内容包括：产品名、品牌名、规格、卖点、包装材质、主色、目标人群、使用场景、价格，以及提示词里写死的旧品牌名或旧产品名。",
-    "常见的待替换写法有：[产品名]、【品牌】、{{规格}}、空括号 []、【】、（）、下划线、XXX，以及「产品名 []」「卖点 [] [] []」「品牌logo [LunaSol，思源黑体小字左上角]」「规格：500g」这类自然写法。",
-    "对于「品牌logo [旧品牌，字体与位置说明]」这种写法，只替换旧品牌词本身，保留后面的字体与位置说明。",
-    "如果产品档案里的某个字段包含多个卖点（用顿号、逗号、斜杠分隔），依次填入提示词里连续的空位；提示词没有对应位置时不要强行插入。",
-    "产品档案里没有的信息绝对不要编造，保持原文。",
-    "除产品信息外，其余文字必须逐字保留：画面描述、风格、光影、构图、字体、比例、屏数、排除项、编号、标点、换行、英文说明都不要改写、润色、删减或新增。",
-    "如果整段提示词没有任何具体产品信息可替换，就原样返回。",
-    "只输出 JSON，不要 markdown 代码块，不要解释。格式：{\"prompt\":\"替换后的完整提示词\",\"changes\":[{\"field\":\"字段名\",\"from\":\"原文\",\"to\":\"替换后的内容\"}]}",
-  ].join("\n");
   const user = ["【提示词】", prompt, "", "【产品档案】", "产品名：" + (product.name || ""), profile].join("\n");
+  let system;
+  if (concise) {
+    // 长提示词：系统指令尽量短，减少首字延迟；模型只回改动片段，由服务端落回原文
+    system = [
+      "你是电商设计提示词的产品信息替换助手：把提示词里绑定的旧产品名、品牌、规格、卖点、包装、颜色、人群、场景、价格，替换成产品档案里的值；旧品牌只换品牌词本身，保留字体位置说明。档案没有的信息不要编。除产品信息外其余文字逐字保留。",
+      "只输出 JSON，不要 markdown：{\"edits\":[{\"old\":\"原文片段\",\"new\":\"新内容\",\"field\":\"字段名\"}]}。old 必须原样出现在提示词中且只出现一次，不超过 30 字。",
+    ].join("\n");
+  } else {
+    system = [
+      "你是电商设计提示词的「产品信息替换助手」。用户会给你一段提示词（可能来自任何网站或 AI，格式不固定）和一个产品档案。",
+      "你的唯一任务：把提示词里所有与具体产品绑定的信息，替换成产品档案里的信息。",
+      "需要替换的内容包括：产品名、品牌名、规格、卖点、包装材质、主色、目标人群、使用场景、价格，以及提示词里写死的旧品牌名或旧产品名。",
+      "常见的待替换写法有：[产品名]、【品牌】、{{规格}}、空括号 []、【】、（）、下划线、XXX，以及「产品名 []」「卖点 [] [] []」「品牌logo [LunaSol，思源黑体小字左上角]」「规格：500g」这类自然写法。",
+      "对于「品牌logo [旧品牌，字体与位置说明]」这种写法，只替换旧品牌词本身，保留后面的字体与位置说明。",
+      "如果产品档案里的某个字段包含多个卖点（用顿号、逗号、斜杠分隔），依次填入提示词里连续的空位；提示词没有对应位置时不要强行插入。",
+      "产品档案里没有的信息绝对不要编造，保持原文。",
+      "除产品信息外，其余文字必须逐字保留：画面描述、风格、光影、构图、字体、比例、屏数、排除项、编号、标点、换行、英文说明都不要改写、润色、删减或新增。",
+      "如果整段提示词没有任何具体产品信息可替换，就原样返回。",
+      "只输出 JSON，不要 markdown 代码块，不要解释。优先输出改动列表，格式：{\"edits\":[{\"old\":\"提示词中出现的原文片段（原样照抄，长度控制在 30 字以内，能在提示词中唯一匹配）\",\"new\":\"替换后的内容\",\"field\":\"字段名\"}]}；只有改动特别多或无法用片段表达时，才输出 {\"prompt\":\"替换后的完整提示词\",\"changes\":[...]}。",
+    ].join("\n");
+  }
   return [
     { role: "system", content: system },
     { role: "user", content: user },
@@ -651,8 +660,10 @@ export async function handleReplacerAi(request, env) {
   if (prompt.length > REPLACER_AI_MAX_CHARS) throw new HttpError(400, "提示词超过 6000 字，请分段后再用 AI 替换");
   const product = normalizeReplacerProduct(body.product);
   if (!product.name && !Object.keys(product.fields).length) throw new HttpError(400, "请先填写产品信息");
+  if (product.name && !product.fields["产品名"]) product.fields["产品名"] = product.name;
+  if (product.name && !product.fields["品牌"]) product.fields["品牌"] = product.name;
 
-  // 按 IP 每日限额，避免公开接口被刷
+  // 按 IP / 全站每日限额，避免公开接口被刷
   const ip = request.headers.get("CF-Connecting-IP") || "unknown";
   const day = new Date(Date.now() + 8 * 3600 * 1000).toISOString().slice(0, 10);
   if (env.MEDIA && typeof env.MEDIA.get === "function" && typeof env.MEDIA.put === "function") {
@@ -679,38 +690,189 @@ export async function handleReplacerAi(request, env) {
   }
 
   const messages = replacerAiMessages(prompt, product);
+  // 长提示词更容易超时：先试最快的模型，失败再换下一个；每个模型单独限时，避免整体拖到网关超时
   const models = Array.from(new Set([String(env.REPLACER_AI_MODEL || "").trim(), ...REPLACER_AI_MODELS].filter(Boolean)));
-  let raw = "";
-  let usedModel = "";
-  let lastErr = null;
+  const perModelMs = prompt.length > 1500 ? 12000 : 14000;
+  const totalBudgetMs = prompt.length > 1500 ? 24000 : 28000;
+  const started = Date.now();
+  const errors = [];
   for (const model of models) {
+    const remain = totalBudgetMs - (Date.now() - started);
+    if (remain < 3000) break;
+    const limit = Math.min(perModelMs, remain);
+    let timer;
     try {
-      const out = await env.AI.run(model, { messages, temperature: 0.1, max_tokens: 3072 });
+      const timeout = new Promise((_, reject) => {
+        timer = setTimeout(() => reject(new Error("timeout")), limit);
+      });
+      const out = await Promise.race([
+        env.AI.run(model, {
+          messages: replacerAiMessages(prompt, product, prompt.length > 450),
+          temperature: 0.1,
+          max_tokens: 2048,
+        }),
+        timeout,
+      ]);
+      clearTimeout(timer);
       const text = aiResponseText(out);
-      if (text) {
-        raw = text;
-        usedModel = model;
-        break;
+      const parsed = parseAiJson(text);
+      if (!parsed) {
+        errors.push(model + ": non-json (" + String(text || "").length + " chars)");
+        continue;
       }
-      lastErr = new Error("empty response");
+      if (Array.isArray(parsed.edits) && parsed.edits.length) {
+        const applied = applyReplacerEdits(prompt, parsed.edits);
+        if (applied.changes.length) {
+          return { prompt: applied.prompt.slice(0, 24000), changes: applied.changes, model, source: "ai" };
+        }
+        errors.push(model + ": edits did not match");
+        continue;
+      }
+      if (parsed.prompt && String(parsed.prompt) !== prompt) {
+        const changes = Array.isArray(parsed.changes)
+          ? parsed.changes.slice(0, 20).map((c) => ({
+              field: String((c && c.field) || "信息").slice(0, 20),
+              from: String((c && c.from) || "").slice(0, 120),
+              to: String((c && c.to) || "").slice(0, 120),
+            }))
+          : [];
+        return { prompt: String(parsed.prompt).slice(0, 24000), changes, model, source: "ai" };
+      }
+      errors.push(model + ": empty changes (" + String(text || "").length + " chars)");
+      if (text && String(text).length > 40) {
+        // 模型说没有可替换信息：不编造，交给规则兜底
+      }
     } catch (e) {
-      lastErr = e;
+      clearTimeout(timer);
+      errors.push(model + ": " + ((e && (e.message || String(e))) || "unknown"));
     }
   }
-  if (!raw) {
-    console.error("[lunasol] replacer ai failed", (lastErr && (lastErr.message || String(lastErr))) || "unknown");
-    throw new HttpError(502, "AI 智能替换暂时不可用，请稍后再试或先用一键替换");
+  const dbg = errors.join(" | ") || "no models";
+
+  // 模型不可用或超时时退回本地规则，能识别的产品信息照常替换，不把失败甩给用户
+  const local = replacerAiFallback(prompt, product);
+  if (local) return { prompt: local.prompt, changes: local.changes, model: "local", source: "fallback" };
+  {
+    const err = new HttpError(502, "AI 智能替换暂时不可用，请稍后再试或先用一键替换");
+    err.debug = dbg.slice(0, 300);
+    throw err;
   }
-  const parsed = parseAiJson(raw);
-  if (!parsed || !parsed.prompt) throw new HttpError(502, "AI 返回的内容不完整，请重试");
-  const changes = Array.isArray(parsed.changes)
-    ? parsed.changes.slice(0, 20).map((c) => ({
-        field: String((c && c.field) || "信息").slice(0, 20),
-        from: String((c && c.from) || "").slice(0, 120),
-        to: String((c && c.to) || "").slice(0, 120),
-      }))
-    : [];
-  return { prompt: String(parsed.prompt).slice(0, 24000), changes, model: usedModel };
+}
+
+// 把模型返回的「片段替换」列表应用到原文：必须能在原文中唯一定位，找不到或匹配多处则跳过，绝不误改
+const REPLACER_FIELD_CANON = (() => {
+  const map = {};
+  const groups = {
+    产品名: ["产品名", "产品名称", "品名", "商品名", "product_name", "product name", "product", "product_title"],
+    品牌: ["品牌", "品牌名", "品牌名称", "brand", "brand_name", "brand name", "logo"],
+    规格: ["规格", "净含量", "净含量信息", "容量", "spec", "net_content", "net content", "size"],
+    核心卖点: ["核心卖点", "卖点", "卖点文案", "卖点词", "selling_point", "selling points", "selling_point_copy", "core_selling_points", "selling points copy", "highlight"],
+    包装材质: ["包装材质", "包装", "材质", "material", "package"],
+    主色: ["主色", "主色调", "颜色", "color", "colour"],
+    目标人群: ["目标人群", "人群", "受众", "audience", "target audience"],
+    场景: ["场景", "使用场景", "节日", "scene", "occasion"],
+    价格: ["价格", "售价", "price"],
+  };
+  for (const [canon, names] of Object.entries(groups)) {
+    map[canon.toLowerCase()] = canon;
+    for (const n of names) map[n.toLowerCase()] = canon;
+  }
+  return map;
+})();
+function canonReplacerField(raw) {
+  const key = String(raw || "").trim().toLowerCase();
+  if (REPLACER_FIELD_CANON[key]) return REPLACER_FIELD_CANON[key];
+  for (const [k, v] of Object.entries(REPLACER_FIELD_CANON)) {
+    if (key.includes(k)) return v;
+  }
+  return String(raw || "信息").slice(0, 20);
+}
+function applyReplacerEdits(prompt, edits) {
+  let out = prompt;
+  const changes = [];
+  for (const ed of edits.slice(0, 40)) {
+    const oldText = String((ed && ed.old) || "");
+    const newText = String((ed && ed.new) || "");
+    if (!oldText || !newText || oldText === newText || oldText.length > 200) continue;
+    const first = out.indexOf(oldText);
+    if (first === -1) continue;
+    if (out.indexOf(oldText, first + oldText.length) !== -1) continue; // 多处出现，无法确定位置，跳过
+    out = out.slice(0, first) + newText + out.slice(first + oldText.length);
+    changes.push({
+      field: canonReplacerField(ed && ed.field),
+      from: oldText.slice(0, 120),
+      to: newText.slice(0, 120),
+    });
+    if (changes.length >= 20) break;
+  }
+  return { prompt: out, changes };
+}
+
+// 浏览器端和 Worker 端共用的「字段名+旧值」规则兜底。只处理明显的产品信息写法，不动画面描述。
+const REPLACER_FALLBACK_PATTERNS = [
+  { field: "产品名", re: /(产品名|产品名称|品名|商品名)\s*(?:[：:]\s*)?(?:\[([^\]\n]*)\]|【([^】\n]*)】|\{([^}\n]*)\}|([A-Za-z0-9][A-Za-z0-9 .&+\-/]{0,23}))/g },
+  { field: "品牌", re: /(品牌(?:名|名称)?|logo)\s*(?:[：:]\s*)?(?:\[([^\]\n]*)\]|【([^】\n]*)】|\{([^}\n]*)\}|([A-Za-z0-9][A-Za-z0-9 .&+\-/]{0,23}))/g },
+  { field: "规格", re: /(规格|净含量|容量)\s*(?:[：:]\s*)?(?:\[([^\]\n]*)\]|【([^】\n]*)】|\{([^}\n]*)\}|([A-Za-z0-9][A-Za-z0-9 .&+\-/]{0,23}))/g },
+  { field: "核心卖点", re: /(核心卖点|卖点|亮点)\s*(?:[：:]\s*)?(?:\[([^\]\n]*)\]|【([^】\n]*)】|\{([^}\n]*)\}|([A-Za-z0-9][A-Za-z0-9 .&+\-/]{0,23}))/g },
+];
+
+function replacerAiFallback(prompt, product) {
+  let out = prompt;
+  const changes = [];
+  const record = (field, from, to) => {
+    if (!changes.some((c) => c.field === field && c.from === from && c.to === to)) changes.push({ field, from, to });
+  };
+  // 通用占位：[可替换产品名]、【可替换卖点文案】、【可替换净含量信息】等，按标签里的关键词映射字段
+  const generic = [
+    { field: "产品名", re: /[【\[{(]\s*(?:可替换)?\s*(?:产品名|产品名称|品名|商品名|英文副名|英文名)\s*[】\]})]/g },
+    { field: "品牌", re: /[【\[{(]\s*(?:可替换)?\s*品牌(?:名|名称)?\s*[】\]})]/g },
+    { field: "规格", re: /[【\[{(]\s*(?:可替换)?\s*(?:规格|净含量|含量|容量)\s*(?:信息|文案)?\s*[】\]})]/g },
+    { field: "核心卖点", re: /[【\[{(]\s*(?:可替换)?\s*(?:核心卖点|卖点|亮点)\s*(?:文案)?\s*[】\]})]/g },
+  ];
+  for (const { field, re } of generic) {
+    const val = String(product.fields[field] || "").trim();
+    if (!val) continue;
+    re.lastIndex = 0;
+    out = out.replace(re, (m) => {
+      if (field === "产品名" && /英文|副名/.test(m)) return m; // 英文名没有对应字段时保留
+      record(field, m, val);
+      return val;
+    });
+  }
+  // 「右下角品牌文字为LunaSol」「主体为某某产品」这类没有标签的空口写法
+  const brandVal = String(product.fields["品牌"] || "").trim();
+  if (brandVal) {
+    // 提示词里写死的 ASCII 旧品牌词（如右下角品牌文字为 LunaSol、品牌logo [LunaSol，…]）；只匹配 ASCII 词，不碰中文正文
+    const nameVal = String(product.fields["产品名"] || "").trim();
+    if (nameVal && !/[\u4e00-\u9fa5]/.test(nameVal)) {
+      const reWord = new RegExp("(?<![A-Za-z0-9])" + nameVal.replace(/[.*+?^${}()|[\]\\]/g, "\\$&") + "(?![A-Za-z0-9])", "g");
+      out = out.replace(reWord, (m) => {
+        record("产品名", m, nameVal);
+        return nameVal;
+      });
+    }
+    const reB = /(品牌(?:文字|名称|名|logo)?|logo)\s*(?:为|是|：|:\s*|(?=[A-Za-z]))([A-Za-z0-9][A-Za-z0-9 .&+\-/]{1,23})/g;
+    out = out.replace(reB, (m, label, old) => {
+      const cur = old.trim().replace(/[.。]+$/, "");
+      if (!cur || cur === brandVal || cur.includes(brandVal)) return m;
+      record("品牌", cur, brandVal);
+      return label + (label.startsWith("logo") ? "" : "为") + brandVal;
+    });
+  }
+  for (const { field, re } of REPLACER_FALLBACK_PATTERNS) {
+    const val = String(product.fields[field] || "").trim();
+    if (!val) continue;
+    re.lastIndex = 0;
+    out = out.replace(re, (m, label, b1, b2, b3, plain) => {
+      const bracket = b1 !== undefined ? ["[", b1, "]"] : b2 !== undefined ? ["【", b2, "】"] : b3 !== undefined ? ["{", b3, "}"] : null;
+      const cur = bracket ? bracket[1].trim() : String(plain || "").trim().replace(/[.。]+$/, "");
+      if (!cur || cur === val || cur.includes(val)) return m;
+      changes.push({ field, from: cur, to: val });
+      return label + (bracket ? bracket[0] + val + bracket[2] : val);
+    });
+  }
+  if (!changes.length) return null;
+  return { prompt: out, changes: changes.slice(0, 20) };
 }
 
 async function handleSendCode(request, env, scene = "login") {
