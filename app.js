@@ -3112,7 +3112,7 @@ const LEGAL_PAGES = {
       {
         h: "六、免责声明",
         ps: [
-          "替换器中的「AI 智能替换」为免费辅助功能，由第三方模型服务提供，受模型状态、网络与额度限制影响，可能暂时不可用、超时或结果不准确；此时可改用「一键替换」或直接编辑结果，本平台不对 AI 替换的可用性与准确性作出保证。",
+          "替换器中的「一键替换」为免费辅助工具，在本地按你填写的产品信息识别并替换提示词中的占位符、标注与关键词，结果可能因提示词写法不同而不完整或不准确；请在复制使用前自行核对并编辑，本平台不对替换结果的准确性作出保证。",
           "AI 生成结果受工具版本、模型、随机种子等因素影响，本平台不保证提示词在任何工具或版本下均能达到特定效果。",
           "因第三方 AI 工具停服、改版、故障，或不可抗力、网络中断、基础云服务异常导致的服务中断或效果差异，本平台不承担赔偿责任，但会尽力维护模板的可用性。",
           "在法律允许的范围内，本平台就相关订单对你承担的赔偿责任以你实际支付的金额为上限。",
@@ -3147,7 +3147,7 @@ const LEGAL_PAGES = {
           "账号信息：邮箱地址，用于接收登录验证码、密码重置邮件、订单与售后通知。",
           "验证码与登录安全信息：验证码哈希值、发送与校验时间、请求 IP 地址，以及登录密码的加盐哈希值（不可逆，不保存明文密码），用于身份验证、密码校验、频率限制与防刷风控。",
           "使用与交易信息：积分余额、解锁记录、收藏记录、订单号、商品名称、金额、支付状态、支付时间及支付宝交易号。",
-          "替换器产品档案：你在「替换器」中填写的产品名称、品牌、规格、核心卖点等产品信息。使用免费的规则替换时，未登录状态下这些信息仅保存在你本机浏览器、不会上传；登录后保存到你的账号用于跨设备同步。只有当你主动点击「AI 智能替换」时，所粘贴的提示词与当前产品信息才会发送给 Cloudflare Workers AI 模型服务，仅用于这次替换并返回结果。",
+          "替换器产品档案：你在「替换器」中填写的产品名称、品牌、规格、核心卖点等产品信息。未登录状态下这些信息仅保存在你本机浏览器、不会上传；登录后保存到你的账号用于跨设备同步。替换在你的浏览器本地完成，所粘贴的提示词不会上传到服务器。",
           "我们不会收集你的支付宝账号、银行卡号、支付密码等支付敏感信息，支付过程由支付宝按其隐私政策处理。",
           "本地存储：登录会话令牌保存在你浏览器的 localStorage 中，用于保持登录状态；我们不使用第三方广告 Cookie 或跨站追踪脚本。",
         ],
@@ -3379,12 +3379,24 @@ const RP_ACTIVE_KEY = "lunasol_products_active";
 const RP_FORM_FIELDS = [
   { label: "品牌", ph: "如：山野记" },
   { label: "规格", ph: "如：500g × 4 盒" },
-  { label: "核心卖点", ph: "如：六年根 / 礼盒装 / 可溯源" },
+  { label: "核心卖点", ph: "如：六年根、礼盒装、可溯源" },
   { label: "包装材质", ph: "如：烫金礼盒 + 植绒内衬" },
   { label: "主色", ph: "如：珊瑚红" },
   { label: "目标人群", ph: "如：25–45 岁送礼人群" },
   { label: "场景", ph: "如：春节送礼 / 高端滋补" },
   { label: "价格", ph: "如：礼盒装 398 元" },
+  // 以下是更细的产品信息：提示词里写得越具体，普通替换越准确
+  { label: "产品类型", ph: "如：养生茶礼盒 / 胶原蛋白饮" },
+  { label: "包装形态", ph: "如：抽屉礼盒 / 独立小袋 / 罐装" },
+  { label: "产品形态", ph: "如：条状小袋 / 圆形瓶装 / 固体块" },
+  { label: "口味口感", ph: "如：清润回甘、焦糖坚果香" },
+  { label: "成分功效", ph: "如：人参黄精、0 添加蔗糖、熬夜养气" },
+  { label: "产地溯源", ph: "如：长白山 6 年生、道地原产" },
+  { label: "使用方式", ph: "如：每日 1 袋，热水冲泡 3 分钟" },
+  { label: "人群禁忌", ph: "如：孕妇与婴幼儿不建议食用" },
+  { label: "品牌英文", ph: "如：SHANYE（选填）" },
+  { label: "专属文案", ph: "如：重点标语 / 首页钩子 / 节日祝福（会出现在提示词文案空位）" },
+  { label: "不想要", ph: "如：生图时不想出现的元素：人脸 / 塑料感 / 文字乱码" },
 ];
 const RP_FIELD_LABELS = ["产品名", ...RP_FORM_FIELDS.map((f) => f.label)];
 const RP_FIELD_ALIASES = {
@@ -3397,6 +3409,17 @@ const RP_FIELD_ALIASES = {
   目标人群: ["目标人群", "目标用户", "适用人群", "适合人群", "消费人群", "用户画像", "人群", "受众", "客群", "target audience", "audience"],
   场景: ["使用场景", "送礼场景", "消费场景", "营销节点", "场景", "节日", "节点", "occasion", "scene"],
   价格: ["券后价", "活动价", "到手价", "吊牌价", "零售价", "团购价", "价格带", "价格", "售价", "price"],
+  产品类型: ["产品类型", "品类", "类目", "商品类型", "product type", "category"],
+  包装形态: ["包装形态", "包装形式", "包装方式", "内包装", "外包装", "盒型", "袋型", "瓶型", "package form", "packaging"],
+  产品形态: ["产品形态", "产品形状", "形态", "形状", "条状", "颗粒", "液体", "固体", "凝胶", "form", "shape"],
+  口味口感: ["口味口感", "口感", "口味", "味道", "风味", "香气", "taste", "flavor"],
+  成分功效: ["成分功效", "成分", "配料", "功效", "作用", "特点", "特性", "ingredient", "benefit", "function"],
+  产地溯源: ["产地溯源", "产地", "原产地", "产区", "溯源", "来源", "origin", "source"],
+  使用方式: ["使用方式", "用法", "吃法", "食用方法", "冲泡方式", "冲泡", "用量", "usage", "how to use"],
+  人群禁忌: ["人群禁忌", "禁忌", "不适宜人群", "注意事项", "慎用", "warning", "caution"],
+  品牌英文: ["品牌英文", "英文品牌", "英文名", "英文副名", "english brand"],
+  专属文案: ["专属文案", "文案", "标语", "slogan", "广告语", "主标题", "副标题", "钩子文案", "活动标题", "卖点文案", "文案1", "文案2", "文案3", "文案4", "文案5"],
+  不想要: ["不想要", "不要出现", "禁用", "排除项", "避免", "不要", "negative"],
 };
 
 function rpEscRe(s) {
@@ -3415,8 +3438,6 @@ function rpS() {
       overrides: {},
       rules: [],
       result: null,
-      ai: null,
-      aiError: "",
       autoRun: false,
       cloud: "",
     };
@@ -3547,9 +3568,14 @@ function rpMatchField(raw, customLabels) {
 // ===== 智能识别 v2 =====
 // 提示词可以来自任何地方：既认 [产品名] / 【品牌】 这类占位符，也认「产品名 []」「品牌logo [LunaSol，…]」「规格：500g×4盒」这类真实写法
 const RP_SLOT_RE = /^(?:\[\s{0,12}\]|【\s{0,12}】|[（(]\s{0,12}[)）]|\{\s{0,12}\}|_{2,}|—{2,}|(?:待填|待补充|请填写?|填写|XXX|xxx|XX|xx)(?=$|[\s，,。；;、)\]】）]))/;
-const RP_VALUE_STOP_CHAR = /[，,、；;。\n\r]/;
+const RP_VALUE_STOP_CHAR = /[，,、；;。\n\r\]】）}]/;
 const RP_VALUE_BAD = /(?:替换|改成|改为|换成|填写|填入|保留|上传|不要|示例|例如)/;
 const RP_BRACKET_PAIRS = { "[": "]", "【": "】", "（": "）", "(": ")", "{": "}" };
+// 同一个字符既可能开括号也可能当闭括号（如「】」出现在「[品牌】」），所以用 code 判断显式括号
+const RP_OPEN_CHARS = new Set(["[", "【", "（", "(", "{"]);
+function rpIsOpenBracket(ch) {
+  return RP_OPEN_CHARS.has(ch);
+}
 
 function rpMatchSlot(text, pos) {
   const m = RP_SLOT_RE.exec(text.slice(pos, pos + 20));
@@ -3614,10 +3640,31 @@ function rpParseAfterLabel(text, pos, label, customLabels) {
   // 2) 括号里已有具体值，如「品牌logo [LunaSol，思源黑体小字左上角]」
   const open = text[p] || "";
   const close = RP_BRACKET_PAIRS[open];
-  if (close) {
+  if (close && !sep) {
     const closeIdx = text.indexOf(close, p + 1);
     if (closeIdx > p && closeIdx - p <= 44) {
       const inner = text.slice(p + 1, closeIdx);
+      // 括号里带冒号的「标签：旧值」写法（如【品类：旧茶礼盒】），只替换冒号后的值
+      const ci = inner.search(/[:：]/);
+      if (ci > 0) {
+        const pre = rpMatchField(inner.slice(0, ci), customLabels);
+        if (pre && inner.trim()) {
+          const tailRaw = inner.slice(ci + 1);
+          const tv = tailRaw.trim().split(/[，,、；;/|｜]/)[0].trim();
+          if (tv.length > 30) return null;
+          if (!tv) {
+            // 【包装：】冒号后为空：把冒号后当待填位置
+            const ins = p + 1 + ci + 1;
+            return { end: closeIdx + 1, matches: [{ start: ins, end: ins, mode: "insert", field: pre, raw: "", slotIndex: 0, slotCount: 1 }] };
+          }
+          if (tv.length <= 30 && !RP_VALUE_BAD.test(tv) && !rpMatchField(tv, customLabels)) {
+            const lead = tailRaw.indexOf(tv);
+            const vs = p + 1 + ci + 1 + lead;
+            return { end: closeIdx + 1, matches: [{ start: vs, end: vs + tv.length, mode: "value", field: pre, raw: tv }] };
+          }
+        }
+        return null;
+      }
       if (inner.trim()) {
         // 括号里本身是 [产品名] 这类占位符时交给显式占位符逻辑
         if (rpMatchField(inner.trim(), customLabels)) return null;
@@ -3717,6 +3764,37 @@ function rpScan(text, customLabels) {
     });
   }
   rpScanLabels(text, customLabels).forEach((x) => items.push(x));
+  // 1.1) 全角/半角括号里的旧值：只有对应的产品字段有值时，才把括号内容当成「旧值」替换（如【人脸】→ 你的禁用项）。
+  //      不盲改所有括号，避免把说明性文字改掉；只在值长度较短、无句读时处理。
+  // 1.5) 自由文案类占位：【早上好】【新鲜】这类没有字段名、也不是标签的空括号——按先后顺序对应产品档案里的「专属文案」
+  //      如果提示词里没有任何「专属文案」相关标签，才把这类未知括号当作文案处理，避免误伤 [参考图]、[尺寸] 等说明
+  const hasCopyLabel = /(专属文案|钩子文案|标语|广告语|slogan|主标题|副标题|活动标题|卖点文案|卖点词|文案[0-9一二三四五六七八九十])/i.test(text);
+  if (hasCopyLabel) {
+    const bracketRe = /\[\s*([^\[\]\n]{1,12}?)\s*\]|【\s*([^【】\n]{1,12}?)\s*】|\{\{\s*([^{}\n]{1,12}?)\s*\}\}|\{\s*([^{}\n]{1,12}?)\s*\}/g;
+    const copySlots = [];
+    let cm;
+    while ((cm = bracketRe.exec(text))) {
+      const inner = String(cm[1] != null ? cm[1] : cm[2] != null ? cm[2] : cm[3] != null ? cm[3] : cm[4] || "").trim();
+      if (!inner) continue;
+      // 已被字段匹配的跳过
+      if (rpMatchField(inner, customLabels)) continue;
+      if (items.some((it) => cm.index >= it.start && cm.index < it.end)) continue;
+      if (!/[\u4e00-\u9fa5]/.test(inner)) continue;
+      if (/[:：]/.test(inner)) continue;
+      copySlots.push({ start: cm.index, end: cm.index + cm[0].length, raw: cm[0] });
+    }
+    copySlots.forEach((cs, i) => {
+      items.push({
+        start: cs.start,
+        end: cs.end,
+        mode: "slot",
+        field: "专属文案",
+        raw: cs.raw,
+        slotIndex: i,
+        slotCount: copySlots.length,
+      });
+    });
+  }
   // 去重叠：先到先得，起点相同时取更长的那段
   items.sort((a, b) => a.start - b.start || b.end - a.end || (b.mode === "slot") - (a.mode === "slot"));
   const kept = [];
@@ -3823,7 +3901,10 @@ function rpApply(tokens, values, rules) {
     segs.push({ text: out, hit: true });
     if (!used.includes(field)) used.push(field);
   }
-  return { segs, missing, used };
+  // 统计未被识别的空括号占位（如 []、【】、( )），提示用户手动处理
+  const plainOut = segs.map((x) => x.text).join("");
+  const unknownEmpty = (plainOut.match(/\[\s*\]|【\s*】|\(\s*\)|（\s*）/g) || []).length;
+  return { segs, missing, used, unknownEmpty };
 }
 function rpSegHtml(segs) {
   return (segs || []).map((s) => (s.hit ? `<mark class="rp-mark">${esc(s.text)}</mark>` : esc(s.text))).join("");
@@ -3875,7 +3956,7 @@ function rpRender() {
       <div>
         <span class="eyebrow small"><span class="dot"></span>${ico("sparkle")} 免费工具 · 无需登录</span>
         <h1>提示词替换器</h1>
-        <p>把你的产品信息存一次，任何来源的提示词粘贴进来，自动找出产品信息换成你的，或交给 AI 智能识别。</p>
+        <p>把你的产品信息存一次，任何来源的提示词粘贴进来，自动找出产品信息换成你的。</p>
       </div>
     </div>
     <div class="rp-layout">
@@ -3897,8 +3978,7 @@ function rpRender() {
           <div class="rp-input-foot">
             <span class="rp-source-line"><span class="rp-source">${r.source ? esc(r.source) : p ? `当前使用产品：${esc(p.name)}` : "先在左侧新建一个产品"}</span><button type="button" class="rp-linkbtn" onclick="rpClear()">清空</button></span>
             <div class="rp-input-acts">
-              <button type="button" class="btn btn-ghost" onclick="rpRunAi()">${ico("sparkle")} AI 智能替换</button>
-              <button type="button" class="btn btn-primary" onclick="rpRun()">一键替换</button>
+              <button type="button" class="btn btn-primary btn-wide" onclick="rpRun()">${ico("sparkle")} 一键替换</button>
             </div>
           </div>
         </div>
@@ -3926,87 +4006,11 @@ function rpMissingHtml() {
   if (!miss.length) return "";
   return `<p class="rp-missing-tip">${ico("alert")} <span>还有 ${miss.length} 个字段待填写：${miss.map(esc).join("、")}。可以直接在上方补填，未补的保留原占位符。</span></p>`;
 }
-function rpAiSegs(text, changes) {
-  let segs = [{ text: String(text || ""), hit: false }];
-  const tos = Array.from(
-    new Set(
-      (changes || [])
-        .map((c) => String((c && c.to) || "").trim())
-        .filter((x) => x.length >= 1 && x.length <= 60),
-    ),
-  ).sort((a, b) => b.length - a.length);
-  for (const to of tos) {
-    const re = new RegExp(rpEscRe(to), "g");
-    const next = [];
-    for (const seg of segs) {
-      if (seg.hit) {
-        next.push(seg);
-        continue;
-      }
-      let last = 0;
-      let m;
-      while ((m = re.exec(seg.text))) {
-        if (m.index > last) next.push({ text: seg.text.slice(last, m.index), hit: false });
-        next.push({ text: to, hit: true });
-        last = m.index + to.length;
-        if (!to.length) re.lastIndex++;
-      }
-      if (last < seg.text.length) next.push({ text: seg.text.slice(last), hit: false });
-    }
-    segs = next;
-  }
-  return segs.filter((x) => x.text);
-}
-function rpAiHtml() {
-  const r = rpS();
-  const ai = r.ai;
-  if (!ai) return "";
-  if (ai.status === "loading") {
-    return `<div class="rp-ai rp-ai-loading">
-      <div class="rp-ai-head"><h3>${ico("sparkle")} AI 智能替换</h3><span class="rp-ai-tag">正在通读提示词…</span></div>
-      <p class="rp-ai-status">正在找出提示词里产品信息该换的位置，通常几秒钟就好。</p>
-    </div>`;
-  }
-  const changes = ai.changes || [];
-  const chips = changes.length
-    ? `<div class="rp-ai-changes">${changes
-        .map(
-          (c) =>
-            `<span class="rp-ai-chip"><b>${esc(c.field || "信息")}</b>${
-              c.from ? `<s>${esc(c.from)}</s>` : ""
-            }<i>→</i>${esc(c.to || "")}</span>`,
-        )
-        .join("")}</div>`
-    : ai.source === "fallback"
-      ? ""
-      : `<p class="rp-note">${ico("info")}<span>AI 看完了这段提示词，没有找到需要替换的产品信息（可能它本身就是一段通用风格描述，或产品档案里还没有对应内容）。</span></p>`;
-  return `<div class="rp-ai">
-    <div class="rp-ai-head">
-      <h3>${ico("sparkle")} ${ai.source === "fallback" ? "已按规则完成替换" : "AI 智能替换结果"}</h3>
-      <button type="button" class="btn btn-ghost btn-sm" onclick="rpCopyAi()">${ico("copy")} 复制结果</button>
-    </div>
-    ${ai.source === "fallback" ? `<p class="rp-note">${ico("info")}<span>AI 暂时没连上，已自动改用规则替换，结果可以直接编辑后使用。</span></p>` : ""}
-    ${chips}
-    <div class="rp-output rp-editable" id="rp-ai-output" contenteditable="true" spellcheck="false" data-placeholder="在此直接修改替换结果" oninput="rpOnAiEdit(this)" onblur="rpOnAiEdit(this)">${rpSegHtml(rpAiSegs(ai.text, changes))}</div>
-    <p class="rp-note rp-note-soft">${ico("info")}<span>橙色为已替换内容，上方结果可直接点击修改；AI 只替换产品相关的信息，其余画面描述、风格与排除项保持原文，生成前建议再核对一遍。</span></p>
-  </div>`;
-}
-function rpOnAiEdit(el) {
-  const r = rpS();
-  if (!r.ai) return;
-  r.ai.text = String(el.innerText || "").replace(/\u00a0/g, " ");
-  if (r.ai.status !== "done") r.ai.status = "done";
-}
 function rpResultHtml() {
   const r = rpS();
   if (!r.result) {
     return `<div class="rp-card-head"><h2><span class="rp-step">2</span>替换结果</h2></div>
-      <div class="rp-placeholder">${ico("sparkle")}<p>粘贴提示词后点击「一键替换」或「AI 智能替换」，这里会显示替换好的提示词，改动的部分会高亮显示，也可以直接编辑。</p></div>`;
-  }
-  if (r.ai && (r.ai.status === "loading" || r.ai.status === "done")) {
-    return `<div class="rp-card-head"><h2><span class="rp-step">2</span>替换结果</h2>${
-      r.ai.status === "done" ? `<button type="button" class="btn btn-ghost btn-sm" onclick="rpCopyAi()">${ico("copy")} 复制结果</button>` : ""
-    }</div>${rpAiHtml()}`;
+      <div class="rp-placeholder">${ico("sparkle")}<p>粘贴提示词后点击「一键替换」，这里会显示替换好的提示词，改动的部分会高亮显示，也可以直接编辑。</p></div>`;
   }
   const fieldInputs = r.fields
     .map((f) => {
@@ -4029,7 +4033,7 @@ function rpResultHtml() {
     }
     ${
       noHit
-        ? `<p class="rp-note">${ico("info")}<span>没在这条提示词里识别到产品信息——它既没有 <code>[产品名]</code> 这类占位符，也没写「产品名 []」「品牌：XX」「规格：XX」这类标注。可以直接点上方 <b>AI 智能替换</b>，或在产品档案里设置「关键词替换」。</span></p>`
+        ? `<p class="rp-note">${ico("info")}<span>没在这条提示词里识别到产品信息——它既没有 <code>[产品名]</code> 这类占位符，也没写「产品名 []」「品牌：XX」「规格：XX」这类标注。可以在产品档案里设置「关键词替换」（如 <code>旧品牌=你的品牌</code>），再到结果里手动改一下。</span></p>`
         : ""
     }
     <div class="rp-missing" id="rp-missing">${rpMissingHtml()}</div>
@@ -4040,7 +4044,8 @@ function rpResultHtml() {
         : `<div class="rp-output rp-editable" id="rp-output" contenteditable="true" spellcheck="false" data-placeholder="在此直接修改替换结果" oninput="rpOnOutputEdit(this)">${rpSegHtml(r.result.segs)}</div>
            <p class="rp-note rp-note-soft">${ico("info")}<span>橙色为已替换内容，结果可以直接点击修改；未填写的字段保留原占位符，不会悄悄删掉信息。生成前记得全部补齐。</span></p>`
     }
-    ${r.aiError ? `<p class="rp-note rp-ai-err">${ico("alert")}<span>${esc(r.aiError)}</span></p>` : ""}`;
+    ${r.result.unknownEmpty ? `<p class="rp-note rp-note-warn">${ico("alert")}<span>提示词里还有 ${r.result.unknownEmpty} 处空括号（<code>[]</code>、<code>【】</code> 这类）没有识别到对应的产品字段，已原样保留；可以直接在结果里点进去补上，或在产品档案里用「关键词替换」。</span></p>` : ""}
+`;
 }
 function rpPaintResult() {
   const box = $("#rp-result");
@@ -4082,8 +4087,6 @@ function rpRun(silent = false) {
   }
   r.autoRun = true;
   r.overrides = {};
-  r.ai = null;
-  r.aiError = "";
   r.editing = false;
   const scanned = rpScan(text, rpCustomLabels(p));
   r.tokens = scanned.tokens;
@@ -4160,53 +4163,6 @@ function rpCopy() {
   const text = r.editing && edit ? edit.value : out ? String(out.innerText || "") : rpPlain(r.result.segs);
   copyToClipboard(text, () => toast("已复制替换后的提示词", "ok"));
 }
-async function rpRunAi() {
-  const r = rpS();
-  const ta = $("#rp-prompt");
-  if (ta) r.prompt = ta.value;
-  const text = String(r.prompt || "");
-  if (!text.trim()) return toast("请先粘贴提示词", "warn");
-  if (r.ai && r.ai.status === "loading") return;
-  const p = rpCurrentProduct();
-  if (!p) return toast("先新建一个产品，填好产品信息", "warn");
-  if (text.length > 6000) return toast("提示词超过 6000 字，请分段再替换", "warn");
-  if (!r.result) {
-    rpRun(true);
-    if (!r.result) return;
-  }
-  const values = rpValues();
-  const fields = {};
-  RP_FIELD_LABELS.forEach((f) => {
-    if (values[f]) fields[f] = values[f];
-  });
-  rpCustomLabels(p).forEach((c) => {
-    if (values[c]) fields[c] = values[c];
-  });
-  r.ai = { status: "loading" };
-  rpPaintResult();
-  try {
-    const res = await api("/api/replacer/ai", { method: "POST", body: { prompt: text, product: { name: p.name, fields } } });
-    const out = String((res && res.prompt) || "");
-    if (!out.trim()) throw new Error("AI 没有返回内容");
-    r.ai = {
-      status: "done",
-      text: out,
-      changes: Array.isArray(res.changes) ? res.changes.slice(0, 20) : [],
-      source: res.source === "fallback" ? "fallback" : "ai",
-    };
-    r.aiError = "";
-    toast(r.ai.source === "fallback" ? "AI 暂时繁忙，已用规则完成替换，请核对结果" : "AI 替换好了，请核对结果", "ok");
-  } catch (e) {
-    r.ai = null;
-    r.aiError = "AI 智能替换这次没有成功（" + ((e && e.message) || "网络异常") + "）。上面的一键替换结果仍然可以直接编辑使用，稍后也可以再点「AI 智能替换」重试。";
-  }
-  rpPaintResult();
-}
-function rpCopyAi() {
-  const r = rpS();
-  if (!r.ai || r.ai.status !== "done" || !r.ai.text) return toast("还没有可复制的结果", "warn");
-  copyToClipboard(r.ai.text, () => toast("已复制 AI 替换后的提示词", "ok"));
-}
 function rpClear() {
   const r = rpS();
   r.prompt = "";
@@ -4217,8 +4173,6 @@ function rpClear() {
   r.values = {};
   r.overrides = {};
   r.rules = [];
-  r.ai = null;
-  r.aiError = "";
   r.autoRun = false;
   rpRender();
 }
@@ -4227,7 +4181,6 @@ function rpPick(id) {
   if (r.activeId === id || !r.products.some((p) => p.id === id)) return;
   r.activeId = id;
   r.overrides = {};
-  r.ai = null;
   rpStoreLocal();
   rpRender();
   if (r.autoRun && r.prompt) rpRun(true);
@@ -4263,7 +4216,7 @@ function rpEditProduct(id) {
             ${formHtml}
             <label class="field span-2"><span>关键词替换 <small class="field-hint">可选 · 每行一条：原词=替换词</small></span><textarea data-rpf="关键词替换" rows="3" placeholder="人参=西洋参&#10;长白山=云南">${esc(f["关键词替换"] || "")}</textarea></label>
           </div>
-          <p class="rp-form-hint">产品名、品牌、规格等字段用于替换提示词里的 <code>[产品名]</code>、<code>[品牌]</code>、<code>[规格]</code>；关键词替换用于提示词里写死了别的产品词时的兜底。</p>
+          <p class="rp-form-hint">填得越全，替换越准：提示词里的 <code>[产品名]</code>、<code>[品牌]</code>、<code>[规格]</code>、<code>【卖点】</code>、<code>【文案】</code>、<code>【包装】</code> 等都会自动匹配；未填的字段保留原占位符。关键词替换用于提示词里写死的旧词兜底。</p>
         </div>
         <div class="rp-modal-foot">
           ${editing ? `<button type="button" class="btn btn-ghost rp-del" onclick="rpDeleteProduct('${esc(editing.id)}', true)">删除</button>` : ""}
@@ -4405,7 +4358,6 @@ async function replacePage(q) {
   r.values = {};
   r.overrides = {};
   r.rules = [];
-  r.ai = null;
   r.source = "";
   const tplId = q && q.get("tpl");
   rpRender();
