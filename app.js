@@ -159,6 +159,7 @@ function updateNav() {
   else if (seg[0] === "admin") key = "admin";
   else if (seg[0] === "about") key = "about";
   else if (seg[0] === "replace") key = "replace";
+  else if (seg[0] === "create") key = "create";
   document.querySelectorAll(".nav a[data-nav]").forEach((a) => {
     a.classList.toggle("active", a.dataset.nav === key);
   });
@@ -1845,25 +1846,26 @@ function startOrderPoll(id) {
 /* ---------------- 后台管理 ---------------- */
 
 function adminNotice(msg) {
-  setTitle("后台管理");
+  setTitle("管理后台");
   state.routeSeq++;
-  $("#app").innerHTML = `<div class="empty-card"><div class="empty-icon">${ico("shield")}</div><h2>后台管理</h2><p>${esc(
+  $("#app").innerHTML = `<div class="empty-card"><div class="empty-icon">${ico("shield")}</div><h2>管理后台</h2><p>${esc(
     msg,
   )}</p><a class="btn btn-primary" href="${esc(loginHref("#/admin"))}">用管理员邮箱登录</a></div>`;
 }
 async function admin() {
   const seq = ++state.routeSeq;
-  setTitle("后台管理");
+  setTitle("管理后台");
   if (!state.user) return adminNotice("请先使用管理员邮箱登录");
   if (!state.user.isAdmin) return adminNotice(`当前账号（${state.user.email}）无管理员权限`);
   const prev = state.admin || {};
   if (!state.admin) $("#app").innerHTML = loadingBlock("加载后台数据…");
   try {
-    const [tplRes, catRes, ordRes, userRes, catalog] = await Promise.all([
+    const [tplRes, catRes, ordRes, userRes, subRes, catalog] = await Promise.all([
       api("/api/admin/templates"),
       api("/api/admin/categories"),
       api("/api/admin/orders"),
       api("/api/admin/users"),
+      api("/api/admin/submissions"),
       api("/api/catalog"),
     ]);
     if (seq !== state.routeSeq) return;
@@ -1874,6 +1876,8 @@ async function admin() {
       orders: ordRes.orders,
       users: userRes.users || [],
       userSummary: userRes.summary || null,
+      submissions: (subRes && subRes.submissions) || [],
+      subFilter: prev.subFilter || "pending",
       tab: prev.tab || "templates",
       editingTpl: null,
       editingCat: null,
@@ -1916,7 +1920,7 @@ function renderAdmin() {
   const userCount = (userSummary && userSummary.total) || users.length;
   $("#app").innerHTML = `
   <div class="page-head admin-head">
-    <div><span class="eyebrow small"><span class="dot"></span>Admin Console</span><h1>内容后台</h1><p>管理员 ${esc(
+    <div><span class="eyebrow small"><span class="dot"></span>Admin Console</span><h1>管理后台</h1><p>管理员 ${esc(
       state.user.email,
     )} · 模板发布、注册用户、分类与订单管理</p></div>
     <div class="admin-head-actions">
@@ -1935,6 +1939,7 @@ function renderAdmin() {
     <button type="button" role="tab" class="${tab === "users" ? "on" : ""}" onclick="setAdminTab('users')">${ico("user")} 用户管理<span class="tab-count">${userCount}</span></button>
     <button type="button" role="tab" class="${tab === "categories" ? "on" : ""}" onclick="setAdminTab('categories')">${ico("sparkle")} 分类管理<span class="tab-count">${categories.length}</span></button>
     <button type="button" role="tab" class="${tab === "orders" ? "on" : ""}" onclick="setAdminTab('orders')">${ico("clock")} 订单管理<span class="tab-count">${orders.length}</span></button>
+    <button type="button" role="tab" class="${tab === "submissions" ? "on" : ""}" onclick="setAdminTab('submissions')">${ico("upload")} 共创审核<span class="tab-count">${(state.admin.submissions || []).filter((x) => x.status === "pending").length}</span></button>
   </div>
   ${
     tab === "templates"
@@ -1968,7 +1973,9 @@ function renderAdmin() {
     </section>
     <section class="admin-panel" id="cat-editor">${catEditorHtml()}</section>
   </div>`
-          : orderTabHtml()
+          : tab === "submissions"
+            ? subTabHtml()
+            : orderTabHtml()
   }`;
 }
 
@@ -2715,6 +2722,125 @@ function refreshCatViews() {
 }
 
 /* ---- 订单管理 ---- */
+
+function setSubFilter(f) {
+  if (!state.admin) return;
+  state.admin.subFilter = f;
+  renderAdmin();
+}
+function subTabHtml() {
+  const a = state.admin;
+  const all = a.submissions || [];
+  const f = a.subFilter || "pending";
+  const list = f === "all" ? all : all.filter((x) => x.status === f);
+  const count = (st) => all.filter((x) => x.status === st).length;
+  const filters = [
+    ["pending", "待审核"],
+    ["approved", "已通过"],
+    ["rejected", "未通过"],
+    ["all", "全部"],
+  ];
+  return `<div class="admin-panel">
+    <div class="panel-head">
+      <div><h3>共创审核</h3><p>设计师在「共创」页提交的模板 · 通过后按 50–100 积分发放，积分立即到账</p></div>
+      <div style="display:flex;gap:6px;flex-wrap:wrap">
+        ${filters
+          .map(
+            ([k, label]) =>
+              `<button type="button" class="btn btn-sm ${f === k ? "btn-dark" : "btn-ghost"}" onclick="setSubFilter('${k}')">${label} ${
+                k === "all" ? all.length : count(k)
+              }</button>`,
+          )
+          .join("")}
+      </div>
+    </div>
+    ${
+      !list.length
+        ? `<div class="cr-empty">这里还没有${f === "pending" ? "待审核" : f === "approved" ? "已通过" : f === "rejected" ? "未通过" : ""}的投稿</div>`
+        : list
+            .map(
+              (x) => `<div class="cr-sub" style="margin-bottom:14px">
+        <div class="cr-sub-head">
+          <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap"><strong>${esc(x.title)}</strong>${crStatusBadge(x.status)}</div>
+          <span class="rp-head-hint">${esc(x.userEmail || "")}${x.userName ? `（${esc(x.userName)}）` : ""} · ${esc(fmtDateTime(x.createdAt))}</span>
+        </div>
+        <p class="cr-sub-meta">${esc(x.catName || x.cat || "未分类")} · ${x.items.length} 张图${x.ratio ? ` · ${esc(x.ratio)}` : ""}${x.tags && x.tags.length ? ` · #${x.tags.map(esc).join(" #")}` : ""}</p>
+        ${x.note ? `<p class="cr-sub-meta">补充说明：${esc(x.note)}</p>` : ""}
+        ${x.status === "rejected" && x.rejectReason ? `<p class="cr-reject">驳回理由：${esc(x.rejectReason)}</p>` : ""}
+        ${x.status === "approved" ? `<p class="cr-sub-meta">已发放 <b>${x.pointsAwarded}</b> 积分 · 审核人 ${esc(x.reviewedBy || "")}</p>` : ""}
+        <div class="cr-sub-items">${(x.items || []).map((it) => `<a href="${esc(mediaUrl(it.image))}" target="_blank" rel="noopener"><img src="${esc(mediaUrl(it.image))}" alt="" loading="lazy"></a>`).join("")}</div>
+        <details style="margin-top:10px">
+          <summary style="cursor:pointer;font-size:12.5px;font-weight:600;color:var(--brand-dark)">展开查看每条图片与提示词</summary>
+          <div style="display:flex;flex-direction:column;gap:10px;margin-top:10px">
+            ${(x.items || [])
+              .map(
+                (it, i) => `<div style="border:1px solid var(--line);border-radius:12px;padding:10px;display:grid;grid-template-columns:88px minmax(0,1fr);gap:10px">
+              <img src="${esc(mediaUrl(it.image))}" alt="" style="width:88px;height:88px;object-fit:cover;border-radius:8px" loading="lazy">
+              <div style="min-width:0;font-size:12.5px;line-height:1.7">
+                <div style="font-weight:700">${i + 1}. ${esc(it.title || "未命名")}</div>
+                <div style="color:var(--ink-2);white-space:pre-wrap">中文：${esc(it.promptZh || "")}</div>
+                ${it.promptEn ? `<div style="color:var(--muted);white-space:pre-wrap">英文：${esc(it.promptEn)}</div>` : ""}
+                ${it.params ? `<div style="color:var(--muted)">参数：${esc(it.params)}</div>` : ""}
+                ${it.tips ? `<div style="color:var(--muted)">技巧：${esc(it.tips)}</div>` : ""}
+              </div>
+            </div>`,
+              )
+              .join("")}
+          </div>
+        </details>
+        ${
+          x.status === "pending"
+            ? `<div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-top:12px;padding-top:12px;border-top:1px dashed var(--line)">
+          <label class="field" style="margin:0;max-width:128px"><span>奖励积分（50–100）</span><input id="sub-points-${x.id}" type="number" min="50" max="100" step="5" value="80"></label>
+          <button type="button" class="btn btn-primary btn-sm" onclick="adminApproveSub(${x.id})">通过并发积分</button>
+          <input id="sub-reason-${x.id}" class="cr-reason-input" maxlength="300" placeholder="不通过理由（驳回时填）" style="flex:1 1 200px;min-width:160px;height:36px;border:1px solid var(--line-strong);border-radius:10px;padding:0 10px;font:inherit;font-size:13px">
+          <button type="button" class="btn btn-ghost btn-sm" style="color:#b42318" onclick="adminRejectSub(${x.id})">驳回</button>
+        </div>`
+            : ""
+        }
+      </div>`,
+            )
+            .join("")
+    }
+  </div>`;
+}
+async function adminApproveSub(id) {
+  const inp = $(`#sub-points-${id}`);
+  const points = Number(inp && inp.value);
+  if (!Number.isInteger(points) || points < 50 || points > 100) return toast("奖励积分需为 50–100 的整数", "err");
+  if (state.admin.subBusy) return;
+  state.admin.subBusy = true;
+  try {
+    await api("/api/admin/submissions/review", { method: "POST", body: { id, action: "approve", points } });
+    toast(`已通过，已发放 ${points} 积分`, "ok");
+    await adminReloadSubs();
+  } catch (e) {
+    toast(e.message, "err");
+  } finally {
+    state.admin.subBusy = false;
+  }
+}
+async function adminRejectSub(id) {
+  const inp = $(`#sub-reason-${id}`);
+  const reason = String((inp && inp.value) || "").trim() || "内容不符合投稿要求，请完善后重新提交";
+  if (state.admin.subBusy) return;
+  state.admin.subBusy = true;
+  try {
+    await api("/api/admin/submissions/review", { method: "POST", body: { id, action: "reject", reason } });
+    toast("已驳回", "ok");
+    await adminReloadSubs();
+  } catch (e) {
+    toast(e.message, "err");
+  } finally {
+    state.admin.subBusy = false;
+  }
+}
+async function adminReloadSubs() {
+  if (!state.admin) return;
+  const res = await api("/api/admin/submissions");
+  state.admin.submissions = (res && res.submissions) || [];
+  renderAdmin();
+}
 
 function orderTabHtml() {
   const { orders, orderQuery, orderStatus } = state.admin;
@@ -3906,6 +4032,7 @@ function rpRender() {
         <h1>提示词替换器</h1>
         <p>把你的产品信息存一次，任何来源的提示词粘贴进来，自动找出产品信息换成你的。</p>
       </div>
+      <a class="btn btn-ghost btn-sm rp-create-link" href="#/create">${ico("sparkle")} 有模板？投稿到共创换积分 →</a>
     </div>
     <div class="rp-layout">
       <aside class="rp-side">
@@ -4313,6 +4440,283 @@ async function replacePage(q) {
   if (state.user && state.token) rpCloudSync();
 }
 
+/* ---------------- 共创：提交模板，审核通过得积分 ---------------- */
+
+function crS() {
+  if (!state.creator) {
+    state.creator = { subs: null, loadingSubs: false, items: [crBlankItem()], cat: "", ratio: "", tags: "", note: "", submitting: false, uploading: 0 };
+  }
+  return state.creator;
+}
+function crBlankItem() {
+  return { title: "", image: "", promptZh: "", promptEn: "", params: "", tips: "" };
+}
+function crDraft() {
+  return {
+    title: ($("#cr-title")?.value || "").trim(),
+    cat: $("#cr-cat")?.value || "",
+    ratio: $("#cr-ratio")?.value || "",
+    tags: $("#cr-tags")?.value || "",
+    note: $("#cr-note")?.value || "",
+    items: [...document.querySelectorAll("#cr-items .cr-item")].map((el) => ({
+      title: (el.querySelector(".cr-i-title")?.value || "").trim(),
+      image: (el.querySelector(".cr-i-image")?.value || "").trim(),
+      promptZh: el.querySelector(".cr-i-zh")?.value || "",
+      promptEn: el.querySelector(".cr-i-en")?.value || "",
+      params: el.querySelector(".cr-i-params")?.value || "",
+      tips: el.querySelector(".cr-i-tips")?.value || "",
+    })),
+  };
+}
+function crStatusBadge(st) {
+  const map = { pending: ["待审核", "pending"], approved: ["已通过", "approved"], rejected: ["未通过", "rejected"] };
+  const [label, cls] = map[st] || map.pending;
+  return `<span class="cr-status ${cls}">${label}</span>`;
+}
+function crSubsHtml() {
+  const c = crS();
+  if (c.loadingSubs && c.subs === null) return `<div class="cr-empty">正在加载你的投稿…</div>`;
+  const list = c.subs || [];
+  if (!list.length) return `<div class="cr-empty">还没有提交过模板。提交一套经过你验证的作品，审核通过可获得 50–100 积分。</div>`;
+  return list
+    .map(
+      (s) => `<div class="cr-sub">
+        <div class="cr-sub-head"><strong>${esc(s.title)}</strong>${crStatusBadge(s.status)}</div>
+        <p class="cr-sub-meta">${esc(s.catName || s.cat || "未分类")} · ${s.items.length} 张图${s.ratio ? ` · ${esc(s.ratio)}` : ""} · ${fmtDateTime(s.createdAt)}${
+          s.status === "approved" ? ` · 获得 <b>${s.pointsAwarded}</b> 积分` : ""
+        }</p>
+        ${s.status === "rejected" && s.rejectReason ? `<p class="cr-reject">未通过原因：${esc(s.rejectReason)}</p>` : ""}
+        ${s.items.length ? `<div class="cr-sub-items">${s.items.slice(0, 8).map((it) => `<img src="${esc(mediaUrl(it.image))}" alt="" loading="lazy">`).join("")}</div>` : ""}
+      </div>`,
+    )
+    .join("");
+}
+function fmtDateTime(ms) {
+  if (!ms) return "";
+  const d = new Date(Number(ms));
+  if (Number.isNaN(d.getTime())) return "";
+  const p = (n) => String(n).padStart(2, "0");
+  return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}`;
+}
+function crItemHtml(it, i) {
+  const src = mediaUrl(it.image || "");
+  return `<div class="cr-item" data-cr-item>
+    <div class="cr-item-head">
+      <strong>条目 ${String(i + 1).padStart(2, "0")}</strong>
+      <button type="button" class="btn btn-ghost btn-xs" onclick="crRemoveItem(this)">${ico("trash")} 删除</button>
+    </div>
+    <div class="cr-item-grid">
+      <div>
+        <div class="cr-img">${src ? `<img src="${esc(src)}" alt="条目图片预览">` : "<span>暂无图片</span>"}</div>
+        <div class="cr-img-ops">
+          <input type="file" class="cr-i-file" accept="image/jpeg,image/png,image/webp,image/gif,image/avif" hidden onchange="crUploadItem(this)">
+          <button type="button" class="btn btn-ghost btn-sm" onclick="this.closest('.cr-item').querySelector('.cr-i-file').click()">${ico("upload")} 上传图片</button>
+          <input class="cr-i-image" maxlength="500" placeholder="或粘贴图片链接 https://…" value="${esc(it.image || "")}" oninput="crSyncImage(this)" aria-label="条目图片地址">
+        </div>
+      </div>
+      <div class="cr-fields">
+        <label class="field"><span>小标题（可选）</span><input class="cr-i-title" maxlength="60" placeholder="如：封面屏 / 卖点图" value="${esc(it.title || "")}"></label>
+        <label class="field"><span>中文提示词 <em>*</em></span><textarea class="cr-i-zh" maxlength="20000" rows="4" placeholder="这张图对应的中文提示词">${esc(it.promptZh || "")}</textarea></label>
+        <label class="field"><span>英文提示词（可选）</span><textarea class="cr-i-en" maxlength="20000" rows="2" placeholder="这张图对应的英文提示词">${esc(it.promptEn || "")}</textarea></label>
+        <label class="field"><span>参数建议（可选）</span><input class="cr-i-params" maxlength="5000" placeholder="如：比例 1:1 / 写实摄影 / 柔和光影" value="${esc(it.params || "")}"></label>
+        <label class="field"><span>使用技巧（可选）</span><input class="cr-i-tips" maxlength="5000" placeholder="如：主体留白、替换品牌位后再生成" value="${esc(it.tips || "")}"></label>
+      </div>
+    </div>
+  </div>`;
+}
+function crWriteItems() {
+  const c = crS();
+  const box = $("#cr-items");
+  if (!box) return;
+  const list = c.items.length ? c.items : [crBlankItem()];
+  box.innerHTML = list.map(crItemHtml).join("");
+}
+function crSyncImage(inp) {
+  const cell = inp.closest(".cr-item").querySelector(".cr-img");
+  const v = String(inp.value || "").trim();
+  cell.innerHTML = v ? `<img src="${esc(mediaUrl(v))}" alt="">` : "<span>暂无图片</span>";
+}
+async function crUploadItem(input) {
+  const file = input && input.files && input.files[0];
+  if (input) input.value = "";
+  if (!file) return;
+  if (!COVER_TYPES.includes(file.type)) return toast("仅支持 JPG / PNG / WebP / GIF / AVIF 图片", "err");
+  if (file.size > COVER_MAX_BYTES) return toast("图片不能超过 5MB", "err");
+  if (!state.user) {
+    toast("请先登录再上传图片", "warn");
+    goLogin("#/create");
+    return;
+  }
+  const item = input.closest(".cr-item");
+  const urlInput = item && item.querySelector(".cr-i-image");
+  const btn = item && item.querySelector(".cr-img-ops .btn");
+  if (btn) btn.disabled = true;
+  const fd = new FormData();
+  fd.append("file", file);
+  try {
+    const res = await api("/api/creator/upload", { method: "POST", body: fd });
+    if (urlInput) urlInput.value = res.url;
+    if (item) item.querySelector(".cr-img").innerHTML = `<img src="${esc(mediaUrl(res.url))}" alt="">`;
+    toast("图片上传成功", "ok");
+  } catch (e) {
+    if (e.status === 401) return goLogin("#/create");
+    toast(e.message, "err");
+  } finally {
+    if (btn) btn.disabled = false;
+  }
+}
+function crAddItem() {
+  const c = crS();
+  c.items = crDraft().items;
+  if (c.items.length >= 30) return toast("最多提交 30 条", "warn");
+  c.items.push(crBlankItem());
+  crWriteItems();
+  const last = document.querySelector("#cr-items .cr-item:last-child");
+  if (last) last.scrollIntoView({ behavior: "smooth", block: "nearest" });
+}
+function crRemoveItem(btn) {
+  const c = crS();
+  const items = crDraft().items;
+  const card = btn.closest(".cr-item");
+  const idx = [...document.querySelectorAll("#cr-items .cr-item")].indexOf(card);
+  if (idx < 0) return;
+  if (items.length <= 1) items[0] = crBlankItem();
+  else items.splice(idx, 1);
+  c.items = items;
+  crWriteItems();
+}
+async function crSubmit() {
+  const c = crS();
+  if (c.submitting) return;
+  if (!state.user || !state.token) {
+    toast("请先登录后再提交模板", "warn");
+    return goLogin("#/create");
+  }
+  const d = crDraft();
+  if (!d.title) return toast("请填写模板标题", "err");
+  if (!d.cat) return toast("请选择分类", "err");
+  const items = d.items.filter((it) => it.image || it.promptZh.trim() || it.title || it.promptEn || it.params || it.tips);
+  if (!items.length) return toast("至少填写 1 条带图片和中文提示词的条目", "err");
+  for (let i = 0; i < items.length; i++) {
+    if (!items[i].image) return toast(`第 ${i + 1} 条缺少图片`, "err");
+    if (!items[i].promptZh.trim()) return toast(`第 ${i + 1} 条缺少中文提示词`, "err");
+  }
+  c.submitting = true;
+  const btn = $("#cr-submit");
+  if (btn) { btn.disabled = true; btn.textContent = "提交中…"; }
+  try {
+    await api("/api/creator/submissions", {
+      method: "POST",
+      body: { title: d.title, cat: d.cat, ratio: d.ratio, tags: d.tags, note: d.note, items },
+    });
+    toast("已提交，等待审核", "ok");
+    c.items = [crBlankItem()];
+    c.subs = null;
+    creatorPage(true);
+    crLoadSubs();
+  } catch (e) {
+    if (e.status === 401) return goLogin("#/create");
+    toast(e.message, "err");
+  } finally {
+    c.submitting = false;
+    const b = $("#cr-submit");
+    if (b) { b.disabled = false; b.textContent = "提交审核"; }
+  }
+}
+async function crLoadSubs() {
+  const c = crS();
+  if (!state.user || !state.token) {
+    c.subs = [];
+    const box = $("#cr-subs");
+    if (box) box.innerHTML = `<div class="cr-empty">登录后可查看你提交过的模板和审核进度。</div>`;
+    return;
+  }
+  c.loadingSubs = true;
+  try {
+    const res = await api("/api/creator/submissions");
+    c.subs = (res && res.submissions) || [];
+  } catch (e) {
+    c.subs = c.subs || [];
+    toast(e.message, "err");
+  } finally {
+    c.loadingSubs = false;
+    const box = $("#cr-subs");
+    if (box) box.innerHTML = crSubsHtml();
+  }
+}
+function creatorPage(keepDraft = false) {
+  const seq = ++state.routeSeq;
+  setTitle("共创");
+  const c = crS();
+  const cats = (state.catalog && state.catalog.categories) || [];
+  const ratios = RATIO_PRESETS.map(([v, label]) => `<option value="${esc(v)}" ${c.ratio === v ? "selected" : ""}>${esc(label)}</option>`).join("");
+  $("#app").innerHTML = `<section class="cr-page">
+    <div class="page-head cr-head">
+      <div>
+        <span class="eyebrow small"><span class="dot"></span>${ico("sparkle")} 设计师共创 · 投稿得积分</span>
+        <h1>共创</h1>
+        <p>把你验证过的整组模板提交上来，审核通过即可获得 50–100 积分，积分可直接用来解锁站内模板。</p>
+      </div>
+    </div>
+    ${
+      !state.user
+        ? `<div class="cr-card cr-login-tip"><p>提交和查看审核进度需要先登录，登录后积分会发到你的账号。</p><a class="btn btn-primary" href="${esc(loginHref("#/create"))}">登录后投稿</a></div>`
+        : ""
+    }
+    <div class="cr-layout">
+      <div class="cr-main">
+        <section class="cr-card">
+          <h2>${ico("upload")} 提交新模板</h2>
+          <div class="cr-form">
+            <label class="field span-2"><span>模板标题 <em>*</em></span><input id="cr-title" maxlength="100" placeholder="如：新中式长图风详情页·9屏模板组" value="${esc(keepDraft ? c.title || "" : "")}"></label>
+            <label class="field"><span>分类 <em>*</em></span><select id="cr-cat" onchange="crOnCatChange(this.value)"><option value="">请选择分类</option>${cats.map((x) => `<option value="${esc(x.id)}" ${c.cat === x.id ? "selected" : ""}>${esc((x.icon ? x.icon + " " : "") + x.name)}</option>`).join("")}</select></label>
+            <label class="field"><span>展示比例</span><select id="cr-ratio"><option value="">按原图比例</option>${ratios}</select></label>
+            <label class="field span-2"><span>标签 <small class="field-hint">可选 · 逗号或空格分隔，最多 10 个</small></span><input id="cr-tags" maxlength="200" placeholder="如：详情页, 新中式, 食品饮料" value="${esc(keepDraft ? c.tags || "" : "")}"></label>
+            <label class="field span-2"><span>补充说明 <small class="field-hint">可选</small></span><textarea id="cr-note" rows="2" maxlength="1000" placeholder="如：测试用的模型、参数、适合什么产品、注意事项">${esc(keepDraft ? c.note || "" : "")}</textarea></label>
+          </div>
+          <div id="cr-items" style="margin-top:16px"></div>
+          <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-top:4px">
+            <button type="button" class="btn btn-ghost btn-sm" onclick="crAddItem()">${ico("plus")} 添加一个条目</button>
+            <span class="rp-head-hint">每条 = 1 张图 + 对应的中英文提示词与参数/技巧</span>
+          </div>
+          <div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin-top:16px">
+            <button type="button" id="cr-submit" class="btn btn-primary" onclick="crSubmit()">${ico("check")} 提交审核</button>
+            <span class="rp-head-hint">审核通过后积分自动到账；未通过会附上原因，可修改后重新提交</span>
+          </div>
+        </section>
+        <section class="cr-card" style="margin-top:14px">
+          <h2>${ico("clock")} 我的投稿</h2>
+          <div id="cr-subs">${crSubsHtml()}</div>
+        </section>
+      </div>
+      <aside class="cr-side">
+        <div class="cr-card">
+          <h3>投稿规则</h3>
+          <div class="cr-rule">
+            <ol>
+              <li>整组提交：至少 1 条，每条要有图片和中文提示词；建议一组 3 张以上。</li>
+              <li>必须原创或有权使用：不能有品牌 logo、明星肖像、他人作品或水印。</li>
+              <li>审核通过后获得 <b>50–100 积分</b>，按整组质量与完整度评定，积分不可提现。</li>
+              <li>投稿即授权 LunaSol 展示、整理、打包销售，平台会注明作者昵称。</li>
+              <li>待审核最多同时 5 份，每天最多提交 3 份；审核结果会显示在「我的投稿」。</li>
+            </ol>
+          </div>
+        </div>
+        <div class="cr-card">
+          <h3>不会写提示词？</h3>
+          <p class="cr-rule">可以先用<a href="#/replace" style="color:var(--brand-dark);font-weight:600">替换器</a>把你的产品信息存好，再套用模板里的写法整理成自己的提示词。</p>
+        </div>
+      </aside>
+    </div>
+  </section>`;
+  crWriteItems();
+  crLoadSubs();
+  if (seq !== state.routeSeq) return;
+}
+function crOnCatChange(v) {
+  crS().cat = v;
+}
+
 async function route() {
   if (!state.ready) return;
   clearInterval(state.pollTimer);
@@ -4345,6 +4749,7 @@ async function route() {
   else if (seg[0] === "admin") admin();
   else if (seg[0] === "about") aboutPage();
   else if (seg[0] === "replace") replacePage(q);
+  else if (seg[0] === "create") creatorPage();
   else if (seg[0] === "terms" || seg[0] === "privacy" || seg[0] === "refund") legalPage(seg[0]);
   else home();
   scrollTo(0, 0);

@@ -132,6 +132,11 @@ export async function handleRequest(request, env) {
     if (path === "/api/products" && method === "PUT") return json(await handlePutProducts(request, env));
     if (path === "/api/replacer/ai" && method === "POST") return json(await handleReplacerAi(request, env));
 
+    // ---- 共创：设计师提交模板、审核通过发积分 ----
+    if (path === "/api/creator/upload" && method === "POST") return json(await creatorUploadMedia(request, env), 201);
+    if (path === "/api/creator/submissions" && method === "GET") return json(await creatorListSubmissions(request, env));
+    if (path === "/api/creator/submissions" && method === "POST") return json(await creatorCreateSubmission(request, env), 201);
+
     // ---- 模板 ----
     if (parts[1] === "templates" && parts.length === 3 && method === "GET") {
       return json(await getTemplate(request, env, parts[2]));
@@ -197,6 +202,14 @@ export async function handleRequest(request, env) {
     if (path === "/api/admin/media" && method === "POST") {
       await requireAdmin(request, env);
       return json(await adminUploadMedia(request, env), 201);
+    }
+    if (path === "/api/admin/submissions" && method === "GET") {
+      await requireAdmin(request, env);
+      return json(await adminListSubmissions(env, url));
+    }
+    if (parts[1] === "admin" && parts[2] === "submissions" && parts.length === 4 && method === "POST" && parts[3] === "review") {
+      await requireAdmin(request, env);
+      return json(await adminReviewSubmission(request, env));
     }
 
     throw new HttpError(404, "接口不存在");
@@ -567,6 +580,220 @@ async function handlePutProducts(request, env) {
     .bind(user.id)
     .all();
   return { products: (fresh.results || []).map(productView) };
+}
+
+/* ---------------- 共创：设计师提交模板，审核通过获得积分 ---------------- */
+
+const CREATOR_MAX_ITEMS = 30;
+const CREATOR_POINTS_MIN = 50;
+const CREATOR_POINTS_MAX = 100;
+const CREATOR_PENDING_LIMIT = 5;
+const CREATOR_DAILY_LIMIT = 3;
+const CREATOR_STATUS = { pending: "pending", approved: "approved", rejected: "rejected" };
+
+function creatorSubmissionView(row) {
+  if (!row) return null;
+  let items = [];
+  try {
+    items = JSON.parse(row.items || "[]");
+  } catch {
+    items = [];
+  }
+  let tags = [];
+  try {
+    tags = JSON.parse(row.tags || "[]");
+  } catch {
+    tags = [];
+  }
+  return {
+    id: row.id,
+    userId: row.user_id,
+    userEmail: row.user_email || "",
+    userName: row.user_name || "",
+    title: row.title || "",
+    cat: row.cat || "",
+    catName: row.cat_name || "",
+    ratio: row.ratio || "",
+    tags: Array.isArray(tags) ? tags : [],
+    note: row.note || "",
+    items: Array.isArray(items) ? items : [],
+    status: row.status || "pending",
+    rejectReason: row.reject_reason || "",
+    pointsAwarded: Number(row.points_awarded) || 0,
+    reviewedBy: row.reviewed_by || "",
+    reviewedAt: row.reviewed_at || null,
+    createdAt: row.created_at,
+    updatedAt: row.updated_at,
+  };
+}
+
+function creatorItemsFromBody(rawItems) {
+  if (!Array.isArray(rawItems) || !rawItems.length) throw new HttpError(400, "至少需要 1 张图和对应的中文提示词");
+  if (rawItems.length > CREATOR_MAX_ITEMS) throw new HttpError(400, `最多提交 ${CREATOR_MAX_ITEMS} 条`);
+  const items = rawItems.map((raw, idx) => {
+    const it = raw && typeof raw === "object" ? raw : {};
+    const label = `第 ${idx + 1} 条`;
+    const image = validateImageUrl(field(it, "image", 500, { required: true, label: `${label}图片` }), `${label}图片`);
+    if (!image) throw new HttpError(400, `${label}缺少图片`);
+    return {
+      title: field(it, "title", 60, { label: `${label}小标题` }),
+      image,
+      promptZh: field(it, "promptZh", 20000, { required: true, label: `${label}中文提示词` }),
+      promptEn: field(it, "promptEn", 20000, { label: `${label}英文提示词` }),
+      params: field(it, "params", 5000, { label: `${label}参数建议` }),
+      tips: field(it, "tips", 5000, { label: `${label}使用技巧` }),
+    };
+  });
+  return items;
+}
+
+const CREATOR_UPLOAD_DAILY = 60;
+
+async function creatorUploadMedia(request, env) {
+  const { user } = await requireAuth(request, env);
+  // 登录用户每天最多上传 60 张，避免匿名/恶意刷 KV 存储
+  const day = new Date(Date.now() + 8 * 3600 * 1000).toISOString().slice(0, 10);
+  if (env.MEDIA && typeof env.MEDIA.get === "function") {
+    const key = `cr_up:${day}:${user.id}`;
+    const used = Number((await env.MEDIA.get(key)) || 0);
+    if (used >= CREATOR_UPLOAD_DAILY) throw new HttpError(429, "今天上传图片次数已用完，请明天再试");
+    try {
+      await env.MEDIA.put(key, String(used + 1), { expirationTtl: 60 * 60 * 30 });
+    } catch {
+      /* 计数失败不阻塞 */
+    }
+  }
+  // 仅允许登录用户上传图片；沿用后台的图片头校验与大小限制，key 走 covers/ 目录的随机名
+  const { bytes, kind } = await readUploadedImage(request, env);
+  const key = buildMediaKey(kind.ext);
+  await putMedia(env, key, bytes, kind);
+  return { url: `/api/media/${key}`, key, size: bytes.byteLength, type: kind.mime };
+}
+
+async function creatorListSubmissions(request, env) {
+  const { user } = await requireAuth(request, env);
+  const res = await env.DB.prepare(
+    `SELECT s.*, c.name AS cat_name, u.email AS user_email, u.nickname AS user_name
+     FROM creator_submissions s
+     LEFT JOIN categories c ON c.id = s.cat
+     LEFT JOIN users u ON u.id = s.user_id
+     WHERE s.user_id = ? ORDER BY s.created_at DESC, s.id DESC LIMIT 100`,
+  )
+    .bind(user.id)
+    .all();
+  return { submissions: (res.results || []).map(creatorSubmissionView) };
+}
+
+async function creatorCreateSubmission(request, env) {
+  const { user } = await requireAuth(request, env);
+  const body = await readJson(request);
+  const title = field(body, "title", 100, { required: true, label: "模板标题" });
+  const cat = field(body, "cat", 32, { required: true, label: "分类" });
+  const catRow = await env.DB.prepare("SELECT id FROM categories WHERE id = ?").bind(cat).first();
+  if (!catRow) throw new HttpError(400, "分类不存在");
+  let ratio = "";
+  if (body.ratio !== undefined && body.ratio !== null && String(body.ratio).trim()) {
+    ratio = field(body, "ratio", 8, { label: "展示比例" }).replace(/[／/]/g, ":");
+    if (ratio && !/^[1-9]\d?:[1-9]\d?$/.test(ratio)) throw new HttpError(400, "展示比例格式不正确，示例 1:1、3:4、16:9");
+  }
+  let tags = [];
+  try {
+    tags = normalizeTags(body.tags);
+  } catch (e) {
+    throw new HttpError(400, e.message);
+  }
+  const note = field(body, "note", 1000, { label: "补充说明" });
+  const items = creatorItemsFromBody(body.items);
+  const now = Date.now();
+  // 限制待审核数量，防止批量灌水
+  const pending = await env.DB.prepare("SELECT COUNT(*) AS c FROM creator_submissions WHERE user_id = ? AND status = 'pending'")
+    .bind(user.id)
+    .first();
+  if (pending && Number(pending.c) >= CREATOR_PENDING_LIMIT) {
+    throw new HttpError(429, `同时待审核的提交最多 ${CREATOR_PENDING_LIMIT} 份，请等审核完成后再提交`);
+  }
+  const dayStart = new Date(now).setHours(0, 0, 0, 0);
+  const today = await env.DB.prepare("SELECT COUNT(*) AS c FROM creator_submissions WHERE user_id = ? AND created_at >= ?")
+    .bind(user.id, dayStart)
+    .first();
+  if (today && Number(today.c) >= CREATOR_DAILY_LIMIT) {
+    throw new HttpError(429, `每天最多提交 ${CREATOR_DAILY_LIMIT} 份，明天再来`);
+  }
+  const res = await env.DB.prepare(
+    `INSERT INTO creator_submissions (user_id, title, cat, ratio, tags, note, items, status, created_at, updated_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, 'pending', ?, ?)`,
+  )
+    .bind(user.id, title, cat, ratio, JSON.stringify(tags), note, JSON.stringify(items), now, now)
+    .run();
+  const id = res.meta && res.meta.last_row_id;
+  const row = await env.DB.prepare(
+    `SELECT s.*, c.name AS cat_name, u.email AS user_email, u.nickname AS user_name
+     FROM creator_submissions s
+     LEFT JOIN categories c ON c.id = s.cat
+     LEFT JOIN users u ON u.id = s.user_id WHERE s.id = ?`,
+  )
+    .bind(id)
+    .first();
+  return { submission: creatorSubmissionView(row) };
+}
+
+async function adminListSubmissions(env, url) {
+  const status = String(url.searchParams.get("status") || "").trim();
+  const where = status ? "WHERE s.status = ?" : "";
+  const stmt = env.DB.prepare(
+    `SELECT s.*, c.name AS cat_name, u.email AS user_email, u.nickname AS user_name
+     FROM creator_submissions s
+     LEFT JOIN categories c ON c.id = s.cat
+     LEFT JOIN users u ON u.id = s.user_id ${where}
+     ORDER BY CASE s.status WHEN 'pending' THEN 0 ELSE 1 END, s.created_at DESC, s.id DESC LIMIT 200`,
+  );
+  const res = await (status ? stmt.bind(status) : stmt).all();
+  return { submissions: (res.results || []).map(creatorSubmissionView) };
+}
+
+async function adminReviewSubmission(request, env) {
+  const { user: admin } = await requireAdmin(request, env);
+  const body = await readJson(request);
+  const id = Number(body.id);
+  if (!Number.isInteger(id) || id <= 0) throw new HttpError(400, "提交记录不存在");
+  const action = String(body.action || "").trim();
+  if (action !== "approve" && action !== "reject") throw new HttpError(400, "审核操作不正确");
+  const row = await env.DB.prepare("SELECT * FROM creator_submissions WHERE id = ?").bind(id).first();
+  if (!row) throw new HttpError(404, "提交记录不存在");
+  if (row.status !== "pending") throw new HttpError(409, "该提交已审核过，不能重复处理");
+  const now = Date.now();
+  if (action === "reject") {
+    const reason = field(body, "reason", 300, { label: "驳回理由" }) || "内容不符合投稿要求";
+    await env.DB.prepare(
+      "UPDATE creator_submissions SET status = 'rejected', reject_reason = ?, reviewed_by = ?, reviewed_at = ?, updated_at = ? WHERE id = ? AND status = 'pending'",
+    )
+      .bind(reason, admin.email, now, now, id)
+      .run();
+  } else {
+    const points = Number(body.points);
+    if (!Number.isInteger(points) || points < CREATOR_POINTS_MIN || points > CREATOR_POINTS_MAX) {
+      throw new HttpError(400, `通过奖励积分需为 ${CREATOR_POINTS_MIN}–${CREATOR_POINTS_MAX} 的整数`);
+    }
+    // 事务式更新：只有待审核状态才会变更，避免并发重复发积分
+    const upd = await env.DB.prepare(
+      "UPDATE creator_submissions SET status = 'approved', points_awarded = ?, reject_reason = '', reviewed_by = ?, reviewed_at = ?, updated_at = ? WHERE id = ? AND status = 'pending'",
+    )
+      .bind(points, admin.email, now, now, id)
+      .run();
+    if (!upd.meta || !upd.meta.changes) throw new HttpError(409, "该提交已审核过，不能重复处理");
+    await env.DB.prepare("UPDATE users SET points = points + ?, updated_at = ? WHERE id = ?")
+      .bind(points, now, row.user_id)
+      .run();
+  }
+  const fresh = await env.DB.prepare(
+    `SELECT s.*, c.name AS cat_name, u.email AS user_email, u.nickname AS user_name
+     FROM creator_submissions s
+     LEFT JOIN categories c ON c.id = s.cat
+     LEFT JOIN users u ON u.id = s.user_id WHERE s.id = ?`,
+  )
+    .bind(id)
+    .first();
+  return { submission: creatorSubmissionView(fresh) };
 }
 
 /* ---------------- 替换器：AI 智能替换（Workers AI） ---------------- */
@@ -1815,4 +2042,4 @@ async function uploadAvatar(request, env) {
   return { avatar: url, url, size: bytes.byteLength, type: kind.mime, user: await loadMe(env, user.id) };
 }
 
-export const __test = { PLANS, allowedOrigin, adminUploadMedia };
+export const __test = { PLANS, allowedOrigin, adminUploadMedia, creatorItemsFromBody, creatorSubmissionView, CREATOR_POINTS_MIN, CREATOR_POINTS_MAX };
