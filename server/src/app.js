@@ -130,6 +130,7 @@ export async function handleRequest(request, env) {
     // ---- 替换器：我的产品（登录后云端保存，换设备可见）----
     if (path === "/api/products" && method === "GET") return json(await handleGetProducts(request, env));
     if (path === "/api/products" && method === "PUT") return json(await handlePutProducts(request, env));
+    if (path === "/api/replacer/ai" && method === "POST") return json(await handleReplacerAi(request, env));
 
     // ---- 模板 ----
     if (parts[1] === "templates" && parts.length === 3 && method === "GET") {
@@ -566,6 +567,150 @@ async function handlePutProducts(request, env) {
     .bind(user.id)
     .all();
   return { products: (fresh.results || []).map(productView) };
+}
+
+/* ---------------- 替换器：AI 智能替换（Workers AI） ---------------- */
+
+const REPLACER_AI_MAX_CHARS = 6000;
+const REPLACER_AI_DAILY_PER_IP = 30;
+const REPLACER_AI_DAILY_GLOBAL = 500;
+const REPLACER_AI_MODELS = ["@cf/qwen/qwen3.8-27b", "@cf/deepseek-ai/deepseek-v4.1-flash-1214"];
+
+function normalizeReplacerProduct(raw) {
+  const name = String((raw && raw.name) || "").replace(/[\u0000-\u001f]/g, " ").trim().slice(0, 60);
+  const src = raw && raw.fields && typeof raw.fields === "object" && !Array.isArray(raw.fields) ? raw.fields : {};
+  const fields = {};
+  for (const rawKey of Object.keys(src).slice(0, 30)) {
+    const key = String(rawKey).replace(/[\u0000-\u001f]/g, " ").trim().slice(0, 20);
+    if (!key || key === "关键词替换" || key in fields) continue;
+    const val = String(src[rawKey] == null ? "" : src[rawKey])
+      .replace(/[\u0000-\u001f]/g, " ")
+      .trim()
+      .slice(0, 200);
+    if (val) fields[key] = val;
+  }
+  return { name, fields };
+}
+
+function replacerAiMessages(prompt, product) {
+  const profile = Object.entries(product.fields)
+    .map(([k, v]) => `- ${k}：${v}`)
+    .join("\n");
+  const system = [
+    "你是电商设计提示词的「产品信息替换助手」。用户会给你一段提示词（可能来自任何网站或 AI，格式不固定）和一个产品档案。",
+    "你的唯一任务：把提示词里所有与具体产品绑定的信息，替换成产品档案里的信息。",
+    "需要替换的内容包括：产品名、品牌名、规格、卖点、包装材质、主色、目标人群、使用场景、价格，以及提示词里写死的旧品牌名或旧产品名。",
+    "常见的待替换写法有：[产品名]、【品牌】、{{规格}}、空括号 []、【】、（）、下划线、XXX，以及「产品名 []」「卖点 [] [] []」「品牌logo [LunaSol，思源黑体小字左上角]」「规格：500g」这类自然写法。",
+    "对于「品牌logo [旧品牌，字体与位置说明]」这种写法，只替换旧品牌词本身，保留后面的字体与位置说明。",
+    "如果产品档案里的某个字段包含多个卖点（用顿号、逗号、斜杠分隔），依次填入提示词里连续的空位；提示词没有对应位置时不要强行插入。",
+    "产品档案里没有的信息绝对不要编造，保持原文。",
+    "除产品信息外，其余文字必须逐字保留：画面描述、风格、光影、构图、字体、比例、屏数、排除项、编号、标点、换行、英文说明都不要改写、润色、删减或新增。",
+    "如果整段提示词没有任何具体产品信息可替换，就原样返回。",
+    "只输出 JSON，不要 markdown 代码块，不要解释。格式：{\"prompt\":\"替换后的完整提示词\",\"changes\":[{\"field\":\"字段名\",\"from\":\"原文\",\"to\":\"替换后的内容\"}]}",
+  ].join("\n");
+  const user = ["【提示词】", prompt, "", "【产品档案】", "产品名：" + (product.name || ""), profile].join("\n");
+  return [
+    { role: "system", content: system },
+    { role: "user", content: user },
+  ];
+}
+
+function aiResponseText(out) {
+  if (!out) return "";
+  if (typeof out === "string") return out;
+  if (typeof out.response === "string") return out.response;
+  if (Array.isArray(out.choices) && out.choices[0]) {
+    const c = out.choices[0];
+    if (c.message && typeof c.message.content === "string") return c.message.content;
+    if (typeof c.text === "string") return c.text;
+  }
+  if (out.result && typeof out.result.response === "string") return out.result.response;
+  return "";
+}
+
+function parseAiJson(raw) {
+  let t = String(raw || "").trim();
+  t = t.replace(/^```(?:json)?\s*/i, "").replace(/\s*```$/i, "").trim();
+  const a = t.indexOf("{");
+  const b = t.lastIndexOf("}");
+  if (a === -1 || b <= a) return null;
+  try {
+    return JSON.parse(t.slice(a, b + 1));
+  } catch {
+    return null;
+  }
+}
+
+export async function handleReplacerAi(request, env) {
+  if (!env.AI) throw new HttpError(503, "AI 智能替换尚未开启，请使用一键替换");
+  const body = await readJson(request);
+  const prompt = String(body.prompt == null ? "" : body.prompt)
+    .replace(/\r\n/g, "\n")
+    .trim();
+  if (!prompt) throw new HttpError(400, "请先粘贴提示词");
+  if (prompt.length > REPLACER_AI_MAX_CHARS) throw new HttpError(400, "提示词超过 6000 字，请分段后再用 AI 替换");
+  const product = normalizeReplacerProduct(body.product);
+  if (!product.name && !Object.keys(product.fields).length) throw new HttpError(400, "请先填写产品信息");
+
+  // 按 IP 每日限额，避免公开接口被刷
+  const ip = request.headers.get("CF-Connecting-IP") || "unknown";
+  const day = new Date(Date.now() + 8 * 3600 * 1000).toISOString().slice(0, 10);
+  if (env.MEDIA && typeof env.MEDIA.get === "function" && typeof env.MEDIA.put === "function") {
+    const ipKey = `rplai:${day}:${ip}`;
+    const globalKey = `rplai_global:${day}`;
+    const [used, total] = await Promise.all([
+      env.MEDIA.get(ipKey).then((v) => Number(v || 0)),
+      env.MEDIA.get(globalKey).then((v) => Number(v || 0)),
+    ]);
+    if (used >= REPLACER_AI_DAILY_PER_IP) {
+      throw new HttpError(429, "今天 AI 智能替换次数已用完，明天再来，或先用免费的一键替换");
+    }
+    if (total >= REPLACER_AI_DAILY_GLOBAL) {
+      throw new HttpError(429, "今天 AI 智能替换的服务额度已用完，请明天再来或先用免费的一键替换");
+    }
+    try {
+      await Promise.all([
+        env.MEDIA.put(ipKey, String(used + 1), { expirationTtl: 60 * 60 * 30 }),
+        env.MEDIA.put(globalKey, String(total + 1), { expirationTtl: 60 * 60 * 30 }),
+      ]);
+    } catch {
+      /* 限流计数失败不阻塞本次请求 */
+    }
+  }
+
+  const messages = replacerAiMessages(prompt, product);
+  const models = Array.from(new Set([String(env.REPLACER_AI_MODEL || "").trim(), ...REPLACER_AI_MODELS].filter(Boolean)));
+  let raw = "";
+  let usedModel = "";
+  let lastErr = null;
+  for (const model of models) {
+    try {
+      const out = await env.AI.run(model, { messages, temperature: 0.1, max_tokens: 3072 });
+      const text = aiResponseText(out);
+      if (text) {
+        raw = text;
+        usedModel = model;
+        break;
+      }
+      lastErr = new Error("empty response");
+    } catch (e) {
+      lastErr = e;
+    }
+  }
+  if (!raw) {
+    console.error("[lunasol] replacer ai failed", (lastErr && (lastErr.message || String(lastErr))) || "unknown");
+    throw new HttpError(502, "AI 智能替换暂时不可用，请稍后再试或先用一键替换");
+  }
+  const parsed = parseAiJson(raw);
+  if (!parsed || !parsed.prompt) throw new HttpError(502, "AI 返回的内容不完整，请重试");
+  const changes = Array.isArray(parsed.changes)
+    ? parsed.changes.slice(0, 20).map((c) => ({
+        field: String((c && c.field) || "信息").slice(0, 20),
+        from: String((c && c.from) || "").slice(0, 120),
+        to: String((c && c.to) || "").slice(0, 120),
+      }))
+    : [];
+  return { prompt: String(parsed.prompt).slice(0, 24000), changes, model: usedModel };
 }
 
 async function handleSendCode(request, env, scene = "login") {
