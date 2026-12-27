@@ -1018,6 +1018,7 @@ async function detail(id) {
     <div class="detail-media">
       ${galleryHtml(t, items)}
       ${statsHtml}
+      ${longPreviewHtml(t, items)}
     </div>
     <div class="detail-main">
       <div class="detail-head">
@@ -1046,7 +1047,6 @@ async function detail(id) {
           ? `共 ${items.length} 个提示词：点击左侧封面图可展开查看每张图，提示词会同步切换。`
           : `共 ${items.length} 张图，点击封面图即可逐张预览；提示词需解锁查看。`
       }</p>
-      ${longPreviewHtml(t, items)}
       <div class="prompt-stage" id="prompt-stage">${promptStageHtml(t, 0)}</div>
     </div>
   </div>`;
