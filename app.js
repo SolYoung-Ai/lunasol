@@ -783,6 +783,9 @@ function openCoverView(idx = 0) {
   if (!viewer) return;
   viewer.hidden = false;
   if (cov) cov.classList.add("is-hidden");
+  // 点开后封面拼图直接收起，只展示展开的大图，不再和封面挤在一起
+  const gallery = $("#gallery");
+  if (gallery) gallery.classList.add("is-open");
   syncGallery();
   renderPromptStage(i, false);
   const vp = $("#gallery-viewport");
@@ -794,6 +797,8 @@ function closeCoverView() {
   if (!viewer) return;
   viewer.hidden = true;
   if (cov) cov.classList.remove("is-hidden");
+  const gallery = $("#gallery");
+  if (gallery) gallery.classList.remove("is-open");
 }
 // 详情页「长图预览」：把这一组竖版图按顺序拼成一条可上下滚动的长图（模拟最终详情页的阅读效果）。
 // 仅当模板是长图类（详情页/海报分类，或比例为 9:16 之类竖版且条目 ≥ 2 张）时展示，避免把主图拼成长图。
