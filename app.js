@@ -1007,6 +1007,7 @@ async function detail(id) {
     <div class="detail-media">
       ${galleryHtml(t, items)}
       ${statsHtml}
+      ${longPreviewHtml(t, items)}
     </div>
     <div class="detail-main">
       <div class="detail-head">
