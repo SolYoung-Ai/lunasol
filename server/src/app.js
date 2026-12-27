@@ -572,8 +572,12 @@ async function handlePutProducts(request, env) {
 /* ---------------- 替换器：AI 智能替换（Workers AI） ---------------- */
 
 const REPLACER_AI_MAX_CHARS = 6000;
+// 本接口仅在 AI 失败/超时时返回，额度只对真正调用了模型（返回 source=ai）的次数计数
+// 只统计真正调用了模型的次数（source=ai）；AI 失败/超时走本地兜底时，仍按“尝试次数”受一个宽松上限约束，防止被刷爆模型
 const REPLACER_AI_DAILY_PER_IP = 30;
 const REPLACER_AI_DAILY_GLOBAL = 500;
+const REPLACER_AI_ATTEMPT_PER_IP = 120;
+const REPLACER_AI_ATTEMPT_GLOBAL = 1500;
 const REPLACER_AI_MODELS = ["@cf/openai/gpt-oss-20b", "@cf/qwen/qwen3.8-27b"];
 
 function normalizeReplacerProduct(raw) {
@@ -666,12 +670,17 @@ export async function handleReplacerAi(request, env) {
   // 按 IP / 全站每日限额，避免公开接口被刷
   const ip = request.headers.get("CF-Connecting-IP") || "unknown";
   const day = new Date(Date.now() + 8 * 3600 * 1000).toISOString().slice(0, 10);
+  let charge = null;
   if (env.MEDIA && typeof env.MEDIA.get === "function" && typeof env.MEDIA.put === "function") {
     const ipKey = `rplai:${day}:${ip}`;
     const globalKey = `rplai_global:${day}`;
-    const [used, total] = await Promise.all([
+    const ipTryKey = `rplai_try:${day}:${ip}`;
+    const globalTryKey = `rplai_try_global:${day}`;
+    const [used, total, tryIp, tryTotal] = await Promise.all([
       env.MEDIA.get(ipKey).then((v) => Number(v || 0)),
       env.MEDIA.get(globalKey).then((v) => Number(v || 0)),
+      env.MEDIA.get(ipTryKey).then((v) => Number(v || 0)),
+      env.MEDIA.get(globalTryKey).then((v) => Number(v || 0)),
     ]);
     if (used >= REPLACER_AI_DAILY_PER_IP) {
       throw new HttpError(429, "今天 AI 智能替换次数已用完，明天再来，或先用免费的一键替换");
@@ -679,14 +688,25 @@ export async function handleReplacerAi(request, env) {
     if (total >= REPLACER_AI_DAILY_GLOBAL) {
       throw new HttpError(429, "今天 AI 智能替换的服务额度已用完，请明天再来或先用免费的一键替换");
     }
-    try {
-      await Promise.all([
-        env.MEDIA.put(ipKey, String(used + 1), { expirationTtl: 60 * 60 * 30 }),
-        env.MEDIA.put(globalKey, String(total + 1), { expirationTtl: 60 * 60 * 30 }),
-      ]);
-    } catch {
-      /* 限流计数失败不阻塞本次请求 */
+    if (tryIp >= REPLACER_AI_ATTEMPT_PER_IP || tryTotal >= REPLACER_AI_ATTEMPT_GLOBAL) {
+      throw new HttpError(429, "今天 AI 智能替换次数已用完，明天再来，或先用免费的一键替换");
     }
+    charge = async (aiOk) => {
+      try {
+        const ttl = { expirationTtl: 60 * 60 * 30 };
+        const ops = [
+          env.MEDIA.put(ipTryKey, String(tryIp + 1), ttl),
+          env.MEDIA.put(globalTryKey, String(tryTotal + 1), ttl),
+        ];
+        if (aiOk) {
+          ops.push(env.MEDIA.put(ipKey, String(used + 1), ttl));
+          ops.push(env.MEDIA.put(globalKey, String(total + 1), ttl));
+        }
+        await Promise.all(ops);
+      } catch {
+        /* 限流计数失败不阻塞本次请求 */
+      }
+    };
   }
 
   const messages = replacerAiMessages(prompt, product);
@@ -723,7 +743,8 @@ export async function handleReplacerAi(request, env) {
       if (Array.isArray(parsed.edits) && parsed.edits.length) {
         const applied = applyReplacerEdits(prompt, parsed.edits);
         if (applied.changes.length) {
-          return { prompt: applied.prompt.slice(0, 24000), changes: applied.changes, model, source: "ai" };
+          if (charge) await charge(true);
+        return { prompt: applied.prompt.slice(0, 24000), changes: applied.changes, model, source: "ai" };
         }
         errors.push(model + ": edits did not match");
         continue;
@@ -736,6 +757,7 @@ export async function handleReplacerAi(request, env) {
               to: String((c && c.to) || "").slice(0, 120),
             }))
           : [];
+        if (charge) await charge(true);
         return { prompt: String(parsed.prompt).slice(0, 24000), changes, model, source: "ai" };
       }
       errors.push(model + ": empty changes (" + String(text || "").length + " chars)");
@@ -750,6 +772,7 @@ export async function handleReplacerAi(request, env) {
   const dbg = errors.join(" | ") || "no models";
 
   // 模型不可用或超时时退回本地规则，能识别的产品信息照常替换，不把失败甩给用户
+  if (charge) await charge(false);
   const local = replacerAiFallback(prompt, product);
   if (local) return { prompt: local.prompt, changes: local.changes, model: "local", source: "fallback" };
   {

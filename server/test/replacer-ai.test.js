@@ -48,7 +48,8 @@ test("AI 智能替换：调用模型、解析 JSON 并返回替换结果", async
   assert.equal(calls.length, 1);
   assert.equal(calls[0].opts.messages.length, 2);
   assert.match(calls[0].opts.messages[1].content, /红润底气茶/);
-  assert.equal(env.MEDIA.store.size, 2);
+  // 成功调用计 2 个成功额度（IP/全局）+ 2 个尝试额度
+  assert.equal(env.MEDIA.store.size, 4);
 });
 
 test("AI 智能替换：参数校验与未配置提示", async () => {
