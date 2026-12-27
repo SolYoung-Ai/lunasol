@@ -673,21 +673,10 @@ function galleryCoverHtml(t, items) {
 function galleryHtml(t, items) {
   const css = ratioToCss(t.ratio);
   const multi = items.length > 1;
-  const cover = galleryCoverImages(t, items, 4);
-  const previewOnly = cover.length > 0 && !cover.some((x) => items.includes(x.it)) || !cover.length && !items.some((it) => it && it.image);
-  const totalCount = Math.max(items.length, (t.previewImages || []).length);
-  const open0 = previewOnly ? "openPreviewView(0, this)" : "openCoverView(0)";
-  return `<div class="gallery${css ? "" : " gallery-auto"}${cover.length >= 2 ? " has-cover" : ""}" id="gallery"${css ? ` style="--ratio:${css}"` : ""}>
-    ${
-      cover.length >= 2
-        ? `<div class="gallery-cover" id="gallery-cover" role="group" aria-label="模板封面图，点击可查看大图">
-            ${galleryCoverHtml(t, items)}
-            <span class="gcover-count">共 ${totalCount} 张</span>
-            <button type="button" class="gcover-expand" onclick="${open0}" aria-label="展开全部图片">${ico("expand")}<span>展开</span></button>
-          </div>`
-        : ""
-    }
-    <div class="gallery-viewer" id="gallery-viewer" hidden>
+  // 详情页点进来直接就是展开的大图（看第一张），不再先显示拼图封面让用户再点一次「展开」。
+  // 之前用过的封面拼图仍保留函数与结构，但默认不渲染；点开大图后可用底部缩略图 / 左右箭头切换。
+  return `<div class="gallery${css ? "" : " gallery-auto"} is-open" id="gallery"${css ? ` style="--ratio:${css}"` : ""}>
+    <div class="gallery-viewer" id="gallery-viewer">
       <div class="gallery-viewport" id="gallery-viewport" tabindex="0" role="group" aria-label="模板图片预览，可左右滑动或使用方向键切换"
         onkeydown="if(event.key==='ArrowLeft'){stepGallery(-1);event.preventDefault()}else if(event.key==='ArrowRight'){stepGallery(1);event.preventDefault()}else if(event.key==='Escape'){closeCoverView();event.preventDefault()}">
         <div class="gallery-track" id="gallery-track">
@@ -1043,8 +1032,8 @@ async function detail(id) {
       }
       <p class="detail-sub">${
         un
-          ? `共 ${items.length} 个提示词：点击左侧封面图可展开查看每张图，提示词会同步切换。`
-          : `共 ${items.length} 张图，点击封面图即可逐张预览；提示词需解锁查看。`
+          ? `共 ${items.length} 个提示词：点击左侧缩略图或左右切换查看每张图，提示词会同步切换。`
+          : `共 ${items.length} 张图，点击缩略图或左右切换逐张预览；提示词需解锁查看。`
       }</p>
       <div class="prompt-stage" id="prompt-stage">${promptStageHtml(t, 0)}</div>
     </div>
