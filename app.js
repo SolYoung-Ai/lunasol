@@ -3072,32 +3072,37 @@ function aboutPage() {
   const values = [
     {
       no: "01",
-      title: "把门槛降下来",
-      text: "专业设计曾是少数人的能力：多年训练、昂贵工具、漫长协作。AI 让这一切开始松动——我们相信，每个人脑海里都值得拥有一张体面的画面，不分职业，也不分预算。",
+      title: "只做电商，不做大而全",
+      text: "只盯主图、详情页、海报、包装与产品精修，按淘宝、拼多多、小红书的常用尺寸、节日节点和中文卖点排版来做。不追全球创作者的所有风格——用户要的不是一张好看的图，是一张能直接上架卖货的图。",
     },
     {
       no: "02",
-      title: "把方法讲清楚",
-      text: "我们不做「复制即用、却不知道为什么」的词包。每张示例图都配一条对应的中英文提示词，并附上参数建议与使用技巧，把资深设计师心里那句「为什么这样写」讲明白。",
+      title: "卖整组，不卖单条词",
+      text: "每一套是一组图：每张配对应的中英文提示词、参数建议与使用技巧；品牌位、卖点占位、产品主体怎么替换，全部写清楚。别人卖「这段词可能好用」，我们卖「这一整套照着做就能出图」。",
     },
     {
       no: "03",
-      title: "把细节做透彻",
-      text: "从电商主图、详情页到海报、包装与品牌，只围绕真实的设计工作场景整理模板。让第一次写提示词的人也能做出专业结果，让有经验的设计师更快抵达想去的画面。",
+      title: "宁缺毋滥，亲自验证",
+      text: "每套上架前，都由我们自己选品、跑图、复核，写明实测用的模型与版本、出图次数和失败边界。分类不追数量，只留真正测过、真的能用的——把「不用自己试错」做成承诺，而不是口号。",
+    },
+    {
+      no: "04",
+      title: "低门槛，买断不订阅",
+      text: "单套只需几元，299 元永久解锁全站；不按月订阅，也不为生成次数焦虑。我们希望你付的是省下的时间和试错成本，而不是买一堆用不上的素材。决策越轻，你越敢开始。",
     },
   ];
   $("#app").innerHTML = `<article class="about-page">
   <div class="about-sheet">
     <header class="about-intro">
       <p class="about-eyebrow"><i></i><b>About LunaSol</b> 关于我们</p>
-      <h1>让设计不再复杂，<br><em>让每个人都能成为设计师。</em></h1>
+      <h1>不做提示词商店，<br><em>做已验证的整组模板。</em></h1>
       <div class="about-intro-body">
-        <p class="about-lead">AI 时代正在打破曾经的专业壁垒。LunaSol 把设计师多年积累的判断与方法，写成一组组看得懂、拿得走的提示词——让技术替人接住重复的脑力劳动，把更多思考、便捷与创造，还给每一个认真表达的人。</p>
+        <p class="about-lead">AI 越来越听得懂人话，丢一张参考图就能反推提示词，词本身正在贬值。LunaSol 只做一件更难的事：盯住中国电商的真实上架场景，把经过我们亲自跑图验证的整组视觉方案交给你——一组图、一图一词、品牌与卖点可替换，照着改就能出能卖货的图。</p>
         <dl class="about-meta">
-          <div><dt>创始人</dt><dd>Luna · Solyoung</dd></div>
-          <div><dt>各自深耕</dt><dd>近 5 年 · 设计 × 运营</dd></div>
-          <div><dt>模板形态</dt><dd>一组多图 · 一图一词</dd></div>
-          <div><dt>适配工具</dt><dd>全模型通用</dd></div>
+          <div><dt>我们专注</dt><dd>中国电商设计</dd></div>
+          <div><dt>覆盖场景</dt><dd>主图 · 详情页 · 海报 · 包装</dd></div>
+          <div><dt>模板形态</dt><dd>整组实测 · 一图一词</dd></div>
+          <div><dt>审核标准</dt><dd>亲自出图 · 宁缺毋滥</dd></div>
         </dl>
       </div>
     </header>
@@ -3105,10 +3110,10 @@ function aboutPage() {
     <section class="about-section">
       <div class="about-sec-head">
         <span class="about-sec-no">01</span>
-        <div><p class="about-sec-en">Our Vision</p><h2>我们的愿景</h2></div>
+        <div><p class="about-sec-en">Our Belief</p><h2>我们的判断</h2></div>
       </div>
-      <p class="about-statement">让 AI 承担重复的思考，<br>把大脑留给<em>判断、审美与创造</em>。</p>
-      <p class="about-sec-lead">工具会越来越强，但方向感与判断力不会自动出现。LunaSol 想成为你在 AI 时代的那份「外脑」：不是替你思考，而是替你省下本不必重复的消耗，让你更从容地决定、表达与创作。</p>
+      <p class="about-statement">用户要的不是<em>好看的提示词</em>，<br>是<em>能上架卖货的图</em>。</p>
+      <p class="about-sec-lead">市面上不缺提示词，缺的是「照着做真的能出图」的方案。模型会变、词会贬值，但电商对点击、转化和上架效率的要求不会变。所以我们只做四件事，也只用这四件事衡量每一套模板。</p>
       <div class="about-values">${values
         .map((v) => `<div class="about-value"><span class="no">${v.no}</span><h3>${v.title}</h3><p>${v.text}</p></div>`)
         .join("")}</div>
@@ -3121,16 +3126,16 @@ function aboutPage() {
       </div>
       <div class="about-story-body">
         <div class="about-prose">
-          <p>LunaSol 诞生于一个再普通不过的观察：身边有太多想法很好的人——开小店的店主、做内容的运营、独自撑起一个品牌的创作者——心里明明有画面，却因为不会写提示词、不知道怎么把画面说清楚，只能停在「想得到，做不出」。</p>
-          <p>Luna 做了近 5 年产品设计，习惯把模糊的想法拆成清晰的结构；Solyoung 做了近 5 年新媒体运营，习惯把复杂的事情讲成用户听得懂的话。一个懂「怎么设计才对」，一个懂「怎么被更多人看见」。我们把这些年攒下的方法、踩过的坑，一组一组写成模板，交到你手里。</p>
-          <p>名字里的 Luna 与 Sol，也恰好藏着我们两个人的名字。灵感有时在夜里发生，落地要在白天完成——我们希望创意不分昼夜、不论出身：深夜里冒出的那一点光，天亮时就能变成作品。</p>
+          <p>LunaSol 从一个很具体的场景开始：身边太多做电商的人——店主、运营、刚入行的设计师——每天被主图、详情页、活动海报追着跑。他们不缺想法，也不缺工具，缺的是一套「拿来就能改、改完就能上架」的完整方案。</p>
+          <p>Luna 做了近 5 年产品设计，习惯把「好看」拆成能复用的结构；Solyoung 做了近 5 年新媒体运营，知道用户为什么会停下来、为什么会下单。我们把各自的经验合在一起：先选场景，再自己跑图，换一个产品重新复测，最后把提示词、参数、使用技巧和踩过的坑一起写清楚。</p>
+          <p>我们不再追求「什么都有」。LunaSol 只服务中国电商这一个场景，宁缺毋滥。名字里的 Luna 与 Sol 藏着我们两个人：夜里想清楚方向，白天把图做出来——这也是我们想交给你的东西：少一点试错，多一点确定。</p>
         </div>
         <aside class="about-story-aside">
           <div class="about-name">
-            <div class="about-name-item"><strong>Luna <i>月</i></strong><span>灵感与微光 · 名字也藏着创始人 Luna</span></div>
+            <div class="about-name-item"><strong>Luna <i>月</i></strong><span>灵感与方向 · 名字也藏着创始人 Luna</span></div>
             <div class="about-name-item"><strong>Sol <i>日</i></strong><span>行动与落地 · 太阳升起，把想法做成作品</span></div>
           </div>
-          <p class="about-note">在 AI 时代，工具会不断进化，但「知道自己要什么、为什么这样设计」依然珍贵。LunaSol 不替你思考，而是把重复的推演、试错与表达先替你想过一遍，让你把脑力留给真正重要的判断与创造。</p>
+          <p class="about-note">模型会越来越强，提示词会越来越便宜；但知道做什么图、为什么这样做、怎么稳定做出来，依然值钱。LunaSol 不卖玄学咒语，只交付跑通过、能复用的方法。</p>
         </aside>
       </div>
     </section>
@@ -3143,14 +3148,14 @@ function aboutPage() {
       <div class="about-founders">
         <article class="about-founder">
           <div class="about-founder-head"><h3>Luna</h3><span>产品设计</span></div>
-          <p class="about-founder-role">联合创始人</p>
-          <p class="about-founder-bio">近 5 年产品设计经验，从需求洞察、视觉表达到方案落地，习惯把每一个「好看」背后的原因想明白。在 LunaSol 负责提示词结构、画面语言与模板品质——把专业设计师的判断，拆成人人可用的表达。</p>
+          <p class="about-founder-role">联合创始人 · 选品与验证</p>
+          <p class="about-founder-bio">近 5 年产品设计经验，做过需求洞察、视觉表达与方案落地，习惯把每一个「好看」背后的原因想明白。在 LunaSol 负责选品审美、提示词结构与整组模板的跑图验证——把专业设计师的判断，拆成一套套能直接用的方案。</p>
           <blockquote class="about-founder-quote">好的提示词不是玄学。它只是把设计师脑海里那句「为什么要这样设计」，认真写了下来。</blockquote>
         </article>
         <article class="about-founder">
           <div class="about-founder-head"><h3>Solyoung</h3><span>新媒体运营</span></div>
-          <p class="about-founder-role">联合创始人</p>
-          <p class="about-founder-bio">近 5 年新媒体运营经验，长期与内容、用户和增长打交道，擅长把复杂的东西讲简单、把好的内容送到需要的人面前。在 LunaSol 负责产品体验、内容表达与用户沟通——让每一个有用的模板，都能被看见、被理解、被真正用起来。</p>
+          <p class="about-founder-role">联合创始人 · 内容与体验</p>
+          <p class="about-founder-bio">近 5 年新媒体运营经验，长期和内容、用户、增长打交道，知道一张图为什么会让人停下来、点进去、下单。在 LunaSol 负责产品体验、内容表达与用户沟通——让每一套真正有用的模板，被需要的人看见、看懂、用起来。</p>
           <blockquote class="about-founder-quote">好内容不是硬推给用户的，而是刚好接住了他此刻想解决的问题。</blockquote>
         </article>
       </div>
@@ -3158,12 +3163,12 @@ function aboutPage() {
 
     <footer class="about-end">
       <div>
-        <h2>把重复交给 AI，把创造留给你。</h2>
-        <p>不卖万能咒语，只交付认真做过、自己也在用的方法。无论你是设计师、运营、店主，还是第一次写提示词的人，都欢迎从一组真正用得上的模板开始。</p>
+        <h2>先让每一套都跑通，<br>再让你直接出整套图。</h2>
+        <p>现在的 LunaSol，先把已验证的整组模板做好：每一套都照着做出过图，换你的产品信息就能用。接下来，我们会把同一套标准接进生成流程——上传你的产品图，选一套模板，直接拿到整套能上架的图。在那天到来之前，我们先把今天能交付的每一步做扎实。</p>
         <a class="about-mail" href="mailto:solyoungwork@gmail.com">${ico("mail")} 有想法或建议：solyoungwork@gmail.com</a>
       </div>
       <div class="about-end-links">
-        <a class="btn btn-primary" href="#/category/all">浏览模板 ${ico("arrow")}</a>
+        <a class="btn btn-primary" href="#/category/all">浏览整组模板 ${ico("arrow")}</a>
         <a class="btn btn-ghost" href="#/">返回首页</a>
       </div>
     </footer>
