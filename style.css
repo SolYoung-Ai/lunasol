@@ -1166,3 +1166,28 @@ tbody tr:hover td{background:#fcfcfd}
 @media(max-width:640px){.cr-form input,.cr-form select,.cr-form textarea,.cr-fields input,.cr-fields textarea{padding:9px 11px;font-size:13px}}
 input.cr-reason-input{height:36px;padding:0 10px;border:1px solid var(--line-strong);border-radius:10px;font-size:13px;font-weight:500;background:#fff;flex:1 1 200px;min-width:160px;box-sizing:border-box}
 input.cr-reason-input:focus{border-color:var(--brand);box-shadow:0 0 0 4px rgba(249,115,22,.12);outline:none}
+
+/* 封面长图轮播：列表卡片与后台上架预览 —— 固定 3:4，悬停时从上往下缓慢滚动展示整张长图 */
+.cover.cover-long{aspect-ratio:var(--ratio,3/4)}
+.cover.cover-long img{position:absolute;top:0;left:0;width:100%;height:auto;max-width:none;object-fit:initial;transform:translateY(0);transition:transform .8s ease;will-change:transform}
+.card:hover .cover.cover-long img,.cover.cover-long:hover img,.card:focus-visible .cover.cover-long img{transform:translateY(calc(-1 * var(--pan-shift,0px)));transition:transform var(--pan-time,8s) linear}
+.cover-drop.cover-long .cover-preview{display:block}
+.cover-drop.cover-long .cover-preview>img{position:absolute;top:0;left:0;width:100%;height:auto;object-fit:initial;transform:translateY(0);transition:transform .8s ease;will-change:transform}
+.cover-drop.cover-long:hover .cover-preview>img{transform:translateY(calc(-1 * var(--pan-shift,0px)));transition:transform var(--pan-time,8s) linear}
+
+/* 详情页：长图类模板左侧固定 3:4，点「展开」查看完整长图 */
+.gallery.gallery-long .gallery-viewport{aspect-ratio:3/4}
+.gallery.gallery-long .gallery-slide img{object-fit:cover;object-position:50% 0%}
+.gallery.gallery-long.is-expanded .gallery-viewport{aspect-ratio:auto;max-height:none;overflow:hidden;background:#fff;cursor:default}
+.gallery.gallery-long.is-expanded .gallery-track{height:auto;align-items:flex-start}
+.gallery.gallery-long.is-expanded .gallery-slide{height:auto;align-items:flex-start;background:#fff}
+.gallery.gallery-long.is-expanded .gallery-slide img{height:auto;object-fit:initial}
+.detail-media:has(.gallery.is-expanded){position:static}
+.gallery-expand{position:absolute;left:12px;bottom:12px;z-index:4;display:inline-flex;align-items:center;gap:5px;padding:5px 11px 5px 9px;border-radius:999px;border:0;background:rgba(11,13,18,.62);color:#fff;font:inherit;font-size:11.5px;font-weight:700;cursor:pointer;backdrop-filter:blur(6px);transition:background .16s}
+.gallery-expand:hover{background:rgba(11,13,18,.85)}
+.gallery-expand .ico{width:13px;height:13px}
+.gallery.gallery-long.is-expanded .gallery-expand{top:12px;bottom:auto;left:12px}
+@media(max-width:560px){
+  .gallery-expand{left:8px;bottom:8px;padding:4px 9px 4px 8px;font-size:10.5px}
+  .gallery.gallery-long.is-expanded .gallery-expand{top:8px;left:8px}
+}

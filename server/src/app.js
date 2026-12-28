@@ -257,7 +257,7 @@ async function getCatalog(env) {
   const [cats, tpls, itemImgs] = await Promise.all([
     env.DB.prepare("SELECT id, name, icon, color FROM categories ORDER BY sort_order ASC, id ASC").all(),
     env.DB.prepare(
-      `SELECT t.id, t.cat, c.name AS catName, t.title, t.tool, t.ratio, t.tags, t.points, t.cover, t.icon, t.color, t.created,
+      `SELECT t.id, t.cat, c.name AS catName, t.title, t.tool, t.ratio, t.tags, t.points, t.cover, t.cover_motion AS coverMotion, t.icon, t.color, t.created,
          ${TPL_COUNT_COLUMNS}
        FROM templates t LEFT JOIN categories c ON c.id = t.cat
        ORDER BY unlock_count DESC, t.id DESC`,
@@ -293,7 +293,7 @@ async function getTemplate(request, env, idParam) {
   const id = Number(idParam);
   if (!Number.isInteger(id) || id <= 0) throw new HttpError(404, "模板不存在");
   const t = await env.DB.prepare(
-    `SELECT t.id, t.cat, t.title, t.tool, t.ratio, t.tags, t.points, t.cover, t.icon, t.color,
+    `SELECT t.id, t.cat, t.title, t.tool, t.ratio, t.tags, t.points, t.cover, t.cover_motion AS coverMotion, t.icon, t.color,
        t.prompt_zh, t.prompt_en, t.params, t.tips, t.created,
        c.name AS catName, c.icon AS catIcon, c.color AS catColor,
        ${TPL_COUNT_COLUMNS}
@@ -338,6 +338,7 @@ async function getTemplate(request, env, idParam) {
     title: t.title,
     tool: t.tool,
     ratio: t.ratio || "",
+    coverMotion: t.coverMotion || "",
     tags: parseTags(t.tags),
     points: Number(t.points) || 0,
     cover: t.cover,
@@ -1538,6 +1539,7 @@ function adminTemplateView(t, items = []) {
     title: t.title,
     tool: t.tool,
     ratio: t.ratio || "",
+    coverMotion: t.cover_motion || "",
     tags: parseTags(t.tags),
     points: Number(t.points) || 0,
     cover: t.cover || "",
@@ -1554,7 +1556,7 @@ function adminTemplateView(t, items = []) {
 async function adminListTemplates(env) {
   const [rows, itemRows] = await Promise.all([
     env.DB.prepare(
-      `SELECT t.id, t.cat, t.title, t.tool, t.ratio, t.tags, t.points, t.cover, t.icon, t.color,
+      `SELECT t.id, t.cat, t.title, t.tool, t.ratio, t.tags, t.points, t.cover, t.cover_motion, t.icon, t.color,
          t.prompt_zh, t.prompt_en, t.params, t.tips, t.created, c.name AS catName,
          ${TPL_COUNT_COLUMNS}
        FROM templates t LEFT JOIN categories c ON c.id = t.cat
@@ -1575,7 +1577,7 @@ async function adminListTemplates(env) {
 async function fetchAdminTemplate(env, id) {
   const [t, itemRows] = await Promise.all([
     env.DB.prepare(
-      `SELECT t.id, t.cat, t.title, t.tool, t.ratio, t.tags, t.points, t.cover, t.icon, t.color,
+      `SELECT t.id, t.cat, t.title, t.tool, t.ratio, t.tags, t.points, t.cover, t.cover_motion, t.icon, t.color,
          t.prompt_zh, t.prompt_en, t.params, t.tips, t.created, c.name AS catName,
          ${TPL_COUNT_COLUMNS}
        FROM templates t LEFT JOIN categories c ON c.id = t.cat WHERE t.id = ?`,
@@ -1631,6 +1633,11 @@ async function validateTemplateBody(env, body) {
     ratio = field(body, "ratio", 8, { label: "封面比例" }).replace(/[／/]/g, ":");
     if (ratio && !/^[1-9]\d?:[1-9]\d?$/.test(ratio)) throw new HttpError(400, "封面比例格式不正确，示例 1:1、3:4、16:9");
   }
+  // 封面动效：'' 静态；'long' 长图轮播（固定 3:4，鼠标悬停时图片从上往下缓慢滚动展示整张长图）
+  const coverMotionRaw = field(body, "coverMotion", 16, { label: "封面动效" });
+  if (coverMotionRaw && coverMotionRaw !== "long") throw new HttpError(400, "封面动效仅支持长图轮播");
+  const coverMotion = coverMotionRaw === "long" ? "long" : "";
+  if (coverMotion === "long") ratio = "3:4";
   let tags = [];
   try {
     tags = normalizeTags(body.tags);
@@ -1672,6 +1679,7 @@ async function validateTemplateBody(env, body) {
     points,
     tool,
     ratio,
+    coverMotion,
     tags: tagsToDb(tags),
     cover,
     icon,
@@ -1699,8 +1707,8 @@ async function adminCreateTemplate(request, env) {
   const now = Date.now();
   const created = new Date(now).toISOString().slice(0, 10);
   const res = await env.DB.prepare(
-    `INSERT INTO templates (cat, title, tool, ratio, tags, points, cover, icon, color, prompt_zh, prompt_en, params, tips, unlocks, favs, created, created_at, updated_at)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, 0, ?, ?, ?)`,
+    `INSERT INTO templates (cat, title, tool, ratio, tags, points, cover, cover_motion, icon, color, prompt_zh, prompt_en, params, tips, unlocks, favs, created, created_at, updated_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, 0, ?, ?, ?)`,
   )
     .bind(
       v.cat,
@@ -1710,6 +1718,7 @@ async function adminCreateTemplate(request, env) {
       v.tags,
       v.points,
       v.cover,
+      v.coverMotion || "",
       v.icon,
       v.color,
       v.promptZh,
@@ -1738,7 +1747,7 @@ async function adminUpdateTemplate(request, env, idParam) {
   const now = Date.now();
   await env.DB.batch([
     env.DB.prepare(
-      `UPDATE templates SET cat = ?, title = ?, tool = ?, ratio = ?, tags = ?, points = ?, cover = ?, icon = ?, color = ?,
+      `UPDATE templates SET cat = ?, title = ?, tool = ?, ratio = ?, tags = ?, points = ?, cover = ?, cover_motion = ?, icon = ?, color = ?,
          prompt_zh = ?, prompt_en = ?, params = ?, tips = ?, updated_at = ? WHERE id = ?`,
     ).bind(
       v.cat,
@@ -1748,6 +1757,7 @@ async function adminUpdateTemplate(request, env, idParam) {
       v.tags,
       v.points,
       v.cover,
+      v.coverMotion || "",
       v.icon,
       v.color,
       v.promptZh,
@@ -2042,4 +2052,4 @@ async function uploadAvatar(request, env) {
   return { avatar: url, url, size: bytes.byteLength, type: kind.mime, user: await loadMe(env, user.id) };
 }
 
-export const __test = { PLANS, allowedOrigin, adminUploadMedia, creatorItemsFromBody, creatorSubmissionView, CREATOR_POINTS_MIN, CREATOR_POINTS_MAX };
+export const __test = { PLANS, allowedOrigin, adminUploadMedia, creatorItemsFromBody, creatorSubmissionView, CREATOR_POINTS_MIN, CREATOR_POINTS_MAX, validateTemplateBody };

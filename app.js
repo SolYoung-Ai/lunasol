@@ -42,6 +42,7 @@ const ICONS = {
   edit: '<path d="M4 20h4L18.5 9.5l-4-4L4 16v4z"/><path d="m13.5 6.5 4 4"/>',
   expand: '<path d="M15 3h6v6"/><path d="M9 21H3v-6"/><path d="M21 3l-7 7"/><path d="M3 21l7-7"/>',
   scroll: '<rect x="7" y="3" width="10" height="18" rx="5"/><path d="M12 7v3"/><path d="M12 10l-1.5-1.5M12 10l1.5-1.5"/>',
+  minimize: '<path d="M15 9h6V3"/><path d="M9 21H3v-6"/><path d="M9 9 3 3"/><path d="m21 21-6-6"/>',
   trash: '<path d="M4 7h16"/><path d="M9 7V5h6v2"/><path d="M6.5 7l1 12h9l1-12"/>',
   upload: '<path d="M12 16V4"/><path d="m7.5 8.5 4.5-4.5 4.5 4.5"/><path d="M5 20h14"/>',
   eye: '<path d="M2.5 12S6 6 12 6s9.5 6 9.5 6-3.5 6-9.5 6-9.5-6-9.5-6z"/><circle cx="12" cy="12" r="2.6"/>',
@@ -222,6 +223,8 @@ function normalizeRatio(r) {
   return m ? `${m[1]}:${m[2]}` : "";
 }
 function ratioToCss(r) {
+  // 长图轮播：封面固定 3:4 展示
+  if (String(r || "").trim().toLowerCase() === "long") return "3 / 4";
   const m = /^([1-9]\d?):([1-9]\d?)$/.exec(normalizeRatio(r));
   return m ? `${m[1]} / ${m[2]}` : "";
 }
@@ -288,15 +291,17 @@ function collageHtml(imgs) {
     .join("")}</div>`;
 }
 function coverHtml(t, extra = "") {
+  const long = !!(t && t.coverMotion === "long" && String(t.cover || "").trim());
   const src = mediaUrl(t.cover);
-  const css = ratioToCss(t.ratio);
-  const auto = !css && !!src;
+  const css = long ? "3 / 4" : ratioToCss(t.ratio);
+  const auto = !long && !css && !!src;
   const imgs = src ? [] : collageImages(t);
   let inner;
   let cls = `cover ${extra}`;
   if (src) {
-    inner = `<img src="${esc(src)}" alt="${esc(t.title)}" loading="lazy">`;
+    inner = `<img src="${esc(src)}" alt="${esc(t.title)}" loading="lazy"${long ? ' onload="coverLongInit(this)"' : ""}>`;
     if (auto) cls += " cover-auto";
+    if (long) cls += " cover-long";
   } else if (imgs.length) {
     inner = collageHtml(imgs);
     cls += " cover-collage";
@@ -304,6 +309,25 @@ function coverHtml(t, extra = "") {
     inner = esc(t.icon || "");
   }
   return `<div class="${cls}" style="${coverBg(t)}${css ? `;--ratio:${css}` : ""}">${inner}</div>`;
+}
+// 长图轮播：量出封面图完整高度，算出需要滑动的距离与匀速下滑时长（写入 CSS 变量，悬停时由 CSS transition 播放）
+function coverLongInit(img) {
+  if (!img || typeof img.closest !== "function") return;
+  const box = img.closest(".cover-long");
+  if (!box) return;
+  const measure = () => {
+    if (!img.naturalWidth || !img.naturalHeight) return;
+    const w = box.clientWidth || 0;
+    const h = box.clientHeight || 0;
+    if (!w || !h) return;
+    const fullH = (img.naturalHeight * w) / img.naturalWidth;
+    const shift = Math.max(0, Math.round(fullH - h));
+    const dur = Math.min(18, Math.max(3, shift / 180));
+    box.style.setProperty("--pan-shift", shift + "px");
+    box.style.setProperty("--pan-time", dur.toFixed(1) + "s");
+  };
+  if (img.complete && img.naturalWidth) measure();
+  else img.addEventListener("load", measure, { once: true });
 }
 function tagsOf(t) {
   return Array.isArray(t && t.tags) ? t.tags.filter(Boolean) : [];
@@ -671,15 +695,40 @@ function galleryCoverHtml(t, items) {
     .join("")}</div>`;
 }
 
-function galleryHtml(t, items) {
+// 长图类详情页（详情分类、长图轮播封面、或竖长比例模板）：左侧固定 3:4 展示，可点「展开」看完整长图
+function isTallGallery(t) {
+  if (!t) return false;
+  if (t.coverMotion === "long") return true;
+  if (t.cat === "detail") return true;
   const css = ratioToCss(t.ratio);
+  if (!css) return false;
+  const [w, h] = css.split("/").map(Number);
+  return h / w >= 1.5;
+}
+function toggleGalleryExpand(ev) {
+  if (ev) ev.stopPropagation();
+  const g = $("#gallery");
+  if (!g || !g.classList.contains("gallery-long")) return;
+  const expanded = !g.classList.contains("is-expanded");
+  g.classList.toggle("is-expanded", expanded);
+  const btn = $("#gallery-expand");
+  if (btn) btn.innerHTML = expanded ? `${ico("minimize")}<span>收起</span>` : `${ico("expand")}<span>展开</span>`;
+  if (!expanded) {
+    const vp = $("#gallery-viewport");
+    if (vp) vp.scrollIntoView({ block: "nearest" });
+  }
+}
+function galleryHtml(t, items) {
+  const tall = isTallGallery(t);
+  const css = tall ? "3 / 4" : ratioToCss(t.ratio);
   const multi = items.length > 1;
   // 详情页点进来直接就是展开的大图（看第一张），不再先显示拼图封面让用户再点一次「展开」。
   // 之前用过的封面拼图仍保留函数与结构，但默认不渲染；点开大图后可用底部缩略图 / 左右箭头切换。
-  return `<div class="gallery${css ? "" : " gallery-auto"} is-open" id="gallery"${css ? ` style="--ratio:${css}"` : ""}>
+  // 长图类模板左侧固定 3:4 比例，带「展开」按钮，点开可查看完整长图；桌面端左侧列在展开时不再吸顶。
+  return `<div class="gallery${css ? "" : " gallery-auto"} is-open${tall ? " gallery-long" : ""}" id="gallery"${css ? ` style="--ratio:${css}"` : ""}>
     <div class="gallery-viewer" id="gallery-viewer">
       <div class="gallery-viewport" id="gallery-viewport" tabindex="0" role="group" aria-label="模板图片预览，可左右滑动或使用方向键切换"
-        onkeydown="if(event.key==='ArrowLeft'){stepGallery(-1);event.preventDefault()}else if(event.key==='ArrowRight'){stepGallery(1);event.preventDefault()}else if(event.key==='Escape'){closeCoverView();event.preventDefault()}">
+        onkeydown="if(event.key==='ArrowLeft'){stepGallery(-1);event.preventDefault()}else if(event.key==='ArrowRight'){stepGallery(1);event.preventDefault()}else if(event.key==='Escape'){if(document.querySelector('#gallery.is-expanded'))toggleGalleryExpand();else closeCoverView();event.preventDefault()}">
         <div class="gallery-track" id="gallery-track">
           ${items
             .map(
@@ -697,6 +746,11 @@ function galleryHtml(t, items) {
             ? `<button type="button" class="gallery-nav prev" aria-label="上一张" onclick="stepGallery(-1)">${ico("chev")}</button>
         <button type="button" class="gallery-nav next" aria-label="下一张" onclick="stepGallery(1)">${ico("chev")}</button>
         <span class="gallery-count" id="gallery-count">1 / ${items.length}</span>`
+            : ""
+        }
+        ${
+          tall
+            ? `<button type="button" class="gallery-expand" id="gallery-expand" onclick="toggleGalleryExpand(event)" aria-label="展开查看完整长图">${ico("expand")}<span>展开</span></button>`
             : ""
         }
       </div>
@@ -992,9 +1046,10 @@ async function detail(id) {
   const items = detailItems(t);
   const un = !t.locked;
   const catLink = `#/category/${encodeURIComponent(t.cat)}`;
+  const tallGallery = isTallGallery(t);
   const statsHtml = `<div class="detail-media-meta">
       <div><strong>${items.length} 条</strong><span>整组提示词</span></div>
-      <div><strong>${esc(ratioLabel(t.ratio))}</strong><span>${t.ratio ? "展示比例" : "保留原比例"}</span></div>
+      <div><strong>${esc(tallGallery ? "3:4" : ratioLabel(t.ratio))}</strong><span>${tallGallery || t.ratio ? "展示比例" : "保留原比例"}</span></div>
       <div><strong>全模型</strong><span>适配 AI 工具</span></div>
     </div>`;
   $("#app").innerHTML = `
@@ -2249,9 +2304,10 @@ function tplEditorHtml() {
     )
     .join("");
   const cover = t.cover || "";
-  const curRatio = t.ratio != null ? normalizeRatio(t.ratio) : catRecommendedRatio(t.cat);
+  const curRatio = t.coverMotion === "long" || t.ratio === "long" ? "long" : t.ratio != null ? normalizeRatio(t.ratio) : catRecommendedRatio(t.cat);
   const ratioOpts = [`<option value="" ${curRatio === "" ? "selected" : ""}>原图比例（不裁切）</option>`]
     .concat(RATIO_PRESETS.map(([v, label]) => `<option value="${esc(v)}" ${curRatio === v ? "selected" : ""}>${esc(label)}</option>`))
+    .concat(`<option value="long" ${curRatio === "long" ? "selected" : ""}>长图轮播（3:4 · 悬停下滑）</option>`)
     .join("");
   const tagSug = commonTags();
   const pointsVal = Number.isFinite(Number(t.points)) && Number(t.points) > 0 ? Number(t.points) : 20;
@@ -2302,12 +2358,12 @@ function tplEditorHtml() {
     <div class="editor-section">
       <h4><span>02</span>封面图</h4>
       <div class="cover-field">
-        <div class="cover-drop${cover || coverAutoImgs.length ? " has-img" : ""}${coverAutoImgs.length ? " has-auto" : ""}" id="cover-drop" role="button" tabindex="0" aria-label="上传封面图"
+        <div class="cover-drop${cover || coverAutoImgs.length ? " has-img" : ""}${coverAutoImgs.length ? " has-auto" : ""}${curRatio === "long" && cover ? " cover-long" : ""}" id="cover-drop" role="button" tabindex="0" aria-label="上传封面图"
           onclick="pickCover()" ondragover="coverDrag(event,true)" ondragleave="coverDrag(event,false)" ondrop="coverDrop(event)"
           onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();pickCover();}">
           <div class="cover-preview" id="cover-preview">${
             cover
-              ? `<img src="${esc(mediaUrl(cover))}" alt="封面预览">`
+              ? `<img src="${esc(mediaUrl(cover))}" alt="封面预览" onload="coverLongInit(this)">`
               : coverAutoImgs.length
                 ? collageHtml(coverAutoImgs)
                 : `<div class="cover-empty">${ico("image")}<span>点击、拖拽或 Ctrl+V 粘贴图片</span></div>`
@@ -2466,10 +2522,15 @@ function applyCoverRatioBox() {
   const drop = $("#cover-drop");
   if (!drop) return;
   const sel = $("#t-ratio");
-  const css = ratioToCss(sel ? sel.value : "");
+  const val = sel ? sel.value : "";
+  const css = ratioToCss(val);
   if (css) drop.style.setProperty("--ratio", css);
   else drop.style.removeProperty("--ratio");
   drop.classList.toggle("cover-auto", !css);
+  const img = drop.querySelector("#cover-preview > img");
+  const long = val === "long" && !!img;
+  drop.classList.toggle("cover-long", long);
+  if (long) coverLongInit(img);
 }
 function onTplCatChange(el) {
   if (!state.admin || !el) return;
@@ -2530,7 +2591,7 @@ function coverRatioMeta(url, autoApply = false) {
     if (!w || !h) return;
     const detected = detectRatio(w, h);
     const sel = $("#t-ratio");
-    if (autoApply && sel) {
+    if (autoApply && sel && sel.value !== "long") {
       sel.value = detected;
       applyCoverRatioBox();
       renderParamChips();
@@ -2541,7 +2602,10 @@ function coverRatioMeta(url, autoApply = false) {
     const rw = w / g;
     const rh = h / g;
     const dimTxt = rw <= 40 && rh <= 40 ? `${rw}:${rh}` : `${(w / h).toFixed(2)}:1`;
-    if (!cur) {
+    if (cur === "long") {
+      m.textContent = `原图 ${w}×${h}（${dimTxt}）· 长图轮播：封面按 3:4 展示，鼠标移入时从上到下缓慢滚动展示整张长图`;
+      m.className = "cover-ratio-hint ok";
+    } else if (!cur) {
       m.textContent = `原图 ${w}×${h}（${dimTxt}）· 按原图比例展示，不裁切`;
       m.className = "cover-ratio-hint ok";
     } else if (ratioMatches(w, h, cur)) {
@@ -2567,7 +2631,7 @@ function setCoverPreview(url, autoRatio = false) {
   if (!preview || !drop) return;
   const src = mediaUrl(url);
   if (src) {
-    preview.innerHTML = `<img src="${esc(src)}" alt="封面预览">`;
+    preview.innerHTML = `<img src="${esc(src)}" alt="封面预览" onload="coverLongInit(this)">`;
     drop.classList.add("has-img");
     drop.classList.remove("has-auto");
   } else {
@@ -3055,10 +3119,12 @@ async function saveTpl(e, continueNext) {
   const pointsRaw = ($("#t-points") && $("#t-points").value.trim()) || "";
   const points = Number(pointsRaw);
   const items = readTplItems();
+  const ratioSel = $("#t-ratio") ? $("#t-ratio").value : "";
   const body = {
     title: $("#t-title").value.trim(),
     cat: $("#t-cat").value,
-    ratio: $("#t-ratio") ? $("#t-ratio").value : "",
+    ratio: ratioSel === "long" ? "3:4" : ratioSel,
+    coverMotion: ratioSel === "long" ? "long" : "",
     tags: $("#t-tags").value.trim(),
     points,
     cover: $("#t-cover").value.trim(),
@@ -3086,7 +3152,7 @@ async function saveTpl(e, continueNext) {
           title: "",
           cat: body.cat,
           tagsRaw: "",
-          ratio: body.ratio || catRecommendedRatio(body.cat),
+          ratio: ratioSel === "long" ? "long" : body.ratio || catRecommendedRatio(body.cat),
           points: body.points || 20,
           cover: "",
           items: [blankTplItem()],
