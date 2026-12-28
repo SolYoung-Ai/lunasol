@@ -322,7 +322,8 @@ function coverLongInit(img) {
     if (!w || !h) return;
     const fullH = (img.naturalHeight * w) / img.naturalWidth;
     const shift = Math.max(0, Math.round(fullH - h));
-    const dur = Math.min(18, Math.max(3, shift / 180));
+    // 缓慢匀速下滑：约 70px/s，极短长图不低于 4s、超长图最长 80s，避免 9 屏整组几秒就滑完
+    const dur = Math.min(80, Math.max(4, shift / 70));
     box.style.setProperty("--pan-shift", shift + "px");
     box.style.setProperty("--pan-time", dur.toFixed(1) + "s");
   };
