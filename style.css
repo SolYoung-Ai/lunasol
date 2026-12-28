@@ -299,6 +299,7 @@ body.nav-open .menu-btn span:nth-child(3){transform:translateY(-5.8px) rotate(-4
 .fav-btn.active{background:var(--brand-soft);border-color:#ffd3ae;color:var(--brand-dark)}
 .detail-actions{display:flex;align-items:center;gap:8px;flex:0 0 auto}
 .detail-actions .btn{padding:8px 13px;font-size:13px}
+.detail-actions .dl-ref-btn.is-locked{opacity:.6}
 
 /* 协议 / 售后文档页 */
 .doc-page{max-width:840px;margin:0 auto;padding-top:30px}

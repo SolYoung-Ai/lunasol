@@ -85,6 +85,13 @@ test("公开读取图片并带长期缓存，非法或不存在返回 404", asyn
   assert.equal(ok.headers.get("Content-Type"), "image/png");
   assert.match(ok.headers.get("Cache-Control"), /immutable/);
   assert.equal(ok.headers.get("X-Content-Type-Options"), "nosniff");
+  // 公开图片始终允许跨源读取（含无 Origin / 非白名单 Origin 的请求），供前端 fetch 后下载
+  assert.equal(ok.headers.get("Access-Control-Allow-Origin"), "*");
+  const cross = await handleRequest(
+    new Request("https://api.test/api/media/" + key, { headers: { Origin: "https://evil.example" } }),
+    env,
+  );
+  assert.equal(cross.headers.get("Access-Control-Allow-Origin"), "*");
   assert.equal((await ok.arrayBuffer()).byteLength, PNG_HEAD.length);
 
   const missing = await handleRequest(new Request("https://api.test/api/media/covers/2026/12/zzzzzzzzzzzzzzzz.png"), env);

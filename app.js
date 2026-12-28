@@ -45,6 +45,7 @@ const ICONS = {
   minimize: '<path d="M15 9h6V3"/><path d="M9 21H3v-6"/><path d="M9 9 3 3"/><path d="m21 21-6-6"/>',
   trash: '<path d="M4 7h16"/><path d="M9 7V5h6v2"/><path d="M6.5 7l1 12h9l1-12"/>',
   upload: '<path d="M12 16V4"/><path d="m7.5 8.5 4.5-4.5 4.5 4.5"/><path d="M5 20h14"/>',
+  download: '<path d="M12 4v12"/><path d="m7.5 11.5 4.5 4.5 4.5-4.5"/><path d="M5 20h14"/>',
   eye: '<path d="M2.5 12S6 6 12 6s9.5 6 9.5 6-3.5 6-9.5 6-9.5-6-9.5-6z"/><circle cx="12" cy="12" r="2.6"/>',
   eyeOff: '<path d="M3 3l18 18"/><path d="M10.6 10.6a2 2 0 0 0 2.8 2.8"/><path d="M9.7 5.2A9.8 9.8 0 0 1 12 5c5.5 0 9 7 9 7a12 12 0 0 1-2.4 3.2"/><path d="M6.5 6.5C3.8 8.2 2.5 12 2.5 12c.7 1.6 3.3 5.8 7.3 6.7"/>',
   share: '<circle cx="18" cy="5" r="3"/><circle cx="6" cy="12" r="3"/><circle cx="18" cy="19" r="3"/><path d="m8.6 13.5 6.8 4M15.4 6.5l-6.8 4"/>',
@@ -1073,6 +1074,7 @@ async function detail(id) {
           ${un ? '<span class="tag tag-success">已解锁</span>' : '<span class="tag tag-warm">未解锁</span>'}
         </div>
         <div class="detail-actions">
+          <button type="button" id="dl-ref-btn" class="btn btn-ghost dl-ref-btn${un ? "" : " is-locked"}" onclick="downloadRef(${t.id}, this)" aria-label="下载参考图" title="${un ? "下载当前这张参考图" : "解锁后可下载参考图"}">${ico(un ? "download" : "lock")}<span>下载参考图</span></button>
           <button type="button" class="btn btn-ghost share-btn" onclick="share(${t.id})" aria-label="分享模板">${ico("share")}<span>分享</span></button>
           <button type="button" id="fav-btn" class="btn btn-ghost fav-btn ${t.favorited ? "active" : ""}" onclick="fav(${t.id})" aria-label="收藏模板">${ico(
             "heart",
@@ -1140,6 +1142,66 @@ async function share(id) {
     toast("链接已复制，发给朋友看看吧", "ok");
   } catch {
     window.prompt("复制链接分享给朋友", url);
+  }
+}
+// 下载参考图：只对已解锁模板开放，下载当前查看的那一张（多条目时与左侧大图和提示词同步）
+const REF_NAME_BAD = /[\\/:*?"<>|\u0000-\u001f]/g;
+function refFileName(t, it, idx, total, ext) {
+  const clean = (v) => String(v || "").replace(REF_NAME_BAD, " ").replace(/\s+/g, " ").trim().slice(0, 48);
+  const title = clean(t && t.title) || "LunaSol模板";
+  if (total <= 1) return `${title}-参考图.${ext}`;
+  const no = String(idx + 1).padStart(2, "0");
+  const sub = clean(it && it.title);
+  return `${title}-${no}${sub ? "-" + sub : ""}.${ext}`;
+}
+async function downloadRef(id, btn) {
+  const t = state.detail && state.detail.id === id ? state.detail : state.catalog.templates.find((x) => x.id === id);
+  if (!t) return;
+  if (t.locked) {
+    toast("解锁后才能下载参考图", "warn");
+    const stage = $("#prompt-stage");
+    if (stage) stage.scrollIntoView({ behavior: "smooth", block: "center" });
+    return;
+  }
+  const items = detailItems(t);
+  const idx = Math.max(0, Math.min(items.length - 1, Number(state.detailIndex) || 0));
+  const it = items[idx] || {};
+  const raw = String(it.image || t.cover || "").trim();
+  if (!raw) return toast("这套模板暂无可下载的参考图", "warn");
+  const extM = /\.(jpe?g|png|webp|gif|avif)(?:[?#]|$)/i.exec(raw);
+  const ext = extM ? extM[1].toLowerCase().replace("jpeg", "jpg") : "jpg";
+  const name = refFileName(t, it, idx, items.length, ext);
+  const base = mediaUrl(raw);
+  // 加 dl=1 走独立缓存键，避开历史已写入边缘缓存、缺少跨域头的旧响应
+  const src = base + (base.includes("?") ? "&" : "?") + "dl=1";
+  const b = btn || $("#dl-ref-btn");
+  const old = b ? b.innerHTML : "";
+  if (b) {
+    b.disabled = true;
+    b.innerHTML = `${ico("download")}<span>下载中…</span>`;
+  }
+  try {
+    const res = await fetch(src, { mode: "cors", credentials: "omit" });
+    if (!res.ok) throw new Error("HTTP " + res.status);
+    const blob = await res.blob();
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = name;
+    a.rel = "noopener";
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 15000);
+    toast("参考图已开始下载", "ok");
+  } catch (e) {
+    window.open(base, "_blank", "noopener");
+    toast("图片已在新窗口打开，请长按或右键保存", "info");
+  } finally {
+    if (b) {
+      b.disabled = false;
+      b.innerHTML = old;
+    }
   }
 }
 async function fav(id) {

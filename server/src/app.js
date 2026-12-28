@@ -1958,6 +1958,9 @@ async function handleGetMedia(request, env, key, cors, headOnly = false) {
   const meta = (stored && stored.metadata) || {};
   const headers = {
     ...cors,
+    // 公开只读图片统一用 *：前端「下载参考图」要 fetch 成 blob，且边缘缓存按 URL 复用，
+    // 若按来源回显具体 Origin，先由无 Origin 请求（如服务端校验）写入的缓存会让浏览器 CORS 失败
+    "Access-Control-Allow-Origin": "*",
     "Content-Type": meta.contentType || "application/octet-stream",
     "Content-Length": String(value.byteLength),
     "Cache-Control": "public, max-age=31536000, immutable",
