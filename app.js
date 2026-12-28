@@ -160,7 +160,7 @@ function updateNav() {
   else if (seg[0] === "admin") key = "admin";
   else if (seg[0] === "about") key = "about";
   else if (seg[0] === "replace") key = "replace";
-  else if (seg[0] === "create") key = "create";
+  else if (seg[0] === "create") key = "me"; // 上传模板页归在个人中心入口下
   document.querySelectorAll(".nav a[data-nav]").forEach((a) => {
     a.classList.toggle("active", a.dataset.nav === key);
   });
@@ -1671,6 +1671,7 @@ async function me(orderId) {
     </div>
     <div class="profile-actions">
       <a class="btn btn-primary" href="#/pricing">${u.forever ? "查看方案" : "充值 / 订阅"}</a>
+      <a class="btn btn-ghost" href="#/create" title="上传整组模板，审核通过可得 50–100 积分">${ico("upload")} 上传模板</a>
       <a class="btn btn-ghost" href="#/account">${ico("user")} 账户信息</a>
       <button class="btn btn-ghost" onclick="logout()">${ico("logout")} 退出登录</button>
     </div>
