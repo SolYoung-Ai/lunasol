@@ -4095,11 +4095,11 @@ function rpRender() {
   root.innerHTML = `<section class="rp-page">
     <div class="page-head rp-head">
       <div>
-        <span class="eyebrow small"><span class="dot"></span>${ico("sparkle")} 免费工具 · 无需登录</span>
+        <span class="eyebrow small"><span class="dot"></span>免费工具 · 无需登录</span>
         <h1>提示词替换器</h1>
         <p>把你的产品信息存一次，任何来源的提示词粘贴进来，自动找出产品信息换成你的。</p>
       </div>
-      <a class="btn btn-ghost btn-sm rp-create-link" href="#/create">${ico("sparkle")} 有模板？投稿到共创换积分 →</a>
+      <a class="btn btn-ghost btn-sm rp-create-link" href="#/create">有模板？投稿到共创换积分 →</a>
     </div>
     <div class="rp-layout">
       <aside class="rp-side">
