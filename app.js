@@ -287,8 +287,10 @@ function collageImages(t) {
 function collageHtml(imgs) {
   const list = (imgs || []).slice(0, 4);
   if (!list.length) return "";
+  // 每张图包一层 cell：WebKit 里 grid 子项 img 的 height:100% 会按整个网格高度而不是行高解析，
+  // 直接放 img 会在 iPhone 上被放大裁切；用绝对定位铺满 cell 保证各浏览器都完整显示
   return `<div class="collage collage-${list.length}">${list
-    .map((x) => `<img src="${esc(mediaUrl(x))}" alt="" loading="lazy" draggable="false">`)
+    .map((x) => `<span class="collage-cell"><img src="${esc(mediaUrl(x))}" alt="" loading="lazy" draggable="false"></span>`)
     .join("")}</div>`;
 }
 function coverHtml(t, extra = "") {
