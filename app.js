@@ -4714,15 +4714,15 @@ async function crLoadSubs() {
 }
 function creatorPage(keepDraft = false) {
   const seq = ++state.routeSeq;
-  setTitle("共创");
+  setTitle("设计师共创 · 投稿得积分");
   const c = crS();
   const cats = (state.catalog && state.catalog.categories) || [];
   const ratios = RATIO_PRESETS.map(([v, label]) => `<option value="${esc(v)}" ${c.ratio === v ? "selected" : ""}>${esc(label)}</option>`).join("");
   $("#app").innerHTML = `<section class="cr-page">
     <div class="page-head cr-head">
       <div>
-        <span class="eyebrow small"><span class="dot"></span>${ico("sparkle")} 设计师共创 · 投稿得积分</span>
-        <h1>共创</h1>
+        <span class="eyebrow small"><span class="dot"></span>上传模板</span>
+        <h1>设计师共创 · 投稿得积分</h1>
         <p>把你验证过的整组模板提交上来，审核通过即可获得 50–100 积分，积分可直接用来解锁站内模板。</p>
       </div>
     </div>
