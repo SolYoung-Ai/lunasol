@@ -481,6 +481,7 @@ function home() {
     <a class="btn btn-light btn-lg" href="#/pricing">查看方案 ${ico("arrow")}</a>
   </section>
   <section class="faq">${faqHtml()}</section>`;
+  initAiMarquee();
 }
 function pricingHtml() {
   return `<div class="pricing">${state.catalog.plans
@@ -634,15 +635,131 @@ const AI_TOOLS = [
 ];
 function aiMarqueeHtml() {
   const chip = (x) =>
-    `<span class="ai-pill"><img class="ai-logo" src="${esc(x.logo)}" alt="" width="18" height="18" loading="lazy">${esc(x.name)}</span>`;
+    `<span class="ai-pill"><img class="ai-logo" src="${esc(x.logo)}" alt="" width="18" height="18" loading="lazy" draggable="false">${esc(x.name)}</span>`;
   const group = (hidden) =>
     `<div class="ai-marquee-group"${hidden ? ' aria-hidden="true"' : ""}>${AI_TOOLS.map(chip).join("")}</div>`;
   return `<section class="ai-marquee" aria-label="适配所有生图 AI 工具，不限模型">
-    <div class="ai-marquee-label"><span class="ai-marquee-text">适配生图 AI</span><strong>全模型通用</strong></div>
     <div class="ai-marquee-viewport">
       <div class="ai-marquee-track">${group(false)}${group(true)}</div>
     </div>
   </section>`;
+}
+// 模型轮播条：自动向左匀速滚动；支持鼠标 / 手指左右拖动（含惯性），松手后从当前位置继续自动轮播
+const AI_MQ_SPEED = 42; // px/s
+let aiMqStop = null;
+function initAiMarquee() {
+  if (aiMqStop) aiMqStop();
+  const box = document.querySelector(".ai-marquee");
+  const vp = box && box.querySelector(".ai-marquee-viewport");
+  const track = vp && vp.querySelector(".ai-marquee-track");
+  const group = track && track.querySelector(".ai-marquee-group");
+  if (!box || !vp || !track || !group) return;
+  const reduce = !!(window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches);
+  let groupW = 0;
+  const measure = () => {
+    groupW = group.getBoundingClientRect().width || 0;
+    if (groupW < 1) groupW = track.scrollWidth / 2;
+  };
+  measure();
+  let offset = 0; // 当前 translateX（px），向左滚为负；回绕范围 (-groupW, 0]
+  let dragging = false;
+  let pointerId = null;
+  let lastX = 0;
+  let lastT = 0;
+  let vel = 0; // px/ms
+  let momentum = 0; // px/s
+  let lastFrame = 0;
+  let raf = 0;
+  const apply = () => {
+    track.style.transform = `translate3d(${offset.toFixed(2)}px,0,0)`;
+  };
+  const wrap = () => {
+    if (groupW < 1) return;
+    offset %= groupW;
+    if (offset > 0) offset -= groupW;
+  };
+  apply();
+  const onDown = (e) => {
+    if (e.pointerType === "mouse" && e.button !== 0) return;
+    if (e.target && e.target.closest && e.target.closest("a,button")) return;
+    dragging = true;
+    pointerId = e.pointerId;
+    momentum = 0;
+    vel = 0;
+    lastX = e.clientX;
+    lastT = performance.now();
+    box.classList.add("is-dragging");
+    try {
+      vp.setPointerCapture(e.pointerId);
+    } catch {}
+    if (e.cancelable) e.preventDefault();
+  };
+  const onMove = (e) => {
+    if (!dragging || e.pointerId !== pointerId) return;
+    const now = performance.now();
+    const dx = e.clientX - lastX;
+    if (!dx) return;
+    offset += dx;
+    wrap();
+    apply();
+    const dt = Math.max(1, now - lastT);
+    vel = vel * 0.65 + (dx / dt) * 0.35;
+    lastX = e.clientX;
+    lastT = now;
+    if (e.cancelable) e.preventDefault();
+  };
+  const onUp = (e) => {
+    if (!dragging || (e && e.pointerId !== pointerId)) return;
+    dragging = false;
+    pointerId = null;
+    box.classList.remove("is-dragging");
+    if (Math.abs(vel) > 0.12) momentum = Math.max(-2400, Math.min(2400, vel * 1000));
+    vel = 0;
+  };
+  vp.addEventListener("pointerdown", onDown);
+  vp.addEventListener("pointermove", onMove);
+  vp.addEventListener("pointerup", onUp);
+  vp.addEventListener("pointercancel", onUp);
+  vp.addEventListener("lostpointercapture", onUp);
+  let ro = null;
+  if (typeof ResizeObserver !== "undefined") {
+    ro = new ResizeObserver(() => {
+      measure();
+      wrap();
+      apply();
+    });
+    ro.observe(group);
+  }
+  const stop = () => {
+    cancelAnimationFrame(raf);
+    if (ro) ro.disconnect();
+    if (aiMqStop === stop) aiMqStop = null;
+  };
+  const tick = (now) => {
+    if (!vp.isConnected) return stop();
+    raf = requestAnimationFrame(tick);
+    const raw = (now - lastFrame) / 1000;
+    const dt = raw > 0 ? Math.min(0.05, raw) : 0.016;
+    lastFrame = now;
+    if (!groupW) {
+      measure();
+      if (!groupW) return;
+    }
+    if (dragging) return;
+    if (momentum) {
+      offset += momentum * dt;
+      momentum *= Math.exp(-dt * 3.4);
+      if (Math.abs(momentum) < AI_MQ_SPEED * 1.5) momentum = 0;
+      wrap();
+      return apply();
+    }
+    if (reduce) return;
+    offset -= AI_MQ_SPEED * dt;
+    wrap();
+    apply();
+  };
+  raf = requestAnimationFrame(tick);
+  aiMqStop = stop;
 }
 
 function detailItems(t) {
