@@ -17,6 +17,7 @@ const state = {
   loginMode: "",
   resetNext: "",
   registerNext: "",
+  meUnlockedOpen: false,
 };
 
 const ICONS = {
@@ -2266,9 +2267,52 @@ async function logout() {
 
 /* ---------------- 个人中心 ---------------- */
 
+// 「已解锁」默认只展示第一行，避免解锁很多后把收藏与订单挤到很下面
+function meUnlockedPreviewCount() {
+  return window.matchMedia("(max-width: 760px)").matches ? 2 : 4;
+}
+function meUnlockedSectionHtml(unlockedTs, open) {
+  const total = unlockedTs.length;
+  const preview = meUnlockedPreviewCount();
+  const foldable = total > preview;
+  const shown = foldable && !open ? unlockedTs.slice(0, preview) : unlockedTs;
+  const sub = foldable
+    ? `${total} 个模板 · ${open ? "已全部展开" : `当前显示前 ${preview} 个`}`
+    : `${total} 个模板`;
+  return `<section class="section" id="me-unlocked">
+    <div class="section-head">
+      <div><h2>已解锁</h2><p>${sub}</p></div>
+      ${
+        foldable
+          ? `<button class="btn btn-ghost btn-sm me-fold-btn${open ? " open" : ""}" type="button" onclick="toggleMeUnlocked()" aria-expanded="${open}">${
+              open ? "收起" : `展开全部 ${total} 个`
+            }${ico("chev")}</button>`
+          : ""
+      }
+    </div>
+    ${
+      total
+        ? `<div class="grid">${shown.map(card).join("")}</div>`
+        : emptyState("box", "还没有解锁模板", "浏览模板库，用积分解锁喜欢的提示词", '<a class="btn btn-primary btn-sm" href="/category?id=all">去逛模板</a>')
+    }
+  </section>`;
+}
+function toggleMeUnlocked() {
+  const sec = $("#me-unlocked");
+  if (!sec) return;
+  state.meUnlockedOpen = !state.meUnlockedOpen;
+  const ts = state.catalog.templates.filter((t) => unlocked(t));
+  const tpl = document.createElement("template");
+  tpl.innerHTML = meUnlockedSectionHtml(ts, state.meUnlockedOpen);
+  sec.replaceWith(tpl.content.firstElementChild);
+  layoutMasonry();
+  if (!state.meUnlockedOpen) $("#me-unlocked")?.scrollIntoView({ behavior: "smooth", block: "start" });
+}
+
 async function me(orderId) {
   const seq = ++state.routeSeq;
   setTitle("个人中心");
+  state.meUnlockedOpen = false;
   stopOrderPoll();
   if (!state.user) return goLogin("/me");
   // 启动流程刚刚拉过（且含待支付订单刷新）就直接渲染，避免个人中心再等一次相同请求
@@ -2328,14 +2372,7 @@ async function me(orderId) {
     </div>
   </div>
   ${orderId ? `<p class="notice" id="order-status">正在确认订单 ${esc(orderId)} 的支付结果…</p>` : ""}
-  <section class="section">
-    <div class="section-head"><div><h2>已解锁</h2><p>${unlockedTs.length} 个模板</p></div></div>
-    ${
-      unlockedTs.length
-        ? `<div class="grid">${unlockedTs.map(card).join("")}</div>`
-        : emptyState("box", "还没有解锁模板", "浏览模板库，用积分解锁喜欢的提示词", '<a class="btn btn-primary btn-sm" href="/category?id=all">去逛模板</a>')
-    }
-  </section>
+  ${meUnlockedSectionHtml(unlockedTs, state.meUnlockedOpen)}
   <section class="section">
     <div class="section-head"><div><h2>我的收藏</h2><p>${favTs.length} 个模板</p></div></div>
     ${
