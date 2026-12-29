@@ -293,6 +293,22 @@ body.nav-open .menu-btn span:nth-child(3){transform:translateY(-5.8px) rotate(-4
 .prompt-tip{display:flex;align-items:flex-start;gap:7px;margin:14px 0 0;padding:10px 12px;border-radius:12px;background:var(--brand-soft);border:1px solid #ffe0c4;font-size:12px;line-height:1.7;color:#9a4a16;text-wrap:pretty}
 .prompt-tip .ico{flex:0 0 auto;width:14px;height:14px;margin-top:2.5px;color:var(--brand-dark)}
 .prompt-tip strong{font-weight:700;color:var(--brand-dark)}
+/* 模板详情页底部：联系设计师（二维码点击才展开） */
+.designer-cta{margin:12px 0 0;padding:10px 12px;border:1px solid var(--line);border-radius:12px;background:#fcfcfd}
+.designer-cta-line{display:flex;align-items:flex-start;gap:7px;margin:0;font-size:12px;line-height:1.7;color:var(--muted);text-wrap:pretty}
+.designer-cta-line .ico{flex:0 0 auto;width:14px;height:14px;margin-top:2.5px;color:var(--brand-dark)}
+.designer-cta-btn{border:0;background:transparent;padding:0;margin-left:4px;font:inherit;font-weight:700;color:var(--brand-dark);text-decoration:underline;text-underline-offset:2px;cursor:pointer}
+.designer-cta-btn:hover{color:var(--brand)}
+.designer-qr{display:flex;align-items:center;gap:16px;flex-wrap:wrap;margin-top:10px;padding-top:12px;border-top:1px dashed var(--line-strong)}
+.designer-qr[hidden]{display:none}
+.designer-qr img{display:block;width:200px;height:auto;border:1px solid var(--line);border-radius:10px;background:#fff}
+.designer-qr p{margin:0;flex:1 1 180px;min-width:0;font-size:12.5px;line-height:1.7;color:var(--muted)}
+.designer-qr p strong{display:block;margin-bottom:2px;font-size:13px;font-weight:700;color:var(--ink)}
+@media(max-width:760px){
+  .designer-qr{flex-direction:column;align-items:flex-start;gap:10px}
+  .designer-qr img{width:208px}
+  .designer-qr p{flex:0 0 auto;font-size:12px}
+}
 .lock-panel{display:flex;align-items:center;gap:16px;padding:20px 22px;background:linear-gradient(135deg,#fff8f1,#fff);border:1px solid #ffe0c4;border-radius:20px;margin-bottom:16px}
 .lock-icon{width:46px;height:46px;border-radius:14px;background:var(--brand-soft);color:var(--brand-dark);display:flex;align-items:center;justify-content:center;flex:0 0 auto}
 .lock-icon .ico{width:22px;height:22px}

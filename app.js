@@ -1339,8 +1339,9 @@ function promptStageHtml(t, idx) {
     </div>
     <p class="muted small">${
       u ? `当前积分 ${u.points}${u.forever ? " · 永久会员" : ""}，解锁后永久可见` : "登录后即可用积分或开通永久订阅解锁"
-    }</p>`;
-  }
+    }</p>
+    ${designerContactHtml()}`;
+}
   const pf = currentPlatform();
   const pfBadge = pf ? ` <span class="platform-badge">${esc(pf.name)}版</span>` : "";
   const zhText = platformPrompt(cur.promptZh || "", pf);
@@ -1358,7 +1359,34 @@ function promptStageHtml(t, idx) {
       <div class="info-card"><h4>参数建议</h4><p>${cur.params ? esc(cur.params) : "—"}</p></div>
       <div class="info-card"><h4>使用技巧</h4><p>${cur.tips ? esc(cur.tips) : "—"}</p></div>
     </div>
-    <p class="prompt-tip">${ico("info")}<span><strong>使用提示</strong>：复制后请把提示词里的品牌名、产品信息与画面元素替换成你自己的内容再生成，不要直接照搬。<a class="prompt-tip-link" href="/replace?tpl=${t.id}&i=${idx}">用替换器一键替换 →</a></span></p>`;
+    <p class="prompt-tip">${ico("info")}<span><strong>使用提示</strong>：复制后请把提示词里的品牌名、产品信息与画面元素替换成你自己的内容再生成，不要直接照搬。<a class="prompt-tip-link" href="/replace?tpl=${t.id}&i=${idx}">用替换器一键替换 →</a></span></p>
+    ${designerContactHtml()}`;
+}
+
+// 模板详情页底部：需要源文件 / 提示词问题 / 定制可联系设计师（二维码默认收起，点击才展开）
+function designerContactHtml() {
+  return `<div class="designer-cta">
+      <p class="designer-cta-line">${ico("user")}<span>需要源文件、提示词技术问题或定制设计？<button type="button" class="designer-cta-btn" aria-expanded="false" onclick="toggleDesignerQr(this)">联系设计师 Luna</button></span></p>
+      <div class="designer-qr" hidden>
+        <img src="/assets/designer-wechat.jpg" alt="设计师 Luna 的微信二维码" width="565" height="720" loading="lazy" decoding="async">
+        <p><strong>微信扫码添加设计师 Luna</strong><br>备注「模板」优先通过，可咨询源文件、提示词问题与定制需求。</p>
+      </div>
+    </div>`;
+}
+function toggleDesignerQr(btn) {
+  const cta = btn.closest(".designer-cta");
+  const box = cta && cta.querySelector(".designer-qr");
+  if (!box) return;
+  const open = box.hasAttribute("hidden");
+  if (open) {
+    box.removeAttribute("hidden");
+    btn.textContent = "收起";
+    btn.setAttribute("aria-expanded", "true");
+  } else {
+    box.setAttribute("hidden", "");
+    btn.textContent = "联系设计师 Luna";
+    btn.setAttribute("aria-expanded", "false");
+  }
 }
 
 function markPromptScroll(root) {
