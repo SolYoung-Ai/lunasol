@@ -140,7 +140,9 @@ body.nav-open .menu-btn span:nth-child(3){transform:translateY(-5.8px) rotate(-4
 .cat-ico{font-size:14px;line-height:1}
 
 /* Cards */
-.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(248px,1fr));gap:22px;align-items:start}
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(248px,1fr));gap:22px;align-items:start;--masonry-gap:22px}
+/* 瀑布流：JS 按卡片实际高度设置 grid-row-end 跨度，纵向间距由跨度计算，避免等高行带来的大空隙 */
+.grid.masonry{grid-auto-rows:2px;grid-auto-flow:dense;gap:0 var(--masonry-gap)}
 .card{display:flex;flex-direction:column;background:#fff;border:1px solid var(--line);border-radius:var(--radius-lg);overflow:hidden;transition:transform .22s,box-shadow .22s,border-color .22s;box-shadow:var(--shadow-xs)}
 .card:hover{transform:translateY(-4px);box-shadow:var(--shadow-md);border-color:#e2e4ec}
 .card-media{position:relative}
@@ -756,7 +758,7 @@ tbody tr:hover td{background:#fcfcfd}
   .cats{flex-wrap:nowrap;overflow-x:auto;justify-content:flex-start;padding-bottom:4px;margin:0 -16px;padding-left:16px;padding-right:16px;scrollbar-width:none}
   .cats::-webkit-scrollbar{display:none}
   .cats a{white-space:nowrap;flex:0 0 auto}
-  .grid{gap:12px;grid-template-columns:repeat(2,minmax(0,1fr))}
+  .grid{gap:12px;grid-template-columns:repeat(2,minmax(0,1fr));--masonry-gap:12px}
   .card{border-radius:18px}
   .card-body{padding:12px 12px 11px;gap:6px}
   .card-cat{flex-direction:column;align-items:flex-start;gap:1px;font-size:11px;line-height:1.45}

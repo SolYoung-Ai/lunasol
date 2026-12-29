@@ -450,6 +450,32 @@ function categorySearch(e, id) {
   location.hash = catHref(id, { q, tag });
   return false;
 }
+/* ---------------- 瀑布流布局 ---------------- */
+// 卡片封面比例各不相同（1:1、3:4、长图等），等高网格会留下大块空白；
+// 这里按每张卡片实际高度给 grid-row-end 设置跨度（2px 行高 + dense 回填），形成错落紧凑的瀑布流
+let masonryRaf = 0;
+function layoutMasonry() {
+  document.querySelectorAll(".grid").forEach((grid) => {
+    const cards = Array.from(grid.children).filter((el) => el.classList && el.classList.contains("card"));
+    if (!cards.length) return;
+    const cs = getComputedStyle(grid);
+    const gap = parseFloat(cs.getPropertyValue("--masonry-gap")) || 22;
+    const unit = 2; // 与 CSS `.grid.masonry{grid-auto-rows:2px}` 保持一致（2px 粒度兼顾精度与行数）
+    grid.classList.add("masonry");
+    cards.forEach((c) => {
+      c.style.gridRowEnd = "auto";
+    });
+    const spans = cards.map((c) => Math.max(2, Math.ceil((c.getBoundingClientRect().height + gap) / unit)));
+    cards.forEach((c, i) => {
+      c.style.gridRowEnd = "span " + spans[i];
+    });
+  });
+}
+function scheduleMasonry() {
+  cancelAnimationFrame(masonryRaf);
+  masonryRaf = requestAnimationFrame(layoutMasonry);
+}
+
 function home() {
   setTitle("");
   state.routeSeq++;
@@ -499,6 +525,7 @@ function home() {
   </section>
   <section class="faq">${faqHtml()}</section>`;
   initAiMarquee();
+  layoutMasonry();
 }
 function pricingHtml() {
   return `<div class="pricing">${state.catalog.plans
@@ -629,6 +656,7 @@ function category(id, q, sort, tagParam) {
       }">${activeTags.length ? "清除标签筛选" : "查看全部模板"}</a>`,
     )
   }</div>`;
+  layoutMasonry();
 }
 
 /* ---------------- 模板详情 ---------------- */
@@ -2101,6 +2129,7 @@ async function me(orderId) {
         : emptyState("clock", "暂无订单", "购买积分包或永久订阅后，订单会显示在这里")
     }
   </section>`;
+  layoutMasonry();
   if (orderId) {
     const o = orders.find((x) => x.id === orderId);
     const notice = $("#order-status");
@@ -5710,6 +5739,8 @@ document.addEventListener(
 );
 
 addEventListener("hashchange", route);
+addEventListener("resize", scheduleMasonry);
+if (document.fonts && document.fonts.ready) document.fonts.ready.then(scheduleMasonry).catch(() => {});
 // 后台模板编辑：支持直接粘贴剪贴板图片作为封面（不拦截带纯文本的图文复制）
 document.addEventListener("paste", (e) => {
   if (!state.admin || state.admin.tab !== "templates" || state.admin.coverUploading) return;
