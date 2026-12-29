@@ -560,6 +560,12 @@ test("积分包支付到账：付款页订单信息 → 验签 PAID 才标记已
   const orderId = created.data.orderId;
   assert.equal(created.data.qr, "https://pay.example/qr.png");
   assert.equal(created.data.expireTime, "2026-12-29 23:59:59");
+  // 下单响应直接带回付款页所需字段（名称、金额、积分、状态），前端无需再等一次订单查询
+  assert.equal(created.data.name, "入门积分包");
+  assert.equal(created.data.price, 10);
+  assert.equal(created.data.points, 100);
+  assert.equal(created.data.status, "pending");
+  assert.equal(created.data.provider, "opcpay");
 
   // 2) 待支付订单：付款页信息齐全，但未支付；/api/me 积分仍为 0
   mock.state.tx = async (body) => ({ project_id: "proj", user_id: body.user_id, idempotency_key: body.idempotency_key, status: "PENDING", trade_no: null, checked_at: "2026-12-29T07:00:00Z", status_source: null, created_at: "x", fetched_at: "y" });
@@ -605,12 +611,18 @@ test("积分包支付到账：付款页订单信息 → 验签 PAID 才标记已
   assert.equal(consumeCall.body.user_id, "lsu" + u.id);
   assert.equal(consumeCall.body.amount, 30);
 
-  // 6) 不打开付款页、只访问 /api/me：最近一笔待支付的一人付订单也会被刷新为已支付
+  // 6) 不打开付款页、只访问个人中心（/api/me?orders=refresh）：最近一笔待支付的一人付订单会被刷新为已支付；
+  //    默认的 /api/me（启动时用）不做交易查询，保证首屏速度
   const u3 = seedUser(env, { email: "u3@test.local", points: 0 });
   const c3 = await call(env, "POST", "/api/orders", { token: u3.token, body: { planId: "oc_sku_100" } });
   assert.equal(c3.status, 200);
+  const txBefore = mock.state.calls.filter((c) => c.path === "/transactions/query").length;
+  const fast = await call(env, "GET", "/api/me", { token: u3.token });
+  assert.equal(fast.status, 200);
+  assert.equal(fast.data.user.orders[0].status, "pending");
+  assert.equal(mock.state.calls.filter((c) => c.path === "/transactions/query").length, txBefore);
   mock.state.tx = async (body) => ({ project_id: "proj", user_id: body.user_id, idempotency_key: body.idempotency_key, status: "PAID", trade_no: "2026122900002", checked_at: "2026-12-29T07:20:00Z", status_source: "ALIPAY_PURCHASE_QUERY_V3", created_at: "x", fetched_at: "y" });
-  const me3 = await call(env, "GET", "/api/me", { token: u3.token });
+  const me3 = await call(env, "GET", "/api/me?orders=refresh", { token: u3.token });
   assert.equal(me3.data.user.orders[0].id, c3.data.orderId);
   assert.equal(me3.data.user.orders[0].status, "paid");
   assert.equal(db.prepare("SELECT status FROM orders WHERE id = ?").get(c3.data.orderId).status, "paid");

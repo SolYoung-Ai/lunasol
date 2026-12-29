@@ -2018,14 +2018,19 @@ async function me(orderId) {
   setTitle("个人中心");
   stopOrderPoll();
   if (!state.user) return goLogin("#/me");
-  $("#app").innerHTML = loadingBlock("加载个人中心…");
-  try {
-    const r = await api("/api/me");
-    state.user = r.user;
-  } catch (e) {
-    if (seq !== state.routeSeq) return;
-    if (e.status === 401 || !state.user) return goLogin("#/me");
-    toast(e.message, "err");
+  // 启动流程刚刚拉过（且含待支付订单刷新）就直接渲染，避免个人中心再等一次相同请求
+  const freshBoot = !!(!orderId && state.meAt && Date.now() - state.meAt < 4000);
+  if (!freshBoot) {
+    $("#app").innerHTML = loadingBlock("加载个人中心…");
+    try {
+      const r = await api("/api/me?orders=refresh");
+      state.user = r.user;
+      state.meAt = Date.now();
+    } catch (e) {
+      if (seq !== state.routeSeq) return;
+      if (e.status === 401 || !state.user) return goLogin("#/me");
+      toast(e.message, "err");
+    }
   }
   if (seq !== state.routeSeq) return;
   authbar();
@@ -5525,31 +5530,127 @@ async function route() {
   scrollTo(0, 0);
 }
 
+/* ---------------- 启动与首屏缓存 ---------------- */
+
+const CATALOG_CACHE_KEY = "lunasol_catalog_v2";
+const LOGIN_ROUTES = ["me", "account", "admin", "create", "pay"];
+const CATALOG_ROUTES = ["", "category", "pricing", "replace", "about"];
+function routeHead() {
+  return (location.hash.slice(2) || "").split("?")[0].split("/")[0];
+}
+function readCatalogCache() {
+  try {
+    const raw = localStorage.getItem(CATALOG_CACHE_KEY);
+    if (!raw) return null;
+    const o = JSON.parse(raw);
+    if (!o || !o.data || !Array.isArray(o.data.templates) || !Array.isArray(o.data.categories)) return null;
+    if (Date.now() - Number(o.ts || 0) > 7 * 86400000) return null;
+    return o.data;
+  } catch {
+    return null;
+  }
+}
+function saveCatalogCache(data) {
+  try {
+    localStorage.setItem(CATALOG_CACHE_KEY, JSON.stringify({ ts: Date.now(), data }));
+  } catch {
+    /* 隐私模式等写入失败忽略 */
+  }
+}
+// 登录态/新目录到达后，只对能廉价重绘的目录型页面做一次原地刷新，并保留滚动位置
+function softRerender() {
+  if (!CATALOG_ROUTES.includes(routeHead())) return;
+  const y = window.scrollY || 0;
+  const h = location.hash;
+  route();
+  if (location.hash === h) scrollTo(0, y);
+}
+let bootMeTask = null;
+function applyMeResult(res) {
+  if (res && res.user) {
+    const wasNull = !state.user;
+    state.user = res.user;
+    state.meAt = Date.now();
+    authbar();
+    if (wasNull) softRerender();
+  }
+}
+function kickMe() {
+  if (!state.token) return Promise.resolve(null);
+  if (bootMeTask) return bootMeTask;
+  // 直接进入个人中心时，启动流程顺便刷新待支付订单（个人中心页就不用再等一次）
+  bootMeTask = api("/api/me" + (routeHead() === "me" ? "?orders=refresh" : ""))
+    .then(applyMeResult)
+    .catch(() => null)
+    .finally(() => {
+      bootMeTask = null;
+    });
+  return bootMeTask;
+}
+let catalogRefreshing = false;
+async function refreshCatalogInBackground() {
+  if (catalogRefreshing) return;
+  catalogRefreshing = true;
+  try {
+    const fresh = await api("/api/catalog");
+    if (fresh && Array.isArray(fresh.templates)) {
+      const changed = JSON.stringify(fresh) !== JSON.stringify(state.catalog);
+      state.catalog = fresh;
+      saveCatalogCache(fresh);
+      if (changed) softRerender();
+    }
+  } catch {
+    /* 后台刷新失败：继续使用缓存数据 */
+  } finally {
+    catalogRefreshing = false;
+  }
+}
+
 async function boot() {
   // 兼容路径式入口（如 /templates/12/ 预渲染页跳回或直接访问），统一转成 hash 路由
   const pathHit = location.pathname.match(/^\/templates\/(\d+)\/?$/);
   if (pathHit && !location.hash) history.replaceState(null, "", "/#/template/" + pathHit[1]);
-  $("#app").innerHTML = `<div class="boot-loading"><span class="spinner"></span><p>正在加载 LunaSol…</p></div>`;
-  try {
-    const [catalog, meRes] = await Promise.all([
-      api("/api/catalog"),
-      state.token ? api("/api/me").catch(() => null) : Promise.resolve(null),
-    ]);
-    state.catalog = catalog;
-    if (meRes && meRes.user) state.user = meRes.user;
+  const head = routeHead();
+  const needsUser = LOGIN_ROUTES.includes(head);
+  const cache = readCatalogCache();
+  // 1) 有本地目录缓存且不是需要登录态的页面：立即渲染；目录与登录态都在后台静默刷新，不阻塞首屏
+  if (cache && !needsUser) {
+    state.catalog = cache;
     state.ready = true;
+    route();
+    refreshCatalogInBackground();
+    kickMe();
+    return;
+  }
+  $("#app").innerHTML = `<div class="boot-loading"><span class="spinner"></span><p>正在加载 LunaSol…</p></div>`;
+  // 2) 需要登录态的页面（个人中心/后台/上传/付款）：先拿到登录用户再渲染，避免误跳登录页；与目录并行
+  if (needsUser && state.token) kickMe();
+  if (cache) {
+    if (needsUser) await bootMeTask;
+    state.catalog = cache;
+    state.ready = true;
+    route();
+    refreshCatalogInBackground();
+    return;
+  }
+  // 3) 首次访问没有缓存：等目录接口即可首屏，登录态不阻塞首屏；登录类页面等登录态一起
+  try {
+    const catalog = await api("/api/catalog");
+    state.catalog = catalog;
+    saveCatalogCache(catalog);
+    state.ready = true;
+    if (needsUser) await bootMeTask;
+    route();
+    if (!needsUser) kickMe();
   } catch (e) {
     // 协议页不依赖接口数据，接口异常时仍可阅读
-    const head = (location.hash.slice(2) || "").split("?")[0].split("/")[0];
     if (head === "about" || head === "terms" || head === "privacy" || head === "refund") {
       state.ready = true;
       route();
       return;
     }
     $("#app").innerHTML = errorCard("暂时无法连接服务", e.message, '<button class="btn btn-primary" onclick="boot()">重新加载</button>');
-    return;
   }
-  route();
 }
 
 addEventListener("hashchange", route);

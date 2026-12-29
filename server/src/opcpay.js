@@ -107,31 +107,50 @@ export function opcpayUserId(userId) {
   return "lsu" + String(userId);
 }
 
-const CACHE_PREFIX = "opcpay-cache/v1/";
+const CACHE_PREFIX = "opcpay-cache/v2/";
+const inflight = new Map();
 
-async function cachedJson(env, channel, name, ttlSec, loader) {
+// 只读配置缓存（KV）：TTL 内直接返回；过期后回源刷新，回源失败时允许继续使用过期缓存（最多 maxStaleSec），
+// 避免一人付短暂抖动导致定价方案退回静态兜底/能力判断失效；同一实例并发请求合并为一次回源
+async function cachedJson(env, channel, name, ttlSec, loader, maxStaleSec = 7 * 86400) {
   const kv = env && env.MEDIA;
   const key = CACHE_PREFIX + channel + "/" + name;
+  let cached = null;
   if (kv && typeof kv.get === "function") {
     try {
       const hit = await kv.get(key);
       if (hit) {
         const parsed = JSON.parse(hit);
-        if (parsed && typeof parsed === "object") return parsed;
+        if (parsed && typeof parsed === "object" && parsed.data && typeof parsed.data === "object") cached = parsed;
       }
     } catch {
       /* 缓存不可用时直接回源 */
     }
   }
-  const val = await loader();
-  if (kv && typeof kv.put === "function") {
+  const ageMs = cached && Number(cached.at) ? Date.now() - Number(cached.at) : -1;
+  if (cached && ageMs >= 0 && ageMs < ttlSec * 1000) return cached.data;
+  const fk = channel + "/" + name;
+  if (inflight.has(fk)) return inflight.get(fk);
+  const task = (async () => {
     try {
-      await kv.put(key, JSON.stringify(val), { expirationTtl: ttlSec });
-    } catch {
-      /* 缓存写入失败不影响主流程 */
+      const val = await loader();
+      if (kv && typeof kv.put === "function") {
+        try {
+          await kv.put(key, JSON.stringify({ at: Date.now(), data: val }), { expirationTtl: Math.max(ttlSec * 2, maxStaleSec) });
+        } catch {
+          /* 缓存写入失败不影响主流程 */
+        }
+      }
+      return val;
+    } catch (e) {
+      if (cached && ageMs >= 0 && ageMs < maxStaleSec * 1000) return cached.data;
+      throw e;
+    } finally {
+      inflight.delete(fk);
     }
-  }
-  return val;
+  })();
+  inflight.set(fk, task);
+  return task;
 }
 
 function channelKey(env, channel) {
@@ -139,12 +158,12 @@ function channelKey(env, channel) {
   return channel === "forever" ? keys.forever : keys.points;
 }
 
-// 能力与套餐是只读且变化不频繁的配置：缓存 5 分钟，减少对一人付接口的调用
+// 能力与套餐是只读且变化不频繁的配置：套餐缓存 30 分钟、能力缓存 10 分钟，减少对一人付接口的调用和目录接口延迟
 export async function opcpayCapabilitiesCached(env, channel) {
-  return cachedJson(env, channel, "capabilities", 300, () => opcpayCapabilities(env, channelKey(env, channel)));
+  return cachedJson(env, channel, "capabilities", 600, () => opcpayCapabilities(env, channelKey(env, channel)));
 }
 export async function opcpayProductCached(env, channel) {
-  return cachedJson(env, channel, "product", 300, () => opcpayProduct(env, channelKey(env, channel)));
+  return cachedJson(env, channel, "product", 1800, () => opcpayProduct(env, channelKey(env, channel)));
 }
 
 /**

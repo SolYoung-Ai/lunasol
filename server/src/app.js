@@ -137,7 +137,9 @@ export async function handleRequest(request, env) {
 
     if (path === "/api/me" && method === "GET") {
       const { user } = await requireAuth(request, env);
-      return json({ user: await loadMe(env, user.id) });
+      // 默认只读本地数据 + 一人付权益，保持快速；个人中心传 ?orders=refresh 时才顺带刷新待支付订单（会调用一人付交易查询）
+      const refreshOrders = url.searchParams.get("orders") === "refresh";
+      return json({ user: await loadMe(env, user.id, { refreshOrders }) });
     }
     if (path === "/api/me/profile" && method === "PUT") return json(await updateProfile(request, env));
     if (path === "/api/me/avatar" && method === "POST") return json(await uploadAvatar(request, env), 201);
@@ -743,7 +745,7 @@ async function attachOpcpayState(env, userId, user) {
         }),
     );
   }
-  if (keys.forever) {
+  if (keys.forever && !user.forever) {
     jobs.push(
       opcpayAccess(env, keys.forever, opUser, undefined, { timeoutMs: 8000 })
         .then(async (a) => {
@@ -775,7 +777,7 @@ async function attachOpcpayState(env, userId, user) {
   return user;
 }
 
-async function loadMe(env, userId) {
+async function loadMe(env, userId, opts = {}) {
   const u = await env.DB.prepare(
     "SELECT id, email, nickname, avatar, points, forever, password_hash FROM users WHERE id = ?",
   )
@@ -788,9 +790,9 @@ async function loadMe(env, userId) {
     env.DB.prepare("SELECT * FROM orders WHERE user_id = ? ORDER BY created_at DESC LIMIT 100").bind(userId).all(),
   ]);
   let orderRows = orders.results || [];
-  // 个人中心/回跳也会来拉 /api/me：顺带刷新最近一笔待支付的一人付订单（沿用 ≥15 秒节流），
-  // 即使用户付完款就离开付款页，下次打开页面订单状态也会自动更新为已支付
-  const pend = orderRows.find((o) => o.provider === "opcpay" && o.status === "pending");
+  // 仅个人中心显式要求（?orders=refresh）时，顺带刷新最近一笔待支付的一人付订单（沿用 ≥15 秒节流），
+  // 即使用户付完款就离开付款页，打开个人中心订单状态也会自动更新为已支付；启动时的 /api/me 不做此调用以保证首屏速度
+  const pend = opts && opts.refreshOrders ? orderRows.find((o) => o.provider === "opcpay" && o.status === "pending") : null;
   if (pend && Date.now() - Number(pend.tx_fetched_at || 0) >= OPCPAY_TX_MIN_MS) {
     try {
       await refreshOpcpayOrder(env, pend);
