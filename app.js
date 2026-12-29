@@ -35,7 +35,7 @@ const ICONS = {
   logout: '<path d="M10 5H6a2 2 0 0 0-2 2v10a2 2 0 0 0 2 2h4"/><path d="M15 8l4 4-4 4"/><path d="M19 12H9"/>',
   clock: '<circle cx="12" cy="12" r="8.5"/><path d="M12 7.5V12l3 2"/>',
   coin: '<circle cx="12" cy="12" r="8.5"/><path d="M12 7.5v9M9.5 10.2c0-1 1.1-1.8 2.5-1.8s2.5.8 2.5 1.8-1 1.6-2.5 1.8-2.5.8-2.5 1.8 1.1 1.8 2.5 1.8 2.5-.8 2.5-1.8"/>',
-  coins: '<circle cx="11" cy="12.5" r="7"/><path d="M9.2 9.3 11 11.6l1.8-2.3"/><path d="M9.3 11.8h3.4M9.3 13.6h3.4"/><path d="M11 11.6v3.6"/><path d="M19 2.6l.7 2 2 .7-2 .7-.7 2-.7-2-2-.7 2-.7.7-2z"/>',
+  coins: '<circle cx="12" cy="12" r="8"/><path d="M10 8.3 12 10.7l2-2.4"/><path d="M10 11.7h4M10 14.2h4"/><path d="M12 10.7v4.6"/>',
   close: '<path d="m6 6 12 12M18 6 6 18"/>',
   box: '<path d="M4 8.5 12 4l8 4.5v7L12 20l-8-4.5v-7z"/><path d="m4 8.5 8 4.5 8-4.5"/><path d="M12 13v7"/>',
   image: '<rect x="3" y="4" width="18" height="16" rx="3"/><circle cx="8.5" cy="9.5" r="1.5"/><path d="m21 16-4.5-4.5L7 20"/>',
