@@ -74,10 +74,10 @@ function allowedOrigin(request, env) {
 
 export async function handleRequest(request, env) {
   const cors = {
-    Vary: "Origin",
+    Vary: "Origin, Access-Control-Request-Method, Access-Control-Request-Headers",
     "Access-Control-Allow-Headers": "Authorization, Content-Type",
     "Access-Control-Allow-Methods": "GET, POST, PUT, PATCH, DELETE, OPTIONS",
-    "Access-Control-Max-Age": "86400",
+    "Access-Control-Max-Age": "600",
   };
   const origin = allowedOrigin(request, env);
   if (origin) cors["Access-Control-Allow-Origin"] = origin;
@@ -103,7 +103,8 @@ export async function handleRequest(request, env) {
       },
     });
 
-  if (request.method === "OPTIONS") return new Response(null, { status: 204, headers: cors });
+  // 预检不缓存：避免浏览器或中间代理缓存旧 Allow-Methods（曾导致 PATCH 预检用旧响应被拦）
+  if (request.method === "OPTIONS") return new Response(null, { status: 204, headers: { ...cors, "Cache-Control": "no-store" } });
 
   const url = new URL(request.url);
   const path = url.pathname.replace(/\/+$/, "") || "/";
@@ -156,7 +157,7 @@ export async function handleRequest(request, env) {
 
     // ---- 共创计划（Advocate Program）：邀请返佣 ----
     if (parts[1] === "advocate" && parts.length === 2 && method === "GET") return json(await advocateDashboard(request, env));
-    if (parts[1] === "advocate" && parts.length === 2 && method === "PATCH") return json(await advocateUpdate(request, env));
+    if (parts[1] === "advocate" && parts.length === 2 && (method === "PATCH" || method === "POST")) return json(await advocateUpdate(request, env));
     if (path === "/api/advocate/join" && method === "POST") return json(await advocateJoin(request, env), 201);
     if (path === "/api/advocate/upload" && method === "POST") return json(await creatorUploadMedia(request, env), 201);
     if (path === "/api/advocate/code" && method === "GET") return json(await advocateCheckCode(env, url));
@@ -259,7 +260,7 @@ export async function handleRequest(request, env) {
       await requireAdmin(request, env);
       return json(await adminListAdvocates(env));
     }
-    if (parts[1] === "admin" && parts[2] === "advocates" && parts.length === 4 && method === "PATCH") {
+    if (parts[1] === "admin" && parts[2] === "advocates" && parts.length === 4 && (method === "PATCH" || method === "POST")) {
       await requireAdmin(request, env);
       return json(await adminUpdateAdvocate(request, env, parts[3]));
     }
@@ -288,7 +289,7 @@ export async function handleRequest(request, env) {
       const admin = await requireAdmin(request, env);
       return json(await adminCreateRedeemCodes(request, env, admin && admin.user ? admin.user.email : ""), 201);
     }
-    if (parts[1] === "admin" && parts[2] === "redeem-codes" && parts.length === 4 && method === "PATCH") {
+    if (parts[1] === "admin" && parts[2] === "redeem-codes" && parts.length === 4 && (method === "PATCH" || method === "POST")) {
       await requireAdmin(request, env);
       return json(await adminUpdateRedeemCode(request, env, parts[3]));
     }

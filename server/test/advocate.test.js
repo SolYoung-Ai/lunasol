@@ -197,6 +197,42 @@ test("CORS 预检允许 PATCH（后台推广者权限/备注、兑换码作废�
   assert.equal(res.status, 204);
   assert.equal(res.headers.get("Access-Control-Allow-Origin"), "https://lunasol.work");
   assert.match(res.headers.get("Access-Control-Allow-Methods") || "", /\bPATCH\b/);
+  // 预检响应不能被缓存（否则旧 Allow-Methods 会继续被浏览器/代理使用）
+  assert.match(res.headers.get("Cache-Control") || "", /no-store/);
+  assert.match(res.headers.get("Vary") || "", /Access-Control-Request-Method/);
+  assert.equal(res.headers.get("Access-Control-Max-Age"), "600");
+});
+
+test("写操作兼容 POST：后台推广者权限/备注、共创资料保存（旧预检缓存只认 POST）", async () => {
+  const { env, db } = makeEnv();
+  const admin = seedUser(env, { email: "admin@test.local" });
+  const u = seedUser(env, { email: "adv@test.local" });
+  const joined = await call(env, "POST", "/api/advocate/join", {
+    token: u.token,
+    body: { realName: "李四", contactEmail: "adv@test.local", contactWechat: "wx1", alipayAccount: "li@alipay.com", alipayName: "李四" },
+  });
+  assert.equal(joined.status, 201);
+  const pid = joined.data.profile.id;
+
+  // 用户端保存资料用 POST
+  let r = await call(env, "POST", "/api/advocate", {
+    token: u.token,
+    body: { realName: "李四", contactEmail: "adv@test.local", contactWechat: "wx1", alipayAccount: "new@alipay.com", alipayName: "李四" },
+  });
+  assert.equal(r.status, 200);
+  assert.equal(r.data.profile.alipayAccount, "new@alipay.com");
+
+  // 后台调整等级/状态/备注用 POST（PATCH 仍可用）
+  r = await call(env, "POST", `/api/admin/advocates/${pid}`, { token: admin.token, body: { level: 2, adminNote: "POST 修改" } });
+  assert.equal(r.status, 200);
+  assert.equal(db.prepare("SELECT level, admin_note FROM advocate_profiles WHERE id = ?").get(pid).level, 2);
+  r = await call(env, "POST", `/api/admin/advocates/${pid}`, { token: admin.token, body: { status: "frozen" } });
+  assert.equal(r.status, 200);
+  assert.equal(db.prepare("SELECT status FROM advocate_profiles WHERE id = ?").get(pid).status, "frozen");
+  r = await call(env, "PATCH", `/api/admin/advocates/${pid}`, { token: admin.token, body: { status: "active" } });
+  assert.equal(r.status, 200);
+  // 未登录仍 401
+  assert.equal((await call(env, "POST", `/api/admin/advocates/${pid}`, { body: { level: 1 } })).status, 401);
 });
 
 test("共创计划：加入校验、生成邀请码、重复加入与邀请码查询", async () => {

@@ -639,20 +639,11 @@ function faqHtml() {
 }
 /* ---------------- 兑换码：定价页兑换 ---------------- */
 function redeemBoxHtml() {
-  return `<section class="redeem-card" aria-labelledby="redeem-title">
-    <div class="redeem-copy">
-      <span class="redeem-ico">${ico("coin")}</span>
-      <div>
-        <h2 id="redeem-title">兑换码兑换</h2>
-        <p>已有兑换码？输入后积分或永久会员立即到账，不区分大小写与分隔符。</p>
-      </div>
-    </div>
+  return `<section class="redeem-row" aria-label="兑换码兑换">
+    <label class="redeem-label" for="redeem-code">兑换码</label>
     <form class="redeem-form" onsubmit="return redeemSubmit(event)" novalidate>
-      <div class="redeem-input-wrap">
-        ${ico("share")}
-        <input id="redeem-code" autocomplete="off" spellcheck="false" maxlength="24" placeholder="LS-XXXX-XXXX-XXXX" aria-label="兑换码" oninput="formatRedeemInput(this)">
-      </div>
-      <button id="redeem-btn" class="btn btn-primary" type="submit">${ico("check")} 立即兑换</button>
+      <input id="redeem-code" autocomplete="off" spellcheck="false" maxlength="24" placeholder="输入兑换码" aria-label="兑换码" oninput="formatRedeemInput(this)">
+      <button id="redeem-btn" class="btn btn-ghost btn-sm" type="submit">立即兑换</button>
     </form>
   </section>`;
 }
@@ -706,7 +697,7 @@ async function redeemSubmit(e) {
     toast(err.message, "err");
     if (btn) {
       btn.disabled = false;
-      btn.innerHTML = `${ico("check")} 立即兑换`;
+      btn.textContent = "立即兑换";
     }
   }
   return false;
@@ -3031,7 +3022,7 @@ async function adminReloadRedeem() {
 async function adminRedeemSetStatus(id, status) {
   if (status === "disabled" && !confirm("作废该兑换码？作废后用户将无法使用（可随时恢复）。")) return;
   try {
-    await api(`/api/admin/redeem-codes/${id}`, { method: "PATCH", body: { status } });
+    await api(`/api/admin/redeem-codes/${id}`, { method: "POST", body: { status } });
     toast(status === "disabled" ? "已作废" : "已恢复", "ok");
     await adminReloadRedeem();
   } catch (e) {
@@ -3297,7 +3288,7 @@ async function adminAdvReopen(id) {
 }
 async function adminAdvPatch(id, body, okMsg) {
   try {
-    await api(`/api/admin/advocates/${id}`, { method: "PATCH", body });
+    await api(`/api/admin/advocates/${id}`, { method: "POST", body });
     if (okMsg) toast(okMsg, "ok");
     await adminReloadAdv();
   } catch (e) {
@@ -6436,7 +6427,7 @@ async function advSaveProfile() {
     btn.textContent = "保存中…";
   }
   try {
-    const data = await api("/api/advocate", { method: "PATCH", body: f });
+    const data = await api("/api/advocate", { method: "POST", body: f });
     state.adv = data;
     const y = window.scrollY || 0;
     renderAdvocatePage(data);

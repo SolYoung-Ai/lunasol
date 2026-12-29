@@ -259,3 +259,20 @@ test("兑换码：工具函数与并发场景（两次提交同一码只到账�
   assert.equal([a, b].filter((x) => x.status === 409).length, 1);
   assert.equal(db.prepare("SELECT points FROM users WHERE id = ?").get(u.id).points, 100);
 });
+
+test("兑换码：作废/恢复同时支持 POST（兼容旧预检缓存）", async () => {
+  const { env, db } = makeEnv();
+  const admin = seedUser(env, { email: "admin@test.local" });
+  const u = seedUser(env, { email: "u@test.local" });
+  const code = (await create(env, admin.token, { kind: "points", points: 100, count: 1 })).data.created[0];
+  const id = db.prepare("SELECT id FROM redeem_codes WHERE code = ?").get(code.replace(/-/g, "")).id;
+  let r = await call(env, "POST", `/api/admin/redeem-codes/${id}`, { token: admin.token, body: { status: "disabled" } });
+  assert.equal(r.status, 200);
+  assert.equal(db.prepare("SELECT status FROM redeem_codes WHERE id = ?").get(id).status, "disabled");
+  r = await redeem(env, u.token, code);
+  assert.equal(r.status, 400);
+  r = await call(env, "POST", `/api/admin/redeem-codes/${id}`, { token: admin.token, body: { status: "active" } });
+  assert.equal(r.status, 200);
+  r = await redeem(env, u.token, code);
+  assert.equal(r.status, 200);
+});
