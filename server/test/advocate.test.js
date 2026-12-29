@@ -181,6 +181,24 @@ afterEach(() => {
   mock = null;
 });
 
+test("CORS 预检允许 PATCH（后台推广者权限/备注、兑换码作废与共创资料保存）", async () => {
+  const { env } = makeEnv();
+  const res = await handleRequest(
+    new Request("https://api.test/api/admin/advocates/1", {
+      method: "OPTIONS",
+      headers: {
+        Origin: "https://lunasol.work",
+        "Access-Control-Request-Method": "PATCH",
+        "Access-Control-Request-Headers": "authorization,content-type",
+      },
+    }),
+    env,
+  );
+  assert.equal(res.status, 204);
+  assert.equal(res.headers.get("Access-Control-Allow-Origin"), "https://lunasol.work");
+  assert.match(res.headers.get("Access-Control-Allow-Methods") || "", /\bPATCH\b/);
+});
+
 test("共创计划：加入校验、生成邀请码、重复加入与邀请码查询", async () => {
   const { env } = makeEnv();
   assert.equal((await call(env, "GET", "/api/advocate")).status, 401);
