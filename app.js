@@ -517,7 +517,7 @@ function pricingHtml() {
               : `<li>${ico("check")} 到账 ${p.points} 积分</li><li>${ico("check")} 按模板标价积分解锁</li><li>${ico("check")} 解锁整组提示词永久可见</li>`
           }
         </ul>
-        <button class="btn ${hot ? "btn-light" : "btn-ghost"} btn-block" onclick="buy('${esc(p.id)}')">支付宝购买</button>
+        <button class="btn ${hot ? "btn-light" : "btn-ghost"} btn-block" onclick="buy('${esc(p.id)}', this)">支付宝购买</button>
       </div>`;
     })
     .join("")}</div>`;
@@ -1518,16 +1518,31 @@ function savePendingBuy(planId, orderId) {
     /* 忽略隐私模式写入失败 */
   }
 }
-async function buy(pid) {
+async function buy(pid, btn) {
   if (!state.user) return goLogin("#/pricing");
+  if (btn && btn.dataset.busy === "1") return;
   const channel = /Mobi|Android|iPhone|iPad/i.test(navigator.userAgent) ? "wap" : "page";
   const plan = (state.catalog.plans || []).find((p) => p.id === pid) || {};
   const isOpcpay = plan.provider === "opcpay";
   const resume = isOpcpay ? readPendingBuy(pid) : "";
+  // 下单要等服务端调用一人付生成付款入口，期间按钮给明确反馈，避免以为没点上
+  if (btn) {
+    btn.dataset.busy = "1";
+    btn.dataset.label = btn.innerHTML;
+    btn.disabled = true;
+    btn.innerHTML = `<span class="spinner spinner-btn"></span> 正在生成付款入口…`;
+  }
+  const restoreBtn = () => {
+    if (!btn) return;
+    btn.dataset.busy = "";
+    btn.disabled = false;
+    if (btn.dataset.label) btn.innerHTML = btn.dataset.label;
+  };
   try {
     const body = isOpcpay ? { planId: pid, ...(resume ? { orderId: resume } : {}) } : { planId: pid, channel };
     const r = await api("/api/orders", { method: "POST", body });
     if (r.alreadyPaid) {
+      restoreBtn();
       savePendingBuy(pid, "");
       toast("订单已支付，请刷新查看", "ok");
       return route();
@@ -1535,14 +1550,39 @@ async function buy(pid) {
     if (isOpcpay) {
       // 支付宝入口是 alipays:// 深链：异步回调里直接跳转会被浏览器拦掉，统一进付款页
       // （站内展示二维码 + 用户点击「打开支付宝付款」按钮，点击属于用户手势才能唤起 App）
-      if (r.orderId) savePendingBuy(pid, r.orderId);
-      if (r.orderId) return (location.hash = "#/pay/" + encodeURIComponent(r.orderId));
+      if (r.orderId) {
+        savePendingBuy(pid, r.orderId);
+        // 下单响应已带完整订单字段和付款入口：先放到内存，付款页直接渲染，不再等一次网络往返
+        state.payOrder = {
+          id: r.orderId,
+          name: r.name || plan.name || "",
+          price: r.price != null ? r.price : plan.price,
+          points: r.points != null ? r.points : plan.points || 0,
+          forever: r.forever != null ? !!r.forever : !!plan.forever,
+          status: "pending",
+          paid: false,
+          time: r.time || "",
+          provider: "opcpay",
+          channel: r.channel || plan.channel || "",
+          txStatus: r.txStatus || "",
+          txCheckedAt: "",
+          payUrl: r.payUrl || "",
+          qr: r.qr || "",
+          expireTime: r.expireTime || "",
+        };
+        state.payPrefetch = r.orderId;
+        restoreBtn();
+        return (location.hash = "#/pay/" + encodeURIComponent(r.orderId));
+      }
+      restoreBtn();
       toast("订单已创建，请到个人中心查看", "info");
       return;
     }
+    restoreBtn();
     toast("正在跳转支付宝…", "info");
     if (r.payUrl) location.href = r.payUrl;
   } catch (e) {
+    restoreBtn();
     if (e.status === 401) return goLogin("#/pricing");
     // 一人付购买入口超时/未知：保留原订单号，下次点击用同一编号与参数重试（不重新开单）
     if (isOpcpay && e.data && e.data.orderId) savePendingBuy(pid, e.data.orderId);
@@ -2268,7 +2308,16 @@ async function payPage(orderId) {
   const seq = ++state.routeSeq;
   if (!state.user) return goLogin("#/pay/" + encodeURIComponent(orderId || ""));
   if (!orderId) return (location.hash = "#/pricing");
-  $("#app").innerHTML = `<div class="pay-wrap"><section class="pay-card"><p class="notice"><span class="spinner"></span> 正在读取订单…</p></section></div>`;
+  // 刚从定价页下单：buy() 已拿到完整订单（含付款入口），立即渲染付款页，随后由轮询刷新状态
+  if (state.payPrefetch === orderId && state.payOrder && state.payOrder.id === orderId) {
+    const pre = state.payOrder;
+    state.payPrefetch = "";
+    document.title = "支付宝付款 · LunaSol";
+    $("#app").innerHTML = `<div class="pay-wrap">${payPageHtml(pre)}</div>`;
+    if (pre.status === "pending") startOrderPoll(orderId);
+    return;
+  }
+  $("#app").innerHTML = `<div class="pay-wrap"><section class="pay-card"><p class="notice"><span class="spinner spinner-btn"></span> 正在读取订单…</p></section></div>`;
   try {
     const o = await api("/api/orders/" + encodeURIComponent(orderId));
     if (seq !== state.routeSeq) return;
@@ -5453,6 +5502,7 @@ async function route() {
   const [path, qs] = h.split("?");
   const q = new URLSearchParams(qs || "");
   const seg = path.split("/");
+  if (seg[0] !== "pay") state.payPrefetch = "";
   if (seg[0] !== "login") state.loginNext = "";
   if (seg[0] !== "reset-password") state.resetNext = "";
   if (seg[0] !== "register") state.registerNext = "";

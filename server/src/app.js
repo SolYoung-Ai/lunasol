@@ -1791,6 +1791,14 @@ async function createOrder(request, env) {
   return { orderId, payUrl };
 }
 
+// 下单成功时直接返回与 GET /api/orders/:id 一致的订单视图（含付款入口），前端付款页可立即渲染
+function opcpayOrderPayload(order) {
+  return {
+    ...orderView(order),
+    orderId: order.id,
+  };
+}
+
 // 一人付购买入口：先把业务编号（即 opcpay idempotency_key）、SKU、用户与回跳地址落库，再调用 /purchase
 async function createOpcpayOrder(request, env, user, plan, body) {
   const keys = opcpayKeys(env);
@@ -1811,7 +1819,7 @@ async function createOpcpayOrder(request, env, user, plan, body) {
     if (order.status === "paid") return { orderId: order.id, alreadyPaid: true };
     if (order.status !== "pending") throw new HttpError(409, "订单状态已变化，请重新下单");
     if (order.purchase_status === "READY" && order.purchase_url) {
-      return { orderId: order.id, payUrl: order.purchase_url, qr: order.purchase_qr || "", expireTime: order.purchase_expire || "" };
+      return opcpayOrderPayload(order);
     }
   }
 
@@ -1883,12 +1891,13 @@ async function createOpcpayOrder(request, env, user, plan, body) {
         user.id,
       )
       .run();
-    return {
-      orderId: order.id,
-      payUrl: result.purchase_url,
-      qr: result.purchase_qr_code || "",
-      expireTime: result.expire_time || "",
-    };
+    return opcpayOrderPayload({
+      ...order,
+      purchase_status: pStatus,
+      purchase_url: String(result.purchase_url),
+      purchase_qr: String(result.purchase_qr_code || ""),
+      purchase_expire: String(result.expire_time || ""),
+    });
   }
   await env.DB.prepare("UPDATE orders SET purchase_status = ?, updated_at = ? WHERE id = ? AND user_id = ?")
     .bind(pStatus, Date.now(), order.id, user.id)
