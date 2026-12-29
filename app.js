@@ -168,7 +168,7 @@ function updateNav() {
   let key = "home";
   if (seg[0] === "category" || seg[0] === "template") key = "templates";
   else if (seg[0] === "pricing" || seg[0] === "pay") key = "pricing";
-  else if (seg[0] === "me" || seg[0] === "account") key = "me";
+  else if (seg[0] === "me" || seg[0] === "account" || seg[0] === "advocate") key = "me";
   else if (seg[0] === "admin") key = "admin";
   else if (seg[0] === "about") key = "about";
   else if (seg[0] === "replace") key = "replace";
@@ -1950,6 +1950,7 @@ function registerPage(next) {
   state.registerNext = safeNext(next);
   const loginHref = `#/login${state.registerNext ? `?next=${encodeURIComponent(state.registerNext)}` : ""}`;
   const emailVal = esc(state.lastEmail || "");
+  const refVal = esc(savedRefCode());
   $("#app").innerHTML = `
   <div class="auth-wrap">
     <div class="auth-card">
@@ -1983,6 +1984,10 @@ function registerPage(next) {
           </label>
           <label class="field"><span>确认登录密码</span>
             <div class="input-wrap">${ico("lock")}<input id="reg-password2" type="password" autocomplete="new-password" maxlength="64" required placeholder="再次输入登录密码"></div>
+          </label>
+          <label class="field"><span>邀请码 <small class="field-hint">选填 · 填写后账号永久归属邀请人</small></span>
+            <div class="input-wrap">${ico("share")}<input id="reg-ref" maxlength="12" autocomplete="off" placeholder="6 位邀请码，没有可留空" value="${refVal}" oninput="checkRegRef(this)"></div>
+            <small class="field-hint reg-ref-tip" id="reg-ref-tip">${refVal ? "已从邀请链接自动填入，如非本人邀请可清空" : "填写邀请码后，每笔付费订单都会为邀请人带来返佣；没有邀请人可留空"}</small>
           </label>
           <label class="auth-consent consent-check"><input id="reg-consent" type="checkbox"><span>我已阅读并同意 <a href="#/terms" target="_blank" rel="noopener">《用户协议》</a>、<a href="#/privacy" target="_blank" rel="noopener">《隐私政策》</a>、<a href="#/refund" target="_blank" rel="noopener">《退款说明》</a>，并单独同意《隐私政策》中关于个人信息跨境存储与处理的说明。</span></label>
           <button id="reg-btn" class="btn btn-primary btn-lg btn-block" type="submit">注册并登录</button>
@@ -2024,13 +2029,19 @@ async function doRegister(e) {
     toast("两次输入的密码不一致", "err");
     return false;
   }
+  const refRaw = (($("#reg-ref") && $("#reg-ref").value) || "").trim().toUpperCase();
+  if (refRaw && !/^[A-Z0-9]{4,12}$/.test(refRaw)) {
+    toast("邀请码格式不正确，请核对后重试（没有可留空）", "err");
+    return false;
+  }
   const btn = $("#reg-btn");
   if (btn) {
     btn.disabled = true;
     btn.textContent = "注册中…";
   }
   try {
-    const r = await api("/api/auth/register", { method: "POST", body: { email, code, password: p1 } });
+    const r = await api("/api/auth/register", { method: "POST", body: { email, code, password: p1, ref: refRaw } });
+    clearSavedRef();
     const next = state.registerNext || "#/me";
     state.registerNext = "";
     completeAuth(r, "password", next);
@@ -2044,6 +2055,69 @@ async function doRegister(e) {
   }
   return false;
 }
+/* ---------------- 共创计划邀请码（注册时带入） ---------------- */
+const REF_KEY = "lunasol_ref_v1";
+const REF_TTL_MS = 60 * 86400000;
+// 从任意入口（?ref=CODE 或 #/register?ref=CODE）捕获邀请码，本地保留 60 天，注册时自动预填
+function captureRefFromUrl() {
+  try {
+    let ref = new URLSearchParams(location.search).get("ref") || "";
+    if (!ref) {
+      const h = location.hash.slice(2) || "";
+      const qi = h.indexOf("?");
+      if (qi >= 0) ref = new URLSearchParams(h.slice(qi + 1)).get("ref") || "";
+    }
+    ref = String(ref).trim().toUpperCase().replace(/[^A-Z0-9]/g, "").slice(0, 12);
+    if (ref.length >= 4) localStorage.setItem(REF_KEY, JSON.stringify({ code: ref, ts: Date.now() }));
+  } catch {
+    /* 隐私模式等写入失败忽略 */
+  }
+}
+function savedRefCode() {
+  try {
+    const o = JSON.parse(localStorage.getItem(REF_KEY) || "null");
+    if (o && o.code && Date.now() - Number(o.ts || 0) < REF_TTL_MS) return String(o.code);
+    if (o && o.code) localStorage.removeItem(REF_KEY);
+  } catch {
+    /* 忽略 */
+  }
+  return "";
+}
+function clearSavedRef() {
+  try {
+    localStorage.removeItem(REF_KEY);
+  } catch {
+    /* 忽略 */
+  }
+}
+let refCheckTimer = null;
+function checkRegRef(inp) {
+  const tip = $("#reg-ref-tip");
+  const raw = String((inp && inp.value) || "").trim().toUpperCase();
+  if (inp && inp.value !== raw) inp.value = raw;
+  if (!raw) {
+    clearSavedRef();
+    if (tip) tip.textContent = "填写邀请码后，每笔付费订单都会为邀请人带来返佣；没有邀请人可留空";
+    return;
+  }
+  if (!/^[A-Z0-9]{4,12}$/.test(raw)) {
+    if (tip) tip.textContent = "邀请码格式不正确，请核对后重试";
+    return;
+  }
+  clearTimeout(refCheckTimer);
+  if (tip) tip.textContent = "正在核对邀请码…";
+  refCheckTimer = setTimeout(async () => {
+    try {
+      const r = await api("/api/advocate/code?code=" + encodeURIComponent(raw));
+      const t = $("#reg-ref-tip");
+      if (t) t.textContent = r.valid ? "邀请码有效，注册后将永久绑定为你的邀请人" : "邀请码无效或已停用，请核对后重试（没有可留空）";
+    } catch {
+      const t = $("#reg-ref-tip");
+      if (t) t.textContent = "暂时无法核对邀请码，稍后会自动重试";
+    }
+  }, 350);
+}
+
 async function logout() {
   try {
     await api("/api/auth/logout", { method: "POST" });
@@ -2102,6 +2176,7 @@ async function me(orderId) {
         ${u.nickname ? `<div class="profile-email-sub">${esc(u.email)}</div>` : ""}
         <div class="profile-tags">
           ${u.forever ? '<span class="tag tag-dark">永久会员</span>' : '<span class="tag">普通用户</span>'}
+          ${u.advocate ? advBadgeHtml(u.advocate) : ""}
           ${u.isAdmin ? '<span class="tag tag-success">管理员</span>' : ""}
         </div>
       </div>
@@ -2114,6 +2189,7 @@ async function me(orderId) {
     <div class="profile-actions">
       <a class="btn btn-primary" href="#/pricing">${u.forever ? "查看方案" : "充值 / 订阅"}</a>
       <a class="btn btn-ghost" href="#/account">${ico("user")} 账户信息</a>
+      <a class="btn btn-ghost" href="#/advocate">${ico("share")} 共创计划</a>
       <button class="btn btn-ghost" onclick="logout()">${ico("logout")} 退出登录</button>
     </div>
   </div>
@@ -2531,13 +2607,15 @@ async function admin() {
   const prev = state.admin || {};
   if (!state.admin) $("#app").innerHTML = loadingBlock("加载后台数据…");
   try {
-    const [tplRes, catRes, ordRes, userRes, subRes, catalog] = await Promise.all([
+    const [tplRes, catRes, ordRes, userRes, subRes, catalog, advRes, advCommRes] = await Promise.all([
       api("/api/admin/templates"),
       api("/api/admin/categories"),
       api("/api/admin/orders"),
       api("/api/admin/users"),
       api("/api/admin/submissions"),
       api("/api/catalog"),
+      api("/api/admin/advocates"),
+      api("/api/admin/advocate/commissions"),
     ]);
     if (seq !== state.routeSeq) return;
     state.catalog = catalog;
@@ -2548,6 +2626,11 @@ async function admin() {
       users: userRes.users || [],
       userSummary: userRes.summary || null,
       submissions: (subRes && subRes.submissions) || [],
+      advocates: (advRes && advRes.advocates) || [],
+      advSummary: (advRes && advRes.summary) || null,
+      advCommissions: (advCommRes && advCommRes.commissions) || [],
+      advMonth: prev.advMonth || lastMonthYmd(),
+      advSettle: null,
       subFilter: prev.subFilter || "pending",
       tab: prev.tab || "templates",
       editingTpl: null,
@@ -2611,6 +2694,7 @@ function renderAdmin() {
     <button type="button" role="tab" class="${tab === "submissions" ? "on" : ""}" onclick="setAdminTab('submissions')">${ico("upload")} 投稿审核<span class="tab-count">${(state.admin.submissions || []).filter((x) => x.status === "pending").length}</span></button>
     <button type="button" role="tab" class="${tab === "users" ? "on" : ""}" onclick="setAdminTab('users')">${ico("user")} 用户管理<span class="tab-count">${userCount}</span></button>
     <button type="button" role="tab" class="${tab === "orders" ? "on" : ""}" onclick="setAdminTab('orders')">${ico("clock")} 订单管理<span class="tab-count">${orders.length}</span></button>
+    <button type="button" role="tab" class="${tab === "advocates" ? "on" : ""}" onclick="setAdminTab('advocates')">${ico("share")} 共创计划<span class="tab-count">${(state.admin.advocates || []).length}</span></button>
   </div>
   ${
     tab === "templates"
@@ -2646,8 +2730,289 @@ function renderAdmin() {
   </div>`
           : tab === "submissions"
             ? subTabHtml()
-            : orderTabHtml()
+            : tab === "advocates"
+              ? advAdminHtml()
+              : orderTabHtml()
   }`;
+  if (tab === "advocates" && !state.admin.advSettle) adminLoadAdvSettle();
+}
+
+/* ---- 共创计划管理 ---- */
+function lastMonthYmd() {
+  const d = new Date();
+  const m = new Date(d.getFullYear(), d.getMonth() - 1, 1);
+  return `${m.getFullYear()}-${String(m.getMonth() + 1).padStart(2, "0")}`;
+}
+function advAdminStatusText(status) {
+  return status === "frozen" ? "已冻结" : status === "revoked" ? "已取消" : "正常";
+}
+function advAdminStatusCls(status) {
+  return status === "frozen" ? "adv-st-warn" : status === "revoked" ? "adv-st-muted" : "adv-st-ok";
+}
+function advSettleHtml() {
+  const a = state.admin;
+  if (!a || !a.advSettle) return `<p class="rp-head-hint" style="padding:12px 0">正在加载 ${esc(a ? a.advMonth : "")} 的结算数据…</p>`;
+  const s = a.advSettle;
+  const items = s.items || [];
+  if (!items.length) return `<div class="cr-empty">${esc(s.month)} 没有待结算或已生成的结算单</div>`;
+  const rows = items
+    .map((it) => {
+      const st = it.settlement;
+      const active = it.status === "active";
+      const canCreate = !st && it.pendingCents > 0 && active;
+      const statusCell = st
+        ? `${st.status === "paid" ? '<span class="adv-st adv-st-ok">已打款</span>' : '<span class="adv-st adv-st-warn">待打款</span>'}${
+            st.paidAt ? `<div class="rp-head-hint">${esc(fmtDateTime(st.paidAt))}</div>` : ""
+          }`
+        : it.pendingCents > 0
+          ? active
+            ? '<span class="adv-st adv-st-warn">待生成结算单</span>'
+            : `<span class="adv-st adv-st-muted">账户${advAdminStatusText(it.status)}，不结算</span>`
+          : "—";
+      const actions = st
+        ? st.status === "pending"
+          ? `<button class="btn btn-primary btn-xs" type="button" onclick="adminAdvPay(${st.id})">标记已打款</button>`
+          : `<button class="btn btn-ghost btn-xs" type="button" onclick="adminAdvReopen(${st.id})">撤回打款</button>`
+        : canCreate
+          ? `<button class="btn btn-dark btn-xs" type="button" onclick="adminAdvCreate(${it.advocateId})">生成结算单</button>`
+          : "";
+      const pay = `<strong>${esc(it.alipayName || "—")}</strong><div class="rp-head-hint">${esc(it.alipayAccount || "未填支付宝")}</div>${
+        it.alipayQr ? `<a class="adv-admin-qr" href="${esc(mediaUrl(it.alipayQr))}" target="_blank" rel="noopener">查看收款码</a>` : ""
+      }`;
+      const who = `<strong>${esc(it.realName || it.nickname || it.email)}</strong><div class="rp-head-hint">${esc(it.email)} · ${esc(it.code)} · L${it.level} ${esc(
+        it.levelName,
+      )} ${it.rate}%</div>`;
+      return `<tr>
+      <td>${who}</td>
+      <td>${pay}</td>
+      <td class="adv-amt">${st ? advMoney(st.amountCents) : advMoney(it.pendingCents)}</td>
+      <td>${st ? esc(st.orderCount) : esc(it.pendingCount)} 单</td>
+      <td>${statusCell}${st && st.note ? `<div class="rp-head-hint">${esc(st.note)}</div>` : ""}</td>
+      <td class="adv-admin-ops">${actions}</td>
+    </tr>`;
+    })
+    .join("");
+  return `<div class="card-table"><div class="table-wrap"><table class="adv-settle-table">
+    <thead><tr><th>推广者</th><th>支付宝收款</th><th>${esc(s.month)} 佣金</th><th>订单数</th><th>状态</th><th>操作</th></tr></thead>
+    <tbody>${rows}</tbody>
+  </table></div></div>
+  <p class="rp-head-hint" style="margin-top:8px">待生成 ${advMoney(s.totals.pendingCents)} · 已生成待打款 ${advMoney(s.totals.unpaidCents)} · 已打款 ${advMoney(s.totals.paidCents)}</p>`;
+}
+function advAdminCardHtml(a) {
+  const st = a.stats || {};
+  const badge = `<span class="adv-st ${advAdminStatusCls(a.status)}">${advAdminStatusText(a.status)}</span>`;
+  const qr = a.alipayQr
+    ? `<a class="adv-admin-qr" href="${esc(mediaUrl(a.alipayQr))}" target="_blank" rel="noopener">查看收款码</a>`
+    : '<span class="rp-head-hint">未上传收款码</span>';
+  const contact =
+    [a.contactPhone ? `手机 ${a.contactPhone}` : "", a.contactWechat ? `微信 ${a.contactWechat}` : "", a.channel ? `渠道 ${a.channel}` : ""].filter(Boolean).join(" · ") || "—";
+  return `<div class="adv-admin-item">
+    <div class="adv-admin-item-head">
+      <div>
+        <strong>${esc(a.realName || a.nickname || a.email)}</strong> ${advBadgeHtml({ level: a.level, levelName: a.levelName })}
+        <span class="rp-head-hint">${esc(a.email)} · 邀请码 ${esc(a.code)} · 加入于 ${esc(fmtDateTime(a.joinedAt))}</span>
+      </div>
+      <div class="adv-admin-item-ops">
+        <select aria-label="调整等级" onchange="adminAdvSetLevel(${a.id}, this.value)">
+          ${[1, 2, 3]
+            .map((lv) => `<option value="${lv}" ${a.level === lv ? "selected" : ""}>L${lv} ${lv === 1 ? "Explorer" : lv === 2 ? "KOC" : "KOL"}</option>`)
+            .join("")}
+        </select>
+        ${
+          a.status !== "frozen"
+            ? `<button class="btn btn-ghost btn-xs" type="button" onclick="adminAdvSetStatus(${a.id}, 'frozen')">冻结</button>`
+            : `<button class="btn btn-ghost btn-xs" type="button" onclick="adminAdvSetStatus(${a.id}, 'active')">恢复</button>`
+        }
+        ${a.status !== "revoked" ? `<button class="btn btn-ghost btn-xs" type="button" onclick="adminAdvSetStatus(${a.id}, 'revoked')">取消资格</button>` : ""}
+      </div>
+    </div>
+    <div class="adv-admin-grid">
+      <div><span>数据</span><p>邀请注册 <strong>${st.invited || 0}</strong> · 有效成交 <strong>${st.effective || 0}</strong> · 待结算 <strong>${advMoney(
+        st.pendingCents,
+      )}</strong> · 已结算 <strong>${advMoney(st.settledCents)}</strong></p></div>
+      <div><span>联系方式</span><p>${esc(a.contactEmail || a.email)} · ${esc(contact)}</p></div>
+      <div><span>支付宝收款</span><p>${esc(a.alipayName || "—")} · ${esc(a.alipayAccount || "未填写")} ${qr}</p></div>
+      <div><span>等级与状态</span><p>L${a.level} ${esc(a.levelName)} · 返佣 ${a.rate}% · ${badge}</p></div>
+    </div>
+    <div class="adv-admin-note">
+      <input id="adv-note-${a.id}" maxlength="500" placeholder="管理员备注（如风控、打款说明）" value="${esc(a.adminNote || "")}">
+      <button class="btn btn-ghost btn-xs" type="button" onclick="adminAdvSaveNote(${a.id})">保存备注</button>
+    </div>
+  </div>`;
+}
+function advAdminHtml() {
+  const a = state.admin;
+  const list = a.advocates || [];
+  const s = a.advSummary || {};
+  const comms = a.advCommissions || [];
+  const commRows = comms
+    .map(
+      (c) => `<tr>
+      <td class="muted">${esc(fmtDateTime(c.time))}</td>
+      <td>${esc(c.inviterName || c.inviterNickname || c.inviterEmail)} <span class="muted">${esc(c.inviterCode)}</span></td>
+      <td>${esc(c.buyer)}</td>
+      <td>${esc(c.orderName || "—")}${c.orderId ? `<span class="rp-head-hint"> ${esc(c.orderId)}</span>` : ""}</td>
+      <td>${c.kind === "clawback" ? "—" : advMoney(c.orderAmountCents)}</td>
+      <td>${c.kind === "clawback" ? "—" : `${esc(c.rate)}%`}</td>
+      <td class="adv-amt${c.amountCents < 0 ? " adv-neg" : ""}">${advMoney(c.amountCents)}</td>
+      <td>${
+        c.kind === "clawback"
+          ? `<span class="adv-st adv-st-warn">退款扣回</span>`
+          : c.status === "void"
+            ? `<span class="adv-st adv-st-muted">已作废</span>`
+            : c.status === "settled"
+              ? `<span class="adv-st adv-st-ok">已结算</span>`
+              : `<span class="adv-st adv-st-warn">待结算</span>`
+      }</td>
+    </tr>`,
+    )
+    .join("");
+  return `<div class="admin-panel">
+      <div class="panel-head">
+        <div><h3>共创计划</h3><p>共 ${list.length} 位推广者 · 佣金按订单支付时等级比例计算 · 每月底结算上月佣金</p></div>
+      </div>
+      <div class="stat-grid admin-stats adv-admin-stats">
+        <div class="stat-card"><div class="stat-top"><span>推广者</span><i class="stat-ico">${ico("share")}</i></div><strong>${s.total || 0}</strong><small>正常 ${s.active || 0} 位</small></div>
+        <div class="stat-card"><div class="stat-top"><span>有效成交用户</span><i class="stat-ico">${ico("check")}</i></div><strong>${s.effectiveUsers || 0}</strong><small>累计有效成交</small></div>
+        <div class="stat-card"><div class="stat-top"><span>待结算佣金</span><i class="stat-ico">${ico("clock")}</i></div><strong>${advMoney(s.pendingCents)}</strong><small>含未生成结算单</small></div>
+        <div class="stat-card"><div class="stat-top"><span>已结算佣金</span><i class="stat-ico">${ico("coin")}</i></div><strong>${advMoney(s.settledCents)}</strong><small>已生成结算单</small></div>
+      </div>
+    </div>
+    <section class="admin-panel adv-admin-sec">
+      <div class="panel-head">
+        <div><h3>月度结算</h3><p>选择月份 → 生成结算单 → 线下支付宝打款后标记已打款；默认结算上一个月</p></div>
+        <div class="adv-admin-month">
+          <input type="month" id="adv-month" aria-label="结算月份" value="${esc(a.advMonth || "")}" onchange="setAdvMonth(this.value)">
+          <button class="btn btn-ghost btn-sm" type="button" onclick="adminLoadAdvSettle()">${ico("refresh")} 刷新</button>
+          <button class="btn btn-dark btn-sm" type="button" onclick="adminAdvCreateAll()">${ico("check")} 生成该月全部结算单</button>
+        </div>
+      </div>
+      <div id="adv-settle-box">${advSettleHtml()}</div>
+    </section>
+    <section class="admin-panel adv-admin-sec">
+      <div class="panel-head"><div><h3>推广者</h3><p>等级、状态与收款信息；冻结/取消期间不产生新佣金且不结算</p></div></div>
+      ${list.length ? `<div class="adv-admin-list">${list.map(advAdminCardHtml).join("")}</div>` : emptyState("share", "还没有推广者", "用户在个人中心「共创计划」提交入驻后会显示在这里")}
+    </section>
+    <section class="admin-panel adv-admin-sec">
+      <div class="panel-head"><div><h3>佣金明细</h3><p>最近 ${comms.length} 条返佣记录（含退款作废与扣回）</p></div></div>
+      ${
+        comms.length
+          ? `<div class="card-table"><div class="table-wrap"><table class="adv-settle-table">
+        <thead><tr><th>时间</th><th>推广者</th><th>被邀请用户</th><th>订单</th><th>实付</th><th>比例</th><th>佣金</th><th>状态</th></tr></thead>
+        <tbody>${commRows}</tbody></table></div></div>`
+          : `<div class="cr-empty">暂无佣金记录</div>`
+      }
+    </section>`;
+}
+function setAdvMonth(v) {
+  if (!state.admin) return;
+  state.admin.advMonth = v || lastMonthYmd();
+  state.admin.advSettle = null;
+  adminLoadAdvSettle();
+}
+async function adminLoadAdvSettle() {
+  if (!state.admin) return;
+  const month = state.admin.advMonth || lastMonthYmd();
+  state.admin.advSettle = null;
+  const box = $("#adv-settle-box");
+  if (box) box.innerHTML = `<p class="rp-head-hint" style="padding:12px 0">正在加载 ${esc(month)} 的结算数据…</p>`;
+  try {
+    const data = await api("/api/admin/advocate/settlements?month=" + encodeURIComponent(month));
+    if (!state.admin || state.admin.advMonth !== month) return;
+    state.admin.advSettle = data;
+    const el = $("#adv-settle-box");
+    if (el) el.innerHTML = advSettleHtml();
+  } catch (e) {
+    if (e.status === 401) return goLogin("#/admin");
+    const el = $("#adv-settle-box");
+    if (el) el.innerHTML = `<p class="cr-empty">结算数据加载失败：${esc(e.message)}</p>`;
+  }
+}
+async function adminReloadAdv() {
+  try {
+    const [advRes, commRes] = await Promise.all([api("/api/admin/advocates"), api("/api/admin/advocate/commissions")]);
+    if (!state.admin) return;
+    state.admin.advocates = (advRes && advRes.advocates) || [];
+    state.admin.advSummary = (advRes && advRes.summary) || null;
+    state.admin.advCommissions = (commRes && commRes.commissions) || [];
+    state.admin.advSettle = null;
+    if (state.admin.tab === "advocates") renderAdmin();
+  } catch (e) {
+    if (e.status === 401) return goLogin("#/admin");
+    toast(e.message, "err");
+  }
+}
+async function adminAdvCreate(advocateId) {
+  if (!state.admin) return;
+  try {
+    const r = await api("/api/admin/advocate/settlements", { method: "POST", body: { month: state.admin.advMonth, advocateId } });
+    toast(r.created ? `已生成 ${r.created} 张结算单` : "没有可结算的佣金", r.created ? "ok" : "info");
+    await adminReloadAdv();
+  } catch (e) {
+    toast(e.message, "err");
+  }
+}
+async function adminAdvCreateAll() {
+  if (!state.admin) return;
+  const month = state.admin.advMonth;
+  if (!confirm(`确定为 ${month} 生成全部待结算的结算单？生成后对应佣金将标记为已结算（待打款）。`)) return;
+  try {
+    const r = await api("/api/admin/advocate/settlements", { method: "POST", body: { month } });
+    toast(r.created ? `已生成 ${r.created} 张结算单，跳过 ${r.skipped} 位` : "没有可结算的佣金", r.created ? "ok" : "info");
+    await adminReloadAdv();
+  } catch (e) {
+    toast(e.message, "err");
+  }
+}
+async function adminAdvPay(id) {
+  if (!confirm("确认已通过支付宝完成打款？标记后将计入已结算佣金，可在推广者页面看到「已打款」。")) return;
+  try {
+    await api(`/api/admin/advocate/settlements/${id}/pay`, { method: "POST", body: {} });
+    toast("已标记为已打款", "ok");
+    await adminReloadAdv();
+  } catch (e) {
+    toast(e.message, "err");
+  }
+}
+async function adminAdvReopen(id) {
+  if (!confirm("撤回「已打款」标记？结算单将恢复为待打款。")) return;
+  try {
+    await api(`/api/admin/advocate/settlements/${id}/reopen`, { method: "POST", body: {} });
+    toast("已撤回打款标记", "ok");
+    await adminReloadAdv();
+  } catch (e) {
+    toast(e.message, "err");
+  }
+}
+async function adminAdvPatch(id, body, okMsg) {
+  try {
+    await api(`/api/admin/advocates/${id}`, { method: "PATCH", body });
+    if (okMsg) toast(okMsg, "ok");
+    await adminReloadAdv();
+  } catch (e) {
+    toast(e.message, "err");
+  }
+}
+function adminAdvSetLevel(id, level) {
+  adminAdvPatch(id, { level: Number(level) }, "等级已调整");
+}
+function adminAdvSetStatus(id, status) {
+  const label =
+    status === "frozen"
+      ? "冻结该推广者？冻结期间不产生新佣金且不结算。"
+      : status === "revoked"
+        ? "取消该推广者的共创计划资格？此操作会停止其后续所有佣金。"
+        : "恢复该推广者的共创计划资格？";
+  if (!confirm(label)) {
+    // 取消后下拉框/按钮状态恢复原样
+    adminReloadAdv();
+    return;
+  }
+  adminAdvPatch(id, { status }, status === "active" ? "已恢复" : status === "frozen" ? "已冻结" : "已取消资格");
+}
+function adminAdvSaveNote(id) {
+  const el = document.getElementById("adv-note-" + id);
+  adminAdvPatch(id, { adminNote: el ? el.value : "" }, "备注已保存");
 }
 
 /* ---- 模板列表 / 编辑器 ---- */
@@ -4229,6 +4594,89 @@ const LEGAL_PAGES = {
       },
     ],
   },
+  "advocate-terms": {
+    title: "共创计划推广协议",
+    eyebrow: "Advocate Program",
+    intro: "欢迎加入 LunaSol 共创计划（Advocate Program）。提交加入申请或参与推广，即表示你已阅读并同意本协议全部内容。",
+    sections: [
+      {
+        h: "一、计划说明与加入条件",
+        ps: [
+          "共创计划是 LunaSol 的长期推广返佣机制：用户注册后填写资料与收款信息即可成为推广者（L1 Explorer），通过专属邀请码或邀请链接邀请新用户注册与付费，按有效订单获得对应比例的佣金。",
+          "加入需为已注册账号，并如实填写姓名、联系邮箱、手机号或微信号（至少一项）、支付宝账号与收款人姓名；平台有权对资料异常或存在违规记录的申请进行审核、拒绝或要求补充材料。",
+        ],
+      },
+      {
+        h: "二、邀请与绑定规则",
+        list: [
+          "被邀请的新用户须在注册时填写你的邀请码（或通过你的邀请链接自动带入），绑定后永久归属该邀请人，不可更改或转绑；已有账号不能补绑邀请关系。",
+          "每位被邀请用户仅能绑定一个邀请人；禁止使用自己的邀请码、同人多账号自邀、虚假身份注册等行为。",
+          "邀请码仅限本人分享使用，不得在未经授权的渠道批量投放或冒充平台官方发放。",
+        ],
+      },
+      {
+        h: "三、有效成交与佣金计算",
+        list: [
+          "有效成交用户：通过你的邀请码注册，并产生至少一笔已支付订单的用户；仅注册未付费不计入。",
+          "佣金订单范围：被邀请用户的积分充值订单与永久订阅订单；佣金基数为订单实付金额。被邀请用户用积分解锁模板属于站内积分的正常消耗，不再重复计佣。",
+          "佣金比例按订单支付成功时你当前的等级执行：L1 Explorer 30%、L2 KOC 40%、L3 KOL 50%。订单对应的比例与金额在计佣时确定并记录。",
+          "同一笔订单只计算一次佣金；佣金按分计算并向下取整。",
+        ],
+      },
+      {
+        h: "四、等级与升级",
+        list: [
+          "开通即获得 L1 Explorer；累计有效成交用户 ≥ 10 人自动升级 L2 KOC；≥ 30 人自动升级 L3 KOL。",
+          "等级达标后自动升级并永久保留，不因后续有效成交减少而降级（违规处罚除外）；平台可对 L3 进行人工复核并据实调整等级。",
+          "各等级权益（徽章、数据看板、素材包、榜单展示、自有模板上架申请等）以共创计划页面展示为准，平台有权根据运营情况调整并提前公示。",
+        ],
+      },
+      {
+        h: "五、结算与打款",
+        list: [
+          "结算周期：每月月底结算上一个自然月（按北京时间归属）的佣金，售后退款窗口期内的订单在退款后按本协议扣回。",
+          "打款方式：通过支付宝转账至你在共创计划中填写的支付宝账号（需与收款人姓名一致）；平台在结算单生成后按流程完成打款，并在页面更新结算状态。",
+          "请确保收款信息真实、准确、有效；因信息错误、账号风控等原因导致打款失败或延迟的，平台将通过你填写的联系方式联系更正后补付。",
+          "佣金涉及的个人所得税等税费，由你按国家法律法规自行申报与承担；如平台依法负有代扣代缴义务，将按规定处理。",
+        ],
+      },
+      {
+        h: "六、退款与扣回",
+        list: [
+          "被邀请用户的订单发生退款、撤销或拒付的，对应佣金不再结算：尚未结算的佣金作废；已结算的佣金在后续月份的佣金中扣回。",
+          "恶意利用退款规则套取佣金的，平台有权取消相关佣金、冻结账户并取消共创计划资格。",
+        ],
+      },
+      {
+        h: "七、行为规范与风控",
+        list: [
+          "自邀、批量刷注册、虚假订单、恶意退款、机器批量操作等异常行为产生的订单不计有效成交、不计佣金；平台有权清除对应有效用户记录、冻结佣金并取消共创计划资格，已结算的违规佣金有权追回。",
+          "推广时应遵守法律法规及各平台规则，不得虚假宣传、承诺收益、误导用户，不得以 LunaSol 官方名义开展未经授权的活动。",
+          "因你的推广行为引发的第三方投诉、纠纷或行政处罚，由你自行承担责任；给平台造成损失的，平台有权追偿。",
+        ],
+      },
+      {
+        h: "八、信息与隐私",
+        ps: [
+          "你填写的联系方式、收款信息仅用于资格审核、结算打款与必要联系，不会公开展示；共创计划页面展示邀请记录时，对被邀请用户的信息进行脱敏处理。相关信息的收集与处理适用《隐私政策》。",
+        ],
+      },
+      {
+        h: "九、协议变更与终止",
+        list: [
+          "平台可根据运营情况调整佣金比例、等级门槛、结算规则或权益内容，调整前会在共创计划页面或站内公告中提前公示，公示期满后生效。",
+          "你可在个人中心停止参与共创计划或申请退出；退出后不再产生新佣金，退出前已产生的待结算佣金按本协议结算（违规被取消资格的除外）。",
+          "平台有权对严重违规、长期无有效推广行为或存在风险的账号暂停或终止共创计划资格，并保留追究相应责任的权利。",
+        ],
+      },
+      {
+        h: "十、联系我们",
+        ps: [
+          '如对佣金结算、打款进度或本协议有疑问，请联系 <a href="mailto:solyoungwork@gmail.com">solyoungwork@gmail.com</a>。运营主体：LunaSol（由 Luna 与 SolYoung 个人运营）。',
+        ],
+      },
+    ],
+  },
 };
 
 /* ---------------- 关于我们 ---------------- */
@@ -5324,6 +5772,379 @@ async function replacePage(q) {
   if (state.user && state.token) rpCloudSync();
 }
 
+/* ---------------- 共创计划（Advocate Program）：邀请返佣 ---------------- */
+// 等级 L1 Explorer 30% / L2 KOC 40%（有效成交 ≥10）/ L3 KOL 50%（≥30）；比例与门槛以后端下发为准
+function advBadgeHtml(a, big = false) {
+  if (!a) return "";
+  const lv = Number(a.level) || 1;
+  const name = a.levelName || (lv === 3 ? "KOL" : lv === 2 ? "KOC" : "Explorer");
+  return `<span class="adv-badge adv-badge-${lv}${big ? " adv-badge-lg" : ""}">${ico("sparkle")} L${lv} · ${esc(name)}</span>`;
+}
+function advMoney(cents) {
+  const n = Number(cents || 0) / 100;
+  return (n < 0 ? "-¥" : "¥") + Math.abs(n).toFixed(2);
+}
+function advInviteUrl(code) {
+  return `${location.origin}/?ref=${encodeURIComponent(code || "")}`;
+}
+function advCopyLink() {
+  const p = state.adv && state.adv.profile;
+  if (!p) return;
+  copyToClipboard(advInviteUrl(p.code), () => toast("邀请链接已复制", "ok"));
+}
+function advCopyCode() {
+  const p = state.adv && state.adv.profile;
+  if (!p) return;
+  copyToClipboard(p.code, () => toast("邀请码已复制", "ok"));
+}
+function advProfileFormHtml(p) {
+  p = p || {};
+  const qr = p.alipayQr || "";
+  return `<div class="cr-form adv-form">
+    <label class="field"><span>姓名 <em>*</em></span><input id="adv-name" maxlength="30" autocomplete="name" placeholder="怎么称呼你" value="${esc(p.realName || "")}"></label>
+    <label class="field"><span>联系邮箱 <em>*</em></span><input id="adv-email" type="email" maxlength="100" autocomplete="email" placeholder="name@example.com" value="${esc(p.contactEmail || "")}"></label>
+    <label class="field"><span>手机号 <small class="field-hint">手机号 / 微信号至少填一项</small></span><input id="adv-phone" type="tel" maxlength="20" autocomplete="tel" placeholder="用于结算与审核联系" value="${esc(p.contactPhone || "")}"></label>
+    <label class="field"><span>微信号</span><input id="adv-wechat" maxlength="40" placeholder="微信号" value="${esc(p.contactWechat || "")}"></label>
+    <label class="field span-2"><span>推广渠道 <small class="field-hint">选填 · 如小红书、抖音、微信社群</small></span><input id="adv-channel" maxlength="200" placeholder="你主要在哪里推广？" value="${esc(p.channel || "")}"></label>
+    <div class="span-2 cr-form-sep">收款信息 <small>每月月底结算上月佣金，通过支付宝打款到以下账号</small></div>
+    <label class="field"><span>支付宝账号 <em>*</em></span><input id="adv-alipay-account" maxlength="60" placeholder="手机号 / 邮箱 / 支付宝账号" value="${esc(p.alipayAccount || "")}"></label>
+    <label class="field"><span>支付宝收款人姓名 <em>*</em></span><input id="adv-alipay-name" maxlength="30" placeholder="需与支付宝实名一致" value="${esc(p.alipayName || "")}"></label>
+    <div class="span-2 adv-qr-field">
+      <div class="adv-qr-box" id="adv-qr-box" role="button" tabindex="0" onclick="advPickQr()" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();advPickQr();}">${
+        qr ? `<img src="${esc(mediaUrl(qr))}" alt="收款二维码预览">` : `<span>${ico("image")} 点击上传支付宝收款二维码</span>`
+      }</div>
+      <input type="file" id="adv-qr-file" accept="image/jpeg,image/png,image/webp,image/gif,image/avif" hidden onchange="advUploadQr(this)">
+      <input type="hidden" id="adv-alipay-qr" value="${esc(qr)}">
+      <div class="adv-qr-side">
+        <strong>支付宝收款二维码 <small>可选，建议上传</small></strong>
+        <p class="rp-head-hint">方便按二维码核对打款；支持 JPG / PNG / WebP / GIF / AVIF，单张 ≤ 5MB，不会公开展示。</p>
+        <div class="cr-img-ops">
+          <button type="button" class="btn btn-ghost btn-sm" onclick="advPickQr()">${ico("upload")} 选择图片</button>
+          <button type="button" class="btn btn-ghost btn-sm" onclick="advClearQr()">移除</button>
+        </div>
+      </div>
+    </div>
+  </div>`;
+}
+function advReadForm() {
+  const val = (id) => {
+    const el = document.getElementById(id);
+    return el ? String(el.value || "").trim() : "";
+  };
+  return {
+    realName: val("adv-name"),
+    contactEmail: val("adv-email"),
+    contactPhone: val("adv-phone"),
+    contactWechat: val("adv-wechat"),
+    channel: val("adv-channel"),
+    alipayAccount: val("adv-alipay-account"),
+    alipayName: val("adv-alipay-name"),
+    alipayQr: val("adv-alipay-qr"),
+  };
+}
+function advValidateForm(f) {
+  if (!f.realName) return "请填写姓名";
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(f.contactEmail)) return "请填写正确的联系邮箱";
+  if (!f.contactPhone && !f.contactWechat) return "手机号和微信号至少填写一项，便于结算联系";
+  if (f.contactPhone && !/^[0-9+\-\s()]{5,20}$/.test(f.contactPhone)) return "手机号格式不正确";
+  if (f.alipayAccount.length < 2) return "请填写支付宝账号";
+  if (!f.alipayName) return "请填写支付宝收款人姓名";
+  return "";
+}
+function advPickQr() {
+  const f = document.getElementById("adv-qr-file");
+  if (f) f.click();
+}
+function advSetQrPreview(url) {
+  const box = document.getElementById("adv-qr-box");
+  if (box) {
+    box.innerHTML = url ? `<img src="${esc(mediaUrl(url))}" alt="收款二维码预览">` : `<span>${ico("image")} 点击上传支付宝收款二维码</span>`;
+  }
+  const inp = document.getElementById("adv-alipay-qr");
+  if (inp) inp.value = url || "";
+}
+function advClearQr() {
+  advSetQrPreview("");
+}
+async function advUploadQr(input) {
+  const file = input && input.files && input.files[0];
+  if (input) input.value = "";
+  if (!file) return;
+  if (!COVER_TYPES.includes(file.type)) return toast("仅支持 JPG / PNG / WebP / GIF / AVIF 图片", "err");
+  if (file.size > COVER_MAX_BYTES) return toast("图片不能超过 5MB", "err");
+  const fd = new FormData();
+  fd.append("file", file);
+  const box = document.getElementById("adv-qr-box");
+  if (box) box.classList.add("uploading");
+  try {
+    const res = await api("/api/advocate/upload", { method: "POST", body: fd });
+    advSetQrPreview(res.url);
+    toast("收款二维码已上传，记得保存资料", "ok");
+  } catch (e) {
+    if (e.status === 401) return goLogin("#/advocate");
+    toast(e.message, "err");
+  } finally {
+    if (box) box.classList.remove("uploading");
+  }
+}
+function advLevelsHtml(levels) {
+  return `<div class="adv-levels">${(levels || [])
+    .map(
+      (lv) => `
+    <div class="adv-level-card${lv.level === 1 ? " is-entry" : ""}">
+      <div class="adv-level-top">${advBadgeHtml({ level: lv.level, levelName: lv.name })}<strong>${esc(lv.rate)}%</strong></div>
+      <div class="adv-level-req">${lv.threshold ? `累计有效成交 ≥ ${esc(lv.threshold)} 人` : "开通即自动获得"}</div>
+      <ul class="adv-level-benefits">${(lv.benefits || []).map((b) => `<li>${ico("check")} ${esc(b)}</li>`).join("")}</ul>
+    </div>`,
+    )
+    .join("")}</div>`;
+}
+async function advocatePage() {
+  const seq = ++state.routeSeq;
+  setTitle("共创计划");
+  stopOrderPoll();
+  if (!state.user) return goLogin("#/advocate");
+  $("#app").innerHTML = loadingBlock("加载共创计划…");
+  try {
+    const data = await api("/api/advocate");
+    if (seq !== state.routeSeq) return;
+    state.adv = data;
+    renderAdvocatePage(data);
+  } catch (e) {
+    if (seq !== state.routeSeq) return;
+    if (e.status === 401 || !state.user) return goLogin("#/advocate");
+    $("#app").innerHTML = errorCard("加载失败", e.message, '<button class="btn btn-ghost" onclick="advocatePage()">重试</button>');
+  }
+}
+function renderAdvocatePage(data) {
+  if (!data || !data.joined) return renderAdvJoin(data || { levels: [] });
+  return renderAdvDash(data);
+}
+function renderAdvJoin(data) {
+  setTitle("共创计划");
+  const u = state.user || {};
+  $("#app").innerHTML = `<section class="adv-page">
+    <div class="page-head adv-hero">
+      <div>
+        <span class="eyebrow small"><span class="dot"></span>Advocate Program</span>
+        <h1>共创计划</h1>
+        <p class="adv-lead">加入共创计划，获取你的专属邀请链接。被邀请用户完成付费，你将获得对应比例返佣。持续积累有效成交，升级 KOC、KOL，最高可拿到 50% 收益与专属权益。</p>
+      </div>
+    </div>
+    ${advLevelsHtml(data.levels)}
+    <div class="adv-join-grid">
+      <section class="cr-card adv-form-card">
+        <h2>${ico("share")} 加入共创计划</h2>
+        <p class="rp-head-hint">提交资料后立即开通 L1 Explorer，获得专属邀请链接与邀请码；资料和收款信息之后可随时修改。</p>
+        ${advProfileFormHtml({ realName: u.nickname || "", contactEmail: u.email || "" })}
+        <label class="cr-consent"><input type="checkbox" id="adv-agree"><span>我已阅读并同意 <a href="#/advocate-terms" target="_blank" rel="noopener">《共创计划推广协议》</a>，保证真实推广、不刷单。</span></label>
+        <div class="adv-form-actions"><button id="adv-join-btn" class="btn btn-primary" type="button" onclick="advJoin()">${ico("check")} 提交并加入</button></div>
+      </section>
+      <aside class="cr-card adv-rules">
+        <h3>计划规则</h3>
+        <ol>
+          <li><strong>有效成交用户</strong>：通过你的邀请码注册，并产生至少一笔付费订单；仅注册不计入。</li>
+          <li><strong>永久绑定</strong>：被邀请用户注册后永久归属你，后续充值、永久订阅均按你当前等级比例返佣。</li>
+          <li><strong>等级比例</strong>：L1 Explorer 30%、L2 KOC 40%（≥10 人）、L3 KOL 50%（≥30 人），达标自动升级、只升不降。</li>
+          <li><strong>月结打款</strong>：每月月底结算上一个月的佣金，通过支付宝打款到你填写的账号。</li>
+          <li><strong>退款扣回</strong>：订单退款对应佣金作废，已结算的在后续佣金中扣回；刷单、自邀等违规取消资格。</li>
+        </ol>
+        <p class="rp-head-hint">佣金按付费订单实付金额计算（积分充值、永久订阅）；用积分解锁模板不再重复计佣。</p>
+      </aside>
+    </div>
+  </section>`;
+}
+function advCommStatusHtml(c) {
+  if (c.kind === "clawback") return `<span class="adv-st adv-st-warn">退款扣回${c.status === "settled" ? " · 已结算" : " · 待冲抵"}</span>`;
+  if (c.status === "void") return `<span class="adv-st adv-st-muted">已退款作废</span>`;
+  if (c.status === "settled") return `<span class="adv-st adv-st-ok">已结算</span>`;
+  return `<span class="adv-st adv-st-warn">待结算</span>`;
+}
+function renderAdvDash(data) {
+  setTitle("共创计划");
+  const u = state.user || {};
+  const p = data.profile || {};
+  const st = data.stats || {};
+  const levels = data.levels || [];
+  const next = p.nextLevel;
+  const pct = next ? Math.max(0, Math.min(100, Math.round((Number(st.effective || 0) / next.threshold) * 100))) : 100;
+  const remain = next ? Math.max(0, next.threshold - Number(st.effective || 0)) : 0;
+  const frozen = p.status === "frozen";
+  const revoked = p.status === "revoked";
+  const statusTip = frozen
+    ? "你的共创计划佣金已冻结，期间不产生新佣金且暂停结算；如有疑问请联系客服。"
+    : revoked
+      ? "你的共创计划资格已取消，不再产生新佣金；如有疑问请联系客服。"
+      : "";
+  const commRows = (data.commissions || [])
+    .map(
+      (c) => `<tr>
+      <td class="muted">${esc(fmtDateTime(c.time))}</td>
+      <td>${esc(c.buyer || "—")}</td>
+      <td>${esc(c.orderName || "—")}</td>
+      <td>${c.kind === "clawback" ? "—" : advMoney(c.orderAmountCents)}</td>
+      <td>${c.kind === "clawback" ? "—" : `${esc(c.rate)}%`}</td>
+      <td class="adv-amt${c.amountCents < 0 ? " adv-neg" : ""}">${advMoney(c.amountCents)}</td>
+      <td>${advCommStatusHtml(c)}</td>
+    </tr>`,
+    )
+    .join("");
+  const settleRows = (data.settlements || [])
+    .map(
+      (s) => `<tr>
+      <td><strong>${esc(s.month)}</strong></td>
+      <td>${esc(s.orderCount)} 单</td>
+      <td class="adv-amt">${advMoney(s.amountCents)}</td>
+      <td>${s.status === "paid" ? '<span class="adv-st adv-st-ok">已打款</span>' : '<span class="adv-st adv-st-warn">待打款</span>'}</td>
+      <td class="muted">${s.paidAt ? esc(fmtDateTime(s.paidAt)) : "—"}</td>
+      <td class="muted">${esc(s.note || "—")}</td>
+    </tr>`,
+    )
+    .join("");
+  const refRows = (data.referrals || [])
+    .map(
+      (r) => `<tr>
+      <td>${esc(r.user || "—")}</td>
+      <td class="muted">${esc(fmtDateTime(r.joinedAt))}</td>
+      <td>${r.effective ? '<span class="adv-st adv-st-ok">有效成交</span>' : '<span class="adv-st adv-st-muted">已注册 · 未成交</span>'}</td>
+    </tr>`,
+    )
+    .join("");
+  const link = advInviteUrl(p.code);
+  $("#app").innerHTML = `<section class="adv-page">
+    <div class="profile-card adv-head-card">
+      <div class="profile-main">
+        <div class="avatar avatar-lg">${avatarInner(u)}</div>
+        <div>
+          <div class="profile-email">${esc(displayName(u))} ${advBadgeHtml(p, true)}</div>
+          <div class="profile-email-sub">邀请码 <strong>${esc(p.code)}</strong> · 加入于 ${esc(fmtDateTime(p.joinedAt))}${statusTip ? ` · ${frozen ? "佣金冻结" : "资格已取消"}` : ""}</div>
+          <div class="profile-tags">
+            ${statusTip ? `<span class="tag tag-warm">${frozen ? "佣金已冻结" : "资格已取消"}</span>` : '<span class="tag tag-success">计划进行中</span>'}
+            ${levels
+              .map(
+                (lv) =>
+                  `<span class="adv-lv-chip${Number(p.level) >= lv.level ? " on" : ""}" title="${esc(lv.threshold ? `累计有效成交 ≥ ${lv.threshold} 人` : "开通即获得")}">${esc(lv.name)} ${esc(lv.rate)}%</span>`,
+              )
+              .join("")}
+          </div>
+        </div>
+      </div>
+      <div class="adv-rate-box"><span>当前返佣比例</span><strong>${esc(p.rate)}%</strong><small>${esc(p.levelName)}</small></div>
+    </div>
+    ${statusTip ? `<p class="notice adv-status-note">${esc(statusTip)}</p>` : ""}
+    <div class="adv-progress-card">
+      <div class="adv-progress-top">
+        <span>${next ? `距 ${esc(next.name)} 还需 <strong>${remain}</strong> 位有效成交（当前 ${esc(st.effective)} / ${esc(next.threshold)}）` : "已达最高等级 KOL，享受 50% 返佣比例"}</span>
+        <span class="adv-progress-pct">${pct}%</span>
+      </div>
+      <div class="adv-progress-bar"><i style="width:${pct}%"></i></div>
+      ${next ? `<p class="rp-head-hint">升级后，后续新订单将按 ${esc(next.rate)}% 返佣；等级永久保留、不降级。</p>` : ""}
+    </div>
+    <div class="stat-grid adv-stats">
+      <div class="stat-card"><div class="stat-top"><span>已邀请注册</span><i class="stat-ico">${ico("user")}</i></div><strong>${esc(st.invited)}</strong><small>通过你的邀请码注册</small></div>
+      <div class="stat-card"><div class="stat-top"><span>有效成交用户</span><i class="stat-ico">${ico("check")}</i></div><strong>${esc(st.effective)}</strong><small>至少完成一笔付费订单</small></div>
+      <div class="stat-card"><div class="stat-top"><span>待结算佣金</span><i class="stat-ico">${ico("clock")}</i></div><strong>${advMoney(st.pendingCents)}</strong><small>每月月底结算上月</small></div>
+      <div class="stat-card"><div class="stat-top"><span>已结算佣金</span><i class="stat-ico">${ico("coin")}</i></div><strong>${advMoney(st.settledCents)}</strong><small>已生成结算单</small></div>
+    </div>
+    <section class="cr-card adv-invite-card">
+      <div class="adv-sec-head"><h2>${ico("share")} 我的专属邀请</h2><span class="rp-head-hint">被邀请用户注册时填写邀请码或打开你的链接，即可永久绑定</span></div>
+      <div class="adv-invite-grid">
+        <div class="adv-invite-field"><label>邀请链接</label><div class="adv-copy-row"><input id="adv-link" readonly value="${esc(link)}" aria-label="专属邀请链接" onclick="this.select()"><button type="button" class="btn btn-primary" onclick="advCopyLink()">${ico("copy")} 复制链接</button></div></div>
+        <div class="adv-invite-field"><label>邀请码</label><div class="adv-copy-row"><input id="adv-code" readonly value="${esc(p.code)}" aria-label="邀请码" onclick="this.select()"><button type="button" class="btn btn-ghost" onclick="advCopyCode()">${ico("copy")} 复制邀请码</button></div></div>
+      </div>
+    </section>
+    <section class="cr-card">
+      <div class="adv-sec-head"><h2>${ico("coin")} 佣金明细</h2><span class="rp-head-hint">被邀请用户每笔付费订单的返佣；退款订单会作废或在次月扣回</span></div>
+      ${
+        data.commissions && data.commissions.length
+          ? `<div class="card-table"><div class="table-wrap"><table>
+        <thead><tr><th>时间</th><th>被邀请用户</th><th>订单</th><th>实付金额</th><th>比例</th><th>佣金</th><th>状态</th></tr></thead>
+        <tbody>${commRows}</tbody></table></div></div>`
+          : emptyState("coin", "还没有佣金记录", "分享邀请链接给好友，好友注册并充值或订阅后，佣金会显示在这里")
+      }
+    </section>
+    <section class="cr-card">
+      <div class="adv-sec-head"><h2>${ico("clock")} 结算记录</h2><span class="rp-head-hint">每月月底结算上一个月的佣金，打款至你的支付宝账号</span></div>
+      ${
+        data.settlements && data.settlements.length
+          ? `<div class="card-table"><div class="table-wrap"><table>
+        <thead><tr><th>结算月份</th><th>订单数</th><th>结算金额</th><th>状态</th><th>打款时间</th><th>备注</th></tr></thead>
+        <tbody>${settleRows}</tbody></table></div></div>`
+          : emptyState("clock", "暂无结算记录", "每月月底会结算上一个月的待结算佣金，生成结算单后会显示在这里")
+      }
+    </section>
+    <section class="cr-card">
+      <div class="adv-sec-head"><h2>${ico("user")} 我的邀请</h2><span class="rp-head-hint">共 ${esc(st.invited)} 人通过你的邀请码注册，其中 ${esc(st.effective)} 人已有效成交</span></div>
+      ${
+        data.referrals && data.referrals.length
+          ? `<div class="card-table"><div class="table-wrap"><table>
+        <thead><tr><th>用户</th><th>注册时间</th><th>状态</th></tr></thead>
+        <tbody>${refRows}</tbody></table></div></div>`
+          : emptyState("user", "还没有邀请记录", "复制上方邀请链接发给好友，对方注册后就会出现在这里")
+      }
+    </section>
+    <section class="cr-card adv-profile-edit">
+      <div class="adv-sec-head"><h2>${ico("edit")} 收款与联系信息</h2><span class="rp-head-hint">收款信息用于每月支付宝打款，请保证账号与实名一致</span></div>
+      ${advProfileFormHtml(p)}
+      <div class="adv-form-actions"><button id="adv-save-btn" class="btn btn-primary" type="button" onclick="advSaveProfile()">${ico("check")} 保存资料</button></div>
+    </section>
+  </section>`;
+}
+async function advJoin() {
+  const agree = document.getElementById("adv-agree");
+  if (!agree || !agree.checked) return toast("请先阅读并勾选同意《共创计划推广协议》", "warn");
+  const f = advReadForm();
+  const bad = advValidateForm(f);
+  if (bad) return toast(bad, "err");
+  const btn = document.getElementById("adv-join-btn");
+  if (btn) {
+    btn.disabled = true;
+    btn.textContent = "提交中…";
+  }
+  try {
+    const data = await api("/api/advocate/join", { method: "POST", body: f });
+    state.adv = data;
+    if (state.user && data.profile) {
+      state.user.advocate = { code: data.profile.code, level: data.profile.level, levelName: data.profile.levelName, status: data.profile.status };
+    }
+    renderAdvocatePage(data);
+    scrollTo(0, 0);
+    toast("已加入共创计划，专属邀请码已生成", "ok");
+  } catch (e) {
+    if (e.status === 401) return goLogin("#/advocate");
+    toast(e.message, "err");
+    if (btn) {
+      btn.disabled = false;
+      btn.innerHTML = `${ico("check")} 提交并加入`;
+    }
+  }
+}
+async function advSaveProfile() {
+  const f = advReadForm();
+  const bad = advValidateForm(f);
+  if (bad) return toast(bad, "err");
+  const btn = document.getElementById("adv-save-btn");
+  if (btn) {
+    btn.disabled = true;
+    btn.textContent = "保存中…";
+  }
+  try {
+    const data = await api("/api/advocate", { method: "PATCH", body: f });
+    state.adv = data;
+    const y = window.scrollY || 0;
+    renderAdvocatePage(data);
+    scrollTo(0, y);
+    toast("资料已保存", "ok");
+  } catch (e) {
+    if (e.status === 401) return goLogin("#/advocate");
+    toast(e.message, "err");
+    if (btn) {
+      btn.disabled = false;
+      btn.innerHTML = `${ico("check")} 保存资料`;
+    }
+  }
+}
+
 /* ---------------- 投稿：提交模板，审核通过得积分 ---------------- */
 
 function crS() {
@@ -5735,7 +6556,8 @@ async function route() {
   else if (seg[0] === "about") aboutPage();
   else if (seg[0] === "replace") replacePage(q);
   else if (seg[0] === "create") creatorPage();
-  else if (["terms", "privacy", "refund", "disclaimer", "contribution", "ip"].includes(seg[0])) legalPage(seg[0]);
+  else if (seg[0] === "advocate") advocatePage();
+  else if (["terms", "privacy", "refund", "disclaimer", "contribution", "ip", "advocate-terms"].includes(seg[0])) legalPage(seg[0]);
   else home();
   scrollTo(0, 0);
 }
@@ -5743,7 +6565,7 @@ async function route() {
 /* ---------------- 启动与首屏缓存 ---------------- */
 
 const CATALOG_CACHE_KEY = "lunasol_catalog_v2";
-const LOGIN_ROUTES = ["me", "account", "admin", "create", "pay"];
+const LOGIN_ROUTES = ["me", "account", "admin", "create", "pay", "advocate"];
 const CATALOG_ROUTES = ["", "category", "pricing", "replace", "about"];
 function routeHead() {
   return (location.hash.slice(2) || "").split("?")[0].split("/")[0];
@@ -5844,6 +6666,7 @@ async function fetchCatalogBoot() {
 }
 
 async function boot() {
+  captureRefFromUrl();
   // 兼容路径式入口（如 /templates/12/ 预渲染页跳回或直接访问），统一转成 hash 路由
   const pathHit = location.pathname.match(/^\/templates\/(\d+)\/?$/);
   if (pathHit && !location.hash) history.replaceState(null, "", "/#/template/" + pathHit[1]);
@@ -5888,7 +6711,7 @@ async function boot() {
   } catch (e) {
     clearTimeout(slowTimer);
     // 协议页不依赖接口数据，接口异常时仍可阅读
-    if (["about", "terms", "privacy", "refund", "disclaimer", "contribution", "ip"].includes(head)) {
+    if (["about", "terms", "privacy", "refund", "disclaimer", "contribution", "ip", "advocate-terms"].includes(head)) {
       state.ready = true;
       route();
       return;

@@ -154,6 +154,13 @@ export async function handleRequest(request, env) {
     if (path === "/api/creator/submissions" && method === "GET") return json(await creatorListSubmissions(request, env));
     if (path === "/api/creator/submissions" && method === "POST") return json(await creatorCreateSubmission(request, env), 201);
 
+    // ---- 共创计划（Advocate Program）：邀请返佣 ----
+    if (parts[1] === "advocate" && parts.length === 2 && method === "GET") return json(await advocateDashboard(request, env));
+    if (parts[1] === "advocate" && parts.length === 2 && method === "PATCH") return json(await advocateUpdate(request, env));
+    if (path === "/api/advocate/join" && method === "POST") return json(await advocateJoin(request, env), 201);
+    if (path === "/api/advocate/upload" && method === "POST") return json(await creatorUploadMedia(request, env), 201);
+    if (path === "/api/advocate/code" && method === "GET") return json(await advocateCheckCode(env, url));
+
     // ---- 模板 ----
     if (parts[1] === "templates" && parts.length === 3 && method === "GET") {
       return json(await getTemplate(request, env, parts[2]));
@@ -243,6 +250,31 @@ export async function handleRequest(request, env) {
     if (parts[1] === "admin" && parts[2] === "submissions" && parts.length === 4 && method === "POST" && parts[3] === "review") {
       await requireAdmin(request, env);
       return json(await adminReviewSubmission(request, env));
+    }
+    // ---- 后台：共创计划管理 ----
+    if (path === "/api/admin/advocates" && method === "GET") {
+      await requireAdmin(request, env);
+      return json(await adminListAdvocates(env));
+    }
+    if (parts[1] === "admin" && parts[2] === "advocates" && parts.length === 4 && method === "PATCH") {
+      await requireAdmin(request, env);
+      return json(await adminUpdateAdvocate(request, env, parts[3]));
+    }
+    if (path === "/api/admin/advocate/settlements" && method === "GET") {
+      await requireAdmin(request, env);
+      return json(await adminAdvocateSettlements(env, url));
+    }
+    if (path === "/api/admin/advocate/settlements" && method === "POST") {
+      await requireAdmin(request, env);
+      return json(await adminCreateAdvocateSettlements(request, env));
+    }
+    if (parts[1] === "admin" && parts[2] === "advocate" && parts[3] === "settlements" && parts.length === 6 && method === "POST") {
+      await requireAdmin(request, env);
+      return json(await adminAdvocateSettlementAction(request, env, parts[4], parts[5]));
+    }
+    if (path === "/api/admin/advocate/commissions" && method === "GET") {
+      await requireAdmin(request, env);
+      return json(await adminListAdvocateCommissions(env));
     }
 
     throw new HttpError(404, "接口不存在");
@@ -784,10 +816,11 @@ async function loadMe(env, userId, opts = {}) {
     .bind(userId)
     .first();
   if (!u) return null;
-  const [unlocks, favs, orders] = await Promise.all([
+  const [unlocks, favs, orders, adv] = await Promise.all([
     env.DB.prepare("SELECT template_id FROM unlocks WHERE user_id = ? ORDER BY created_at DESC").bind(userId).all(),
     env.DB.prepare("SELECT template_id FROM favorites WHERE user_id = ? ORDER BY created_at DESC").bind(userId).all(),
     env.DB.prepare("SELECT * FROM orders WHERE user_id = ? ORDER BY created_at DESC LIMIT 100").bind(userId).all(),
+    env.DB.prepare("SELECT code, level, status FROM advocate_profiles WHERE user_id = ?").bind(userId).first(),
   ]);
   let orderRows = orders.results || [];
   // 仅个人中心显式要求（?orders=refresh）时，顺带刷新最近一笔待支付的一人付订单（沿用 ≥15 秒节流），
@@ -813,6 +846,8 @@ async function loadMe(env, userId, opts = {}) {
     unlocked: (unlocks.results || []).map((r) => r.template_id),
     favs: (favs.results || []).map((r) => r.template_id),
     orders: orderRows.map(orderView),
+    // 共创计划身份（未加入为 null）：个人中心展示等级徽章与入口
+    advocate: adv ? { code: adv.code, level: adv.level, levelName: advocateLevelOf(adv.level).name, status: adv.status } : null,
   };
   return attachOpcpayState(env, userId, me);
 }
@@ -1629,6 +1664,17 @@ async function handleRegister(request, env) {
   const weak = validatePassword(password);
   if (weak) throw new HttpError(400, weak);
 
+  // 共创计划邀请码：先校验有效性（无效不消耗验证码），新账号注册成功后永久绑定邀请人
+  const refCode = normalizeAdvocateCode(body.ref);
+  let refProfile = null;
+  if (refCode) {
+    if (!/^[A-Z0-9]{4,12}$/.test(refCode)) throw new HttpError(400, "邀请码格式不正确");
+    refProfile = await env.DB.prepare("SELECT id, user_id, status, code FROM advocate_profiles WHERE code = ?").bind(refCode).first();
+    if (!refProfile || refProfile.status !== "active") throw new HttpError(400, "邀请码无效或已停用，请核对后重试");
+    const inviterUser = await env.DB.prepare("SELECT email FROM users WHERE id = ?").bind(refProfile.user_id).first();
+    if (inviterUser && normalizeEmail(inviterUser.email) === email) throw new HttpError(400, "不能使用自己的邀请码");
+  }
+
   // 先校验验证码（绑定 login 场景）再判断是否已注册，未持有邮箱验证码无法枚举账号
   const checked = await checkEmailCode(env, email, code, "login");
   const existing = await env.DB.prepare("SELECT id, password_hash FROM users WHERE email = ?").bind(email).first();
@@ -1656,6 +1702,12 @@ async function handleRegister(request, env) {
     userId = user.id;
   }
   await env.DB.prepare("DELETE FROM auth_attempts WHERE email = ? AND ok = 0").bind(email).run();
+  // 邀请绑定仅针对新注册账号；老账号补设密码不补绑，邀请关系一旦建立永久归属
+  if (!existing && refProfile) {
+    await env.DB.prepare("INSERT OR IGNORE INTO advocate_referrals (inviter_id, invited_user_id, code, created_at) VALUES (?, ?, ?, ?)")
+      .bind(refProfile.id, userId, refProfile.code, now)
+      .run();
+  }
 
   // 新注册直接签发会话；老账号补设密码后吊销其全部旧会话
   const token = await createSession(env, userId, { revokeAll: !!existing });
@@ -2013,17 +2065,22 @@ async function refreshOpcpayOrder(env, o) {
           env.DB.prepare("UPDATE orders SET status = 'paid', paid_at = ?, updated_at = ? WHERE id = ? AND status = 'pending'").bind(now, now, o.id),
           env.DB.prepare("UPDATE users SET forever = 1, updated_at = ? WHERE id = ? AND forever = 0").bind(now, user.id),
         ]);
+        // 共创计划推广返佣：订单支付成功后按推广者当前等级记一笔佣金（幂等）
+        await recordAdvocateCommission(env, { ...o, status: "paid", paid_at: now });
       }
     } else {
       // 积分包：支付状态只用于订单展示，余额由 /access 实时读取
       await env.DB.prepare("UPDATE orders SET status = 'paid', paid_at = ?, updated_at = ? WHERE id = ? AND status = 'pending'")
         .bind(now, now, o.id)
         .run();
+      await recordAdvocateCommission(env, { ...o, status: "paid", paid_at: now });
     }
   } else if (txStatus === "REFUNDED") {
     await env.DB.prepare("UPDATE orders SET status = 'refunded', updated_at = ? WHERE id = ? AND status IN ('paid','pending')")
       .bind(now, o.id)
       .run();
+    // 订单退款：待结算佣金作废；已结算佣金生成负向扣回，下期结算冲抵
+    await clawbackAdvocateCommission(env, o.id);
   }
 }
 
@@ -2104,6 +2161,11 @@ async function handleAlipayNotify(request, env, text) {
       return text("failure", 409);
     }
     console.log("[lunasol] alipay paid", orderId, order.price_cents, order.plan_id);
+    try {
+      await recordAdvocateCommission(env, { ...order, status: "paid", paid_at: now });
+    } catch (e) {
+      console.error("[lunasol] advocate commission failed", orderId, (e && e.message) || e);
+    }
     return text("success");
   }
 
@@ -2119,6 +2181,573 @@ function alipayReturnUrl(url, env) {
   const site = String(env.SITE_URL || "https://solyoung-ai.github.io/lunasol").replace(/\/+$/, "");
   const safe = /^[A-Za-z0-9_-]{1,64}$/.test(out) ? out : "";
   return `${site}/#/me${safe ? `?order=${encodeURIComponent(safe)}` : ""}`;
+}
+
+/* ---------------- 共创计划（Advocate Program）：邀请返佣 ---------------- */
+
+const ADVOCATE_LEVELS = [
+  { level: 1, key: "explorer", name: "Explorer", rate: 30, threshold: 0, benefits: ["专属邀请链接 + 邀请码", "基础数据看板", "标准分享素材"] },
+  { level: 2, key: "koc", name: "KOC", rate: 40, threshold: 10, benefits: ["KOC 徽章标识", "详细转化报表", "可生成定制分享海报", "优先试用新提示词模板"] },
+  { level: 3, key: "kol", name: "KOL", rate: 50, threshold: 30, benefits: ["KOL 高亮徽章", "全站共创榜单展示", "可申请上架自有提示词模板叠加模板分成", "高级专属素材包"] },
+];
+const ADVOCATE_CODE_ALPHABET = "ABCDEFGHJKMNPQRSTUVWXYZ23456789";
+const ADVOCATE_CODE_RE = /^[A-Z0-9]{4,12}$/;
+
+function advocateLevelOf(level) {
+  const n = Number(level) || 1;
+  return ADVOCATE_LEVELS.find((x) => x.level === n) || ADVOCATE_LEVELS[0];
+}
+function advocateLevelsView() {
+  return ADVOCATE_LEVELS.map((x) => ({ ...x, benefits: [...x.benefits] }));
+}
+function normalizeAdvocateCode(raw) {
+  return String(raw == null ? "" : raw).trim().toUpperCase().replace(/[^A-Z0-9]/g, "");
+}
+function randomAdvocateCode() {
+  const bytes = new Uint8Array(6);
+  crypto.getRandomValues(bytes);
+  let out = "";
+  for (let i = 0; i < 6; i++) out += ADVOCATE_CODE_ALPHABET[bytes[i] % ADVOCATE_CODE_ALPHABET.length];
+  return out;
+}
+async function generateAdvocateCode(env) {
+  for (let i = 0; i < 12; i++) {
+    const code = randomAdvocateCode();
+    const hit = await env.DB.prepare("SELECT id FROM advocate_profiles WHERE code = ?").bind(code).first();
+    if (!hit) return code;
+  }
+  throw new HttpError(500, "邀请码生成失败，请稍后重试");
+}
+// 被邀请用户展示脱敏：有昵称显示昵称，否则显示脱敏邮箱
+function advocateBuyerLabel(row) {
+  if (row && row.nickname) return String(row.nickname);
+  const s = String((row && row.email) || "");
+  const at = s.indexOf("@");
+  if (at <= 0) return s ? s.slice(0, 1) + "***" : "";
+  return s.slice(0, 1) + "***" + s.slice(at);
+}
+
+// 有效成交用户：通过邀请码注册且产生至少一笔已支付订单（退款不计）
+async function advocateEffectiveCount(env, profileId) {
+  const r = await env.DB.prepare(
+    `SELECT COUNT(DISTINCT r.invited_user_id) AS n FROM advocate_referrals r
+     WHERE r.inviter_id = ? AND EXISTS (SELECT 1 FROM orders o WHERE o.user_id = r.invited_user_id AND o.status = 'paid')`,
+  )
+    .bind(profileId)
+    .first();
+  return Number((r && r.n) || 0);
+}
+// 达标自动升级、只升不降（等级永久保留）；返回最新等级
+async function syncAdvocateLevel(env, profile, effectiveOpt) {
+  const effective = effectiveOpt != null ? effectiveOpt : await advocateEffectiveCount(env, profile.id);
+  let target = 1;
+  for (const l of ADVOCATE_LEVELS) if (effective >= l.threshold) target = l.level;
+  const cur = Number(profile.level || 1);
+  if (target > cur) {
+    await env.DB.prepare("UPDATE advocate_profiles SET level = ?, updated_at = ? WHERE id = ? AND level < ?").bind(target, Date.now(), profile.id, target).run();
+    return target;
+  }
+  return cur;
+}
+
+// 订单支付成功后记一笔返佣：按分享者当时等级对应比例（30% / 40% / 50%）、订单实付金额计算；同一订单只记一次
+async function recordAdvocateCommission(env, order) {
+  if (!order || order.status !== "paid" || !order.id || !order.user_id) return;
+  const ref = await env.DB.prepare(
+    `SELECT r.inviter_id AS inviter_id, p.level AS level, p.status AS status
+     FROM advocate_referrals r JOIN advocate_profiles p ON p.id = r.inviter_id
+     WHERE r.invited_user_id = ?`,
+  )
+    .bind(order.user_id)
+    .first();
+  // 被邀请人未绑定邀请人，或邀请人已被冻结/取消资格：不产生新佣金
+  if (!ref || ref.status !== "active") return;
+  const level = advocateLevelOf(ref.level);
+  const orderAmount = Math.max(0, Number(order.price_cents) || 0);
+  const amount = Math.floor((orderAmount * level.rate) / 100);
+  if (amount <= 0) return;
+  const paidAt = Number(order.paid_at) || Date.now();
+  await env.DB.prepare(
+    `INSERT OR IGNORE INTO advocate_commissions (inviter_id, buyer_id, order_id, kind, order_name, order_amount, rate, amount, status, created_at, updated_at)
+     VALUES (?, ?, ?, 'order', ?, ?, ?, ?, 'pending', ?, ?)`,
+  )
+    .bind(ref.inviter_id, order.user_id, order.id, String(order.name || ""), orderAmount, level.rate, amount, paidAt, Date.now())
+    .run();
+  // 成交后即时检查升级门槛
+  const profile = await env.DB.prepare("SELECT id, level FROM advocate_profiles WHERE id = ?").bind(ref.inviter_id).first();
+  if (profile) await syncAdvocateLevel(env, profile);
+}
+
+// 订单退款：待结算佣金作废；已结算佣金生成负向扣回（在下期结算时冲抵）
+async function clawbackAdvocateCommission(env, orderId) {
+  if (!orderId) return;
+  const c = await env.DB.prepare("SELECT * FROM advocate_commissions WHERE order_id = ? AND kind = 'order'").bind(orderId).first();
+  if (!c) return;
+  const now = Date.now();
+  if (c.status === "pending") {
+    await env.DB.prepare("UPDATE advocate_commissions SET status = 'void', note = ?, updated_at = ? WHERE id = ? AND status = 'pending'")
+      .bind("订单已退款，佣金作废", now, c.id)
+      .run();
+    return;
+  }
+  if (c.status === "settled") {
+    const tag = "clawback:" + orderId;
+    const ex = await env.DB.prepare("SELECT id FROM advocate_commissions WHERE inviter_id = ? AND kind = 'clawback' AND note = ?").bind(c.inviter_id, tag).first();
+    if (ex) return;
+    await env.DB.prepare(
+      `INSERT INTO advocate_commissions (inviter_id, buyer_id, order_id, kind, order_name, order_amount, rate, amount, status, note, created_at, updated_at)
+       VALUES (?, ?, NULL, 'clawback', ?, ?, ?, ?, 'pending', ?, ?, ?)`,
+    )
+      .bind(c.inviter_id, c.buyer_id, "退款扣回 · " + (c.order_name || ""), c.order_amount, c.rate, -c.amount, tag, now, now)
+      .run();
+  }
+}
+
+// 入驻/修改资料字段校验（全量提交）
+function validateAdvocateFields(body) {
+  const b = body || {};
+  const realName = cleanProductText(b.realName, 30);
+  if (!realName) throw new HttpError(400, "请填写姓名");
+  const contactEmail = normalizeEmail(b.contactEmail || "");
+  if (!isValidEmail(contactEmail)) throw new HttpError(400, "请填写正确的联系邮箱");
+  const contactPhone = cleanProductText(b.contactPhone, 20);
+  if (contactPhone && !/^[0-9+\-\s()]{5,20}$/.test(contactPhone)) throw new HttpError(400, "手机号格式不正确");
+  const contactWechat = cleanProductText(b.contactWechat, 40);
+  if (!contactPhone && !contactWechat) throw new HttpError(400, "手机号和微信号至少填写一项，便于结算联系");
+  const channel = cleanProductText(b.channel, 200);
+  const alipayAccount = cleanProductText(b.alipayAccount, 60);
+  if (alipayAccount.length < 2) throw new HttpError(400, "请填写支付宝账号");
+  const alipayName = cleanProductText(b.alipayName, 30);
+  if (!alipayName) throw new HttpError(400, "请填写支付宝收款人姓名");
+  const qrRaw = b.alipayQr == null ? "" : String(b.alipayQr).trim();
+  const alipayQr = qrRaw ? validateImageUrl(qrRaw, "收款二维码") : "";
+  return { realName, contactEmail, contactPhone, contactWechat, channel, alipayAccount, alipayName, alipayQr };
+}
+
+function advocateProfileView(p) {
+  const lv = advocateLevelOf(p.level);
+  const next = ADVOCATE_LEVELS.find((x) => x.level === lv.level + 1) || null;
+  return {
+    id: p.id,
+    code: p.code,
+    level: lv.level,
+    key: lv.key,
+    levelName: lv.name,
+    rate: lv.rate,
+    status: p.status,
+    realName: p.real_name || "",
+    contactEmail: p.contact_email || "",
+    contactPhone: p.contact_phone || "",
+    contactWechat: p.contact_wechat || "",
+    channel: p.channel || "",
+    alipayAccount: p.alipay_account || "",
+    alipayName: p.alipay_name || "",
+    alipayQr: p.alipay_qr || "",
+    joinedAt: p.joined_at,
+    nextLevel: next ? { level: next.level, name: next.name, rate: next.rate, threshold: next.threshold } : null,
+  };
+}
+
+async function loadAdvocatePayload(env, userId) {
+  const profile = await env.DB.prepare("SELECT * FROM advocate_profiles WHERE user_id = ?").bind(userId).first();
+  if (!profile) return { joined: false, levels: advocateLevelsView() };
+  if (profile.status === "active") profile.level = await syncAdvocateLevel(env, profile);
+  const [referralsRes, commissionsRes, settlementsRes, cnt, sums] = await Promise.all([
+    env.DB.prepare(
+      `SELECT r.created_at AS created_at, u.email AS email, u.nickname AS nickname,
+         EXISTS (SELECT 1 FROM orders o WHERE o.user_id = r.invited_user_id AND o.status = 'paid') AS effective
+       FROM advocate_referrals r JOIN users u ON u.id = r.invited_user_id
+       WHERE r.inviter_id = ? ORDER BY r.created_at DESC, r.id DESC LIMIT 200`,
+    )
+      .bind(profile.id)
+      .all(),
+    env.DB.prepare(
+      `SELECT c.*, u.email AS buyer_email, u.nickname AS buyer_nickname
+       FROM advocate_commissions c LEFT JOIN users u ON u.id = c.buyer_id
+       WHERE c.inviter_id = ? ORDER BY c.created_at DESC, c.id DESC LIMIT 200`,
+    )
+      .bind(profile.id)
+      .all(),
+    env.DB.prepare("SELECT * FROM advocate_settlements WHERE inviter_id = ? ORDER BY month DESC, id DESC LIMIT 36").bind(profile.id).all(),
+    env.DB.prepare(
+      `SELECT COUNT(*) AS invited,
+         COALESCE(SUM(CASE WHEN EXISTS (SELECT 1 FROM orders o WHERE o.user_id = r.invited_user_id AND o.status = 'paid') THEN 1 ELSE 0 END), 0) AS effective
+       FROM advocate_referrals r WHERE r.inviter_id = ?`,
+    )
+      .bind(profile.id)
+      .first(),
+    env.DB.prepare(
+      `SELECT COALESCE(SUM(CASE WHEN status = 'pending' THEN amount ELSE 0 END), 0) AS pending,
+         COALESCE(SUM(CASE WHEN status = 'settled' THEN amount ELSE 0 END), 0) AS settled
+       FROM advocate_commissions WHERE inviter_id = ?`,
+    )
+      .bind(profile.id)
+      .first(),
+  ]);
+  return {
+    joined: true,
+    levels: advocateLevelsView(),
+    profile: advocateProfileView(profile),
+    stats: {
+      invited: Number((cnt && cnt.invited) || 0),
+      effective: Number((cnt && cnt.effective) || 0),
+      pendingCents: Number((sums && sums.pending) || 0),
+      settledCents: Number((sums && sums.settled) || 0),
+    },
+    referrals: (referralsRes.results || []).map((r) => ({
+      user: advocateBuyerLabel({ email: r.email, nickname: r.nickname }),
+      joinedAt: r.created_at,
+      effective: !!r.effective,
+    })),
+    commissions: (commissionsRes.results || []).map((c) => ({
+      id: c.id,
+      time: c.created_at,
+      buyer: advocateBuyerLabel({ email: c.buyer_email, nickname: c.buyer_nickname }),
+      kind: c.kind,
+      orderName: c.order_name || "",
+      orderAmountCents: c.order_amount || 0,
+      rate: c.rate || 0,
+      amountCents: c.amount || 0,
+      status: c.status,
+      note: c.note || "",
+    })),
+    settlements: (settlementsRes.results || []).map((s) => ({
+      id: s.id,
+      month: s.month,
+      amountCents: s.amount || 0,
+      orderCount: s.order_count || 0,
+      status: s.status,
+      paidAt: s.paid_at || null,
+      note: s.note || "",
+      createdAt: s.created_at,
+    })),
+  };
+}
+
+async function advocateDashboard(request, env) {
+  const { user } = await requireAuth(request, env);
+  return await loadAdvocatePayload(env, user.id);
+}
+
+async function advocateCheckCode(env, url) {
+  const code = normalizeAdvocateCode(url.searchParams.get("code"));
+  if (!ADVOCATE_CODE_RE.test(code)) return { valid: false, code };
+  const p = await env.DB.prepare("SELECT id, status FROM advocate_profiles WHERE code = ?").bind(code).first();
+  return { valid: !!(p && p.status === "active"), code };
+}
+
+async function advocateJoin(request, env) {
+  const { user } = await requireAuth(request, env);
+  const exists = await env.DB.prepare("SELECT id FROM advocate_profiles WHERE user_id = ?").bind(user.id).first();
+  if (exists) throw new HttpError(409, "你已加入共创计划");
+  const body = await readJson(request);
+  const f = validateAdvocateFields(body);
+  const now = Date.now();
+  const code = await generateAdvocateCode(env);
+  await env.DB.prepare(
+    `INSERT INTO advocate_profiles (user_id, code, level, status, real_name, contact_email, contact_phone, contact_wechat, channel, alipay_account, alipay_name, alipay_qr, joined_at, updated_at)
+     VALUES (?, ?, 1, 'active', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+  )
+    .bind(user.id, code, f.realName, f.contactEmail, f.contactPhone, f.contactWechat, f.channel, f.alipayAccount, f.alipayName, f.alipayQr, now, now)
+    .run();
+  return await loadAdvocatePayload(env, user.id);
+}
+
+async function advocateUpdate(request, env) {
+  const { user } = await requireAuth(request, env);
+  const profile = await env.DB.prepare("SELECT * FROM advocate_profiles WHERE user_id = ?").bind(user.id).first();
+  if (!profile) throw new HttpError(404, "你尚未加入共创计划");
+  const body = await readJson(request);
+  const f = validateAdvocateFields(body);
+  await env.DB.prepare(
+    `UPDATE advocate_profiles SET real_name = ?, contact_email = ?, contact_phone = ?, contact_wechat = ?, channel = ?,
+       alipay_account = ?, alipay_name = ?, alipay_qr = ?, updated_at = ? WHERE id = ?`,
+  )
+    .bind(f.realName, f.contactEmail, f.contactPhone, f.contactWechat, f.channel, f.alipayAccount, f.alipayName, f.alipayQr, Date.now(), profile.id)
+    .run();
+  return await loadAdvocatePayload(env, user.id);
+}
+
+/* ---- 后台：共创计划管理 ---- */
+
+async function adminListAdvocates(env) {
+  const [profilesRes, refRes, commRes] = await Promise.all([
+    env.DB.prepare(
+      `SELECT p.*, u.email AS user_email, u.nickname AS user_nickname
+       FROM advocate_profiles p JOIN users u ON u.id = p.user_id ORDER BY p.id DESC`,
+    ).all(),
+    env.DB.prepare(
+      `SELECT r.inviter_id AS inviter_id, COUNT(*) AS invited,
+         COALESCE(SUM(CASE WHEN EXISTS (SELECT 1 FROM orders o WHERE o.user_id = r.invited_user_id AND o.status = 'paid') THEN 1 ELSE 0 END), 0) AS effective
+       FROM advocate_referrals r GROUP BY r.inviter_id`,
+    ).all(),
+    env.DB.prepare(
+      `SELECT inviter_id,
+         COALESCE(SUM(CASE WHEN status = 'pending' THEN amount ELSE 0 END), 0) AS pending,
+         COALESCE(SUM(CASE WHEN status = 'settled' THEN amount ELSE 0 END), 0) AS settled
+       FROM advocate_commissions GROUP BY inviter_id`,
+    ).all(),
+  ]);
+  const refMap = new Map((refRes.results || []).map((r) => [r.inviter_id, r]));
+  const commMap = new Map((commRes.results || []).map((r) => [r.inviter_id, r]));
+  const advocates = (profilesRes.results || []).map((p) => {
+    const lv = advocateLevelOf(p.level);
+    const ref = refMap.get(p.id) || {};
+    const cm = commMap.get(p.id) || {};
+    return {
+      id: p.id,
+      userId: p.user_id,
+      email: p.user_email,
+      nickname: p.user_nickname || "",
+      code: p.code,
+      level: lv.level,
+      levelKey: lv.key,
+      levelName: lv.name,
+      rate: lv.rate,
+      status: p.status,
+      realName: p.real_name || "",
+      contactEmail: p.contact_email || "",
+      contactPhone: p.contact_phone || "",
+      contactWechat: p.contact_wechat || "",
+      channel: p.channel || "",
+      alipayAccount: p.alipay_account || "",
+      alipayName: p.alipay_name || "",
+      alipayQr: p.alipay_qr || "",
+      adminNote: p.admin_note || "",
+      joinedAt: p.joined_at,
+      stats: {
+        invited: Number(ref.invited || 0),
+        effective: Number(ref.effective || 0),
+        pendingCents: Number(cm.pending || 0),
+        settledCents: Number(cm.settled || 0),
+      },
+    };
+  });
+  const summary = {
+    total: advocates.length,
+    active: advocates.filter((a) => a.status === "active").length,
+    effectiveUsers: advocates.reduce((s, a) => s + a.stats.effective, 0),
+    pendingCents: advocates.reduce((s, a) => s + a.stats.pendingCents, 0),
+    settledCents: advocates.reduce((s, a) => s + a.stats.settledCents, 0),
+  };
+  return { advocates, summary, levels: advocateLevelsView() };
+}
+
+async function adminListAdvocateCommissions(env) {
+  const res = await env.DB.prepare(
+    `SELECT c.*, p.code AS inviter_code, p.real_name AS inviter_name, iu.email AS inviter_email, iu.nickname AS inviter_nickname,
+       u.email AS buyer_email, u.nickname AS buyer_nickname
+     FROM advocate_commissions c
+     JOIN advocate_profiles p ON p.id = c.inviter_id
+     LEFT JOIN users iu ON iu.id = p.user_id
+     LEFT JOIN users u ON u.id = c.buyer_id
+     ORDER BY c.created_at DESC, c.id DESC LIMIT 300`,
+  ).all();
+  return {
+    commissions: (res.results || []).map((c) => ({
+      id: c.id,
+      time: c.created_at,
+      inviterId: c.inviter_id,
+      inviterName: c.inviter_name || "",
+      inviterEmail: c.inviter_email || "",
+      inviterNickname: c.inviter_nickname || "",
+      inviterCode: c.inviter_code || "",
+      buyer: advocateBuyerLabel({ email: c.buyer_email, nickname: c.buyer_nickname }),
+      kind: c.kind,
+      orderId: c.order_id || "",
+      orderName: c.order_name || "",
+      orderAmountCents: c.order_amount || 0,
+      rate: c.rate || 0,
+      amountCents: c.amount || 0,
+      status: c.status,
+      note: c.note || "",
+      settlementId: c.settlement_id || null,
+    })),
+  };
+}
+
+async function adminUpdateAdvocate(request, env, idParam) {
+  const id = Number(idParam) || 0;
+  const row = await env.DB.prepare("SELECT * FROM advocate_profiles WHERE id = ?").bind(id).first();
+  if (!row) throw new HttpError(404, "推广者不存在");
+  const body = await readJson(request);
+  const sets = [];
+  const vals = [];
+  if (body.level !== undefined) {
+    const lv = Number(body.level);
+    if (![1, 2, 3].includes(lv)) throw new HttpError(400, "等级不正确");
+    sets.push("level = ?");
+    vals.push(lv);
+  }
+  if (body.status !== undefined) {
+    if (!["active", "frozen", "revoked"].includes(body.status)) throw new HttpError(400, "状态不正确");
+    sets.push("status = ?");
+    vals.push(body.status);
+  }
+  if (body.adminNote !== undefined) {
+    sets.push("admin_note = ?");
+    vals.push(cleanProductText(body.adminNote, 500));
+  }
+  if (!sets.length) throw new HttpError(400, "没有需要更新的内容");
+  sets.push("updated_at = ?");
+  vals.push(Date.now(), id);
+  await env.DB.prepare(`UPDATE advocate_profiles SET ${sets.join(", ")} WHERE id = ?`).bind(...vals).run();
+  return { ok: true };
+}
+
+// 结算月归属：按北京时间自然月，返回 [月初 0 点, 次月月初 0 点) 的毫秒时间戳
+function advocateMonthRangeMs(month) {
+  const m = String(month || "").match(/^(\d{4})-(0[1-9]|1[0-2])$/);
+  if (!m) throw new HttpError(400, "月份格式应为 YYYY-MM");
+  const start = Date.UTC(Number(m[1]), Number(m[2]) - 1, 1) - 8 * 3600 * 1000;
+  const end = Date.UTC(Number(m[1]), Number(m[2]), 1) - 8 * 3600 * 1000;
+  return [start, end];
+}
+// 默认结算月份：上一个月（每月月底结算上个月佣金）
+function defaultSettlementMonth(now = Date.now()) {
+  const bj = new Date(now + 8 * 3600 * 1000);
+  const d = new Date(Date.UTC(bj.getUTCFullYear(), bj.getUTCMonth() - 1, 1));
+  return `${d.getUTCFullYear()}-${String(d.getUTCMonth() + 1).padStart(2, "0")}`;
+}
+
+async function adminAdvocateSettlements(env, url) {
+  const month = url.searchParams.get("month") || defaultSettlementMonth();
+  const [start, end] = advocateMonthRangeMs(month);
+  const [profilesRes, pendingRes, settleRes] = await Promise.all([
+    env.DB.prepare(
+      `SELECT p.*, u.email AS user_email, u.nickname AS user_nickname
+       FROM advocate_profiles p JOIN users u ON u.id = p.user_id ORDER BY p.id DESC`,
+    ).all(),
+    env.DB.prepare(
+      `SELECT inviter_id, COALESCE(SUM(amount), 0) AS amount,
+         COALESCE(SUM(CASE WHEN kind = 'order' THEN 1 ELSE 0 END), 0) AS order_count
+       FROM advocate_commissions WHERE status = 'pending' AND created_at >= ? AND created_at < ?
+       GROUP BY inviter_id`,
+    )
+      .bind(start, end)
+      .all(),
+    env.DB.prepare("SELECT * FROM advocate_settlements WHERE month = ?").bind(month).all(),
+  ]);
+  const pendingMap = new Map((pendingRes.results || []).map((r) => [r.inviter_id, r]));
+  const settleMap = new Map((settleRes.results || []).map((r) => [r.inviter_id, r]));
+  const items = [];
+  for (const p of profilesRes.results || []) {
+    const pend = pendingMap.get(p.id);
+    const st = settleMap.get(p.id);
+    const pendAmount = Number((pend && pend.amount) || 0);
+    if (!st && pendAmount <= 0) continue;
+    const lv = advocateLevelOf(p.level);
+    items.push({
+      advocateId: p.id,
+      code: p.code,
+      level: lv.level,
+      levelName: lv.name,
+      rate: lv.rate,
+      status: p.status,
+      realName: p.real_name || "",
+      email: p.user_email,
+      nickname: p.user_nickname || "",
+      alipayAccount: p.alipay_account || "",
+      alipayName: p.alipay_name || "",
+      alipayQr: p.alipay_qr || "",
+      pendingCents: st ? 0 : pendAmount,
+      pendingCount: st ? 0 : Number((pend && pend.order_count) || 0),
+      settlement: st
+        ? {
+            id: st.id,
+            amountCents: st.amount || 0,
+            orderCount: st.order_count || 0,
+            status: st.status,
+            paidAt: st.paid_at || null,
+            note: st.note || "",
+            createdAt: st.created_at,
+          }
+        : null,
+    });
+  }
+  const totals = {
+    pendingCents: items.reduce((s, x) => s + (x.settlement ? 0 : x.pendingCents), 0),
+    unpaidCents: items.reduce((s, x) => s + (x.settlement && x.settlement.status === "pending" ? x.settlement.amountCents : 0), 0),
+    paidCents: items.reduce((s, x) => s + (x.settlement && x.settlement.status === "paid" ? x.settlement.amountCents : 0), 0),
+  };
+  return { month, defaultMonth: defaultSettlementMonth(), items, totals };
+}
+
+async function adminCreateAdvocateSettlements(request, env) {
+  const body = await readJson(request);
+  const month = String(body.month || "");
+  const [start, end] = advocateMonthRangeMs(month);
+  let profiles;
+  if (body.advocateId) {
+    profiles = (await env.DB.prepare("SELECT * FROM advocate_profiles WHERE id = ?").bind(Number(body.advocateId) || 0).all()).results || [];
+  } else {
+    profiles = (await env.DB.prepare("SELECT * FROM advocate_profiles WHERE status = 'active'").all()).results || [];
+  }
+  const now = Date.now();
+  let created = 0;
+  let skipped = 0;
+  for (const p of profiles) {
+    // 冻结/取消资格期间不生成结算单；负净额（扣回大于新增）保留滚入下期
+    if (p.status !== "active") {
+      skipped++;
+      continue;
+    }
+    const ex = await env.DB.prepare("SELECT id FROM advocate_settlements WHERE inviter_id = ? AND month = ?").bind(p.id, month).first();
+    if (ex) {
+      skipped++;
+      continue;
+    }
+    const agg = await env.DB.prepare(
+      `SELECT COALESCE(SUM(amount), 0) AS amount,
+         COALESCE(SUM(CASE WHEN kind = 'order' THEN 1 ELSE 0 END), 0) AS order_count
+       FROM advocate_commissions WHERE inviter_id = ? AND status = 'pending' AND created_at >= ? AND created_at < ?`,
+    )
+      .bind(p.id, start, end)
+      .first();
+    const amount = Number((agg && agg.amount) || 0);
+    const count = Number((agg && agg.order_count) || 0);
+    if (amount <= 0) {
+      skipped++;
+      continue;
+    }
+    await env.DB.batch([
+      env.DB.prepare("INSERT INTO advocate_settlements (inviter_id, month, amount, order_count, status, created_at) VALUES (?, ?, ?, ?, 'pending', ?)").bind(
+        p.id,
+        month,
+        amount,
+        count,
+        now,
+      ),
+      env.DB.prepare(
+        `UPDATE advocate_commissions SET status = 'settled', settled_at = ?, updated_at = ?,
+           settlement_id = (SELECT id FROM advocate_settlements WHERE inviter_id = ? AND month = ?)
+         WHERE inviter_id = ? AND status = 'pending' AND created_at >= ? AND created_at < ?`,
+      ).bind(now, now, p.id, month, p.id, start, end),
+    ]);
+    created++;
+  }
+  return { ok: true, month, created, skipped };
+}
+
+async function adminAdvocateSettlementAction(request, env, idParam, action) {
+  const id = Number(idParam) || 0;
+  const row = await env.DB.prepare("SELECT * FROM advocate_settlements WHERE id = ?").bind(id).first();
+  if (!row) throw new HttpError(404, "结算单不存在");
+  const body = (await readJson(request)) || {};
+  const now = Date.now();
+  if (action === "pay") {
+    if (row.status === "paid") return { ok: true, alreadyPaid: true };
+    const note = cleanProductText(body.note, 200);
+    await env.DB.prepare("UPDATE advocate_settlements SET status = 'paid', paid_at = ?, note = ? WHERE id = ? AND status = 'pending'")
+      .bind(now, note || row.note || "", id)
+      .run();
+    return { ok: true };
+  }
+  if (action === "reopen") {
+    await env.DB.prepare("UPDATE advocate_settlements SET status = 'pending', paid_at = NULL WHERE id = ? AND status = 'paid'").bind(id).run();
+    return { ok: true };
+  }
+  throw new HttpError(400, "不支持的操作");
 }
 
 /* ---------------- 后台管理 ---------------- */
@@ -2762,4 +3391,4 @@ async function uploadAvatar(request, env) {
   return { avatar: url, url, size: bytes.byteLength, type: kind.mime, user: await loadMe(env, user.id) };
 }
 
-export const __test = { PLANS, allowedOrigin, adminUploadMedia, creatorItemsFromBody, creatorSubmissionView, creatorContactFromBody, creatorPointsFromBody, CREATOR_POINTS_MIN, CREATOR_POINTS_MAX, validateTemplateBody, validatePlatformFields, platformPresetView };
+export const __test = { PLANS, allowedOrigin, adminUploadMedia, creatorItemsFromBody, creatorSubmissionView, creatorContactFromBody, creatorPointsFromBody, CREATOR_POINTS_MIN, CREATOR_POINTS_MAX, validateTemplateBody, validatePlatformFields, platformPresetView, ADVOCATE_LEVELS, advocateLevelOf, validateAdvocateFields, recordAdvocateCommission, clawbackAdvocateCommission, syncAdvocateLevel, advocateMonthRangeMs, defaultSettlementMonth };
