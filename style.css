@@ -1242,3 +1242,6 @@ input.cr-reason-input:focus{border-color:var(--brand);box-shadow:0 0 0 4px rgba(
   .pay-price strong{font-size:30px}
   .pay-qr{width:200px;height:200px}
 }
+/* 图片重试多次仍失败时隐藏裂图图标（点击图片区域可重新加载） */
+img.img-failed{opacity:0}
+.collage:has(img.img-failed),.cover:has(img.img-failed),.gallery-viewport:has(img.img-failed){cursor:pointer}

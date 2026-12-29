@@ -5653,6 +5653,62 @@ async function boot() {
   }
 }
 
+/* ---------------- 图片加载失败自动重试 ---------------- */
+// 网络抖动时图片偶发加载失败（显示裂图），这里自动带重试标记重新请求最多 2 次；
+// 仍失败则隐藏裂图图标，点击该图片区域可手动重新加载
+const IMG_RETRY_MAX = 2;
+function imgRetrySrc(base, n) {
+  const clean = String(base || "").split(/[?&]_r=/)[0];
+  return clean + (clean.includes("?") ? "&" : "?") + "_r=" + n;
+}
+document.addEventListener(
+  "error",
+  (e) => {
+    const img = e.target;
+    if (!img || img.tagName !== "IMG") return;
+    const base = img.dataset.origSrc || (img.dataset.origSrc = img.getAttribute("src") || "");
+    if (!base || base.startsWith("data:")) return;
+    const n = Number(img.dataset.retry || 0);
+    if (n >= IMG_RETRY_MAX) {
+      img.classList.add("img-failed");
+      return;
+    }
+    img.dataset.retry = String(n + 1);
+    setTimeout(() => {
+      if (!img.isConnected) return;
+      img.src = imgRetrySrc(base, n + 1);
+    }, 700 * (n + 1));
+  },
+  true,
+);
+document.addEventListener(
+  "load",
+  (e) => {
+    const img = e.target;
+    if (!img || img.tagName !== "IMG") return;
+    if (img.classList.contains("img-failed")) img.classList.remove("img-failed");
+    img.dataset.retry = "0";
+  },
+  true,
+);
+document.addEventListener(
+  "click",
+  (e) => {
+    const box = e.target && e.target.closest ? e.target.closest(".collage, .cover, .gallery-viewport, .gallery-thumb, .detail-media") : null;
+    if (!box) return;
+    const bad = box.querySelectorAll("img.img-failed");
+    if (!bad.length) return;
+    e.preventDefault();
+    e.stopPropagation();
+    bad.forEach((img) => {
+      img.classList.remove("img-failed");
+      img.dataset.retry = "0";
+      img.src = imgRetrySrc(img.dataset.origSrc || img.getAttribute("src") || "", Date.now());
+    });
+  },
+  true,
+);
+
 addEventListener("hashchange", route);
 // 后台模板编辑：支持直接粘贴剪贴板图片作为封面（不拦截带纯文本的图文复制）
 document.addEventListener("paste", (e) => {
