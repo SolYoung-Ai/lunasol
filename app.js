@@ -172,7 +172,7 @@ function updateNav() {
   else if (seg[0] === "admin") key = "admin";
   else if (seg[0] === "about") key = "about";
   else if (seg[0] === "replace") key = "replace";
-  else if (seg[0] === "create") key = "templates"; // 上传模板页从模板库进入，归在模板库下
+  else if (seg[0] === "create") key = "create"; // 顶部导航「上传模板」
   document.querySelectorAll(".nav a[data-nav]").forEach((a) => {
     a.classList.toggle("active", a.dataset.nav === key);
   });
@@ -633,7 +633,6 @@ function category(id, q, sort, tagParam) {
         <input type="hidden" id="cat-tag" value="${esc(tagQ)}">
         <button class="btn btn-dark btn-sm" type="submit">搜索</button>
       </form>
-      <a class="btn btn-primary btn-sm cat-upload-entry" href="#/create" title="上传整组模板，审核通过可得 50–100 积分">${ico("upload")} 上传模板</a>
     </div>
   </div>
   ${cats(id)}
