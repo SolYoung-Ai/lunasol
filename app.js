@@ -134,6 +134,7 @@ async function api(path, opts = {}) {
   if (!res.ok) {
     const err = new Error((data && data.error) || `请求失败（${res.status}）`);
     err.status = res.status;
+    err.data = data || null;
     throw err;
   }
   return data;
@@ -411,7 +412,18 @@ function statusBadge(s) {
     ? '<span class="status status-paid">已支付</span>'
     : s === "closed"
       ? '<span class="status status-closed">已关闭</span>'
-      : '<span class="status status-pending">待支付</span>';
+      : s === "refunded"
+        ? '<span class="status status-closed">已退款</span>'
+        : '<span class="status status-pending">待支付</span>';
+}
+// 方案价格以服务端下发（一人付 /product 或站内兜底方案）为准，页面文案不再写死价格
+function foreverPriceLabel() {
+  const p = (state.catalog.plans || []).find((x) => x.forever);
+  return p && p.price != null ? `${p.price} 元` : "";
+}
+function pointsPlanSummary() {
+  const packs = (state.catalog.plans || []).filter((x) => !x.forever);
+  return packs.length ? packs.map((x) => `${x.price} 元 = ${x.points} 积分`).join("、") : "以定价页展示为准";
 }
 function catHref(id, params = {}) {
   const sp = new URLSearchParams();
@@ -464,7 +476,7 @@ function home() {
     <div class="hero-points">
       <span>${ico("check")} ${totalTpl} 个模板持续更新</span>
       <span>${ico("check")} 按组定价，积分解锁整组提示词</span>
-      <span>${ico("check")} 299 元永久订阅全站</span>
+      <span>${ico("check")} ${foreverPriceLabel() || "一次买断"}永久订阅全站</span>
     </div>
   </section>
   ${aiMarqueeHtml()}
@@ -481,7 +493,7 @@ function home() {
     ${pricingHtml()}
   </section>
   <section class="cta-band">
-    <div><h3>299 元永久解锁全站提示词</h3><p>一次开通，全站模板全部可用，并覆盖后续新增内容</p></div>
+    <div><h3>${foreverPriceLabel() || ""}永久解锁全站提示词</h3><p>一次开通，全站模板全部可用，并覆盖后续新增内容</p></div>
     <a class="btn btn-light btn-lg" href="#/pricing">查看方案 ${ico("arrow")}</a>
   </section>
   <section class="faq">${faqHtml()}</section>`;
@@ -511,9 +523,9 @@ function pricingHtml() {
 }
 function faqHtml() {
   return `<h2>常见问题</h2>
-    <div class="faq-item"><h3>积分怎么获得？</h3><p>购买积分包后自动到账：10 元 = 100 积分、30 元 = 350 积分、50 元 = 600 积分。每个模板按所含图片与提示词数量单独定价（标价见模板详情页），解锁时按该标价扣除积分。</p></div>
+    <div class="faq-item"><h3>积分怎么获得？</h3><p>购买积分包后自动到账：${esc(pointsPlanSummary())}。每个模板按所含图片与提示词数量单独定价（标价见模板详情页），解锁时按该标价扣除积分。</p></div>
     <div class="faq-item"><h3>解锁模板后有效期多久？</h3><p>单模板解锁后永久可见，可反复查看并一键复制中英文提示词。</p></div>
-    <div class="faq-item"><h3>永久订阅和积分包有什么区别？</h3><p>永久订阅 299 元一次开通，解锁全站全部提示词并覆盖后续新增；积分包按需购买，用于单独解锁模板。</p></div>`;
+    <div class="faq-item"><h3>永久订阅和积分包有什么区别？</h3><p>永久订阅 ${esc(foreverPriceLabel())}一次开通，解锁全站全部提示词并覆盖后续新增；积分包按需购买，用于单独解锁模板。</p></div>`;
 }
 function pricingPage() {
   setTitle("定价");
@@ -1141,7 +1153,7 @@ function promptStageHtml(t, idx) {
     </div>
     <div class="lock-actions">
       <button class="btn btn-primary btn-lg" onclick="unlock(${t.id})">${u ? `${ico("unlock")} 用积分解锁` : `${ico("user")} 登录后解锁`}</button>
-      <a class="btn btn-ghost btn-lg" href="#/pricing">299 元永久订阅</a>
+      <a class="btn btn-ghost btn-lg" href="#/pricing">${foreverPriceLabel() ? `${esc(foreverPriceLabel())}永久订阅` : "永久订阅"}</a>
     </div>
     <p class="muted small">${
       u ? `当前积分 ${u.points}${u.forever ? " · 永久会员" : ""}，解锁后永久可见` : "登录后即可用积分或开通永久订阅解锁"
@@ -1479,21 +1491,53 @@ async function unlock(id) {
   } catch (e) {
     if (e.status === 401) return goLogin("#/template/" + id);
     if (e.status === 402) {
-      toast("积分不足，先充值", "warn");
+      const d = (e.data && e.data.code === "INSUFFICIENT_POINTS" && e.data) || null;
+      toast(d && d.shortfall > 0 ? `积分不足，还差 ${d.shortfall} 积分，请先购买积分包` : "积分不足，请先购买积分包", "warn");
       return (location.hash = "#/pricing");
     }
     toast(e.message, "err");
   }
 }
+const PENDING_BUY_KEY = "lunasol_pending_buy_v1";
+function readPendingBuy(planId) {
+  try {
+    const p = JSON.parse(localStorage.getItem(PENDING_BUY_KEY) || "null");
+    if (!p || p.planId !== planId || !p.orderId) return "";
+    if (Date.now() - Number(p.ts || 0) > 30 * 60 * 1000) return "";
+    return String(p.orderId);
+  } catch {
+    return "";
+  }
+}
+function savePendingBuy(planId, orderId) {
+  try {
+    if (orderId) localStorage.setItem(PENDING_BUY_KEY, JSON.stringify({ planId, orderId, ts: Date.now() }));
+    else localStorage.removeItem(PENDING_BUY_KEY);
+  } catch {
+    /* 忽略隐私模式写入失败 */
+  }
+}
 async function buy(pid) {
   if (!state.user) return goLogin("#/pricing");
   const channel = /Mobi|Android|iPhone|iPad/i.test(navigator.userAgent) ? "wap" : "page";
+  const plan = (state.catalog.plans || []).find((p) => p.id === pid) || {};
+  const isOpcpay = plan.provider === "opcpay";
+  const resume = isOpcpay ? readPendingBuy(pid) : "";
   try {
-    const r = await api("/api/orders", { method: "POST", body: { planId: pid, channel } });
+    const body = isOpcpay ? { planId: pid, ...(resume ? { orderId: resume } : {}) } : { planId: pid, channel };
+    const r = await api("/api/orders", { method: "POST", body });
+    if (r.alreadyPaid) {
+      savePendingBuy(pid, "");
+      toast("订单已支付，请刷新查看", "ok");
+      return route();
+    }
+    if (isOpcpay && r.orderId) savePendingBuy(pid, r.orderId);
     toast("正在跳转支付宝…", "info");
-    location.href = r.payUrl;
+    if (r.payUrl) location.href = r.payUrl;
   } catch (e) {
     if (e.status === 401) return goLogin("#/pricing");
+    // 一人付购买入口超时/未知：保留原订单号，下次点击用同一编号与参数重试（不重新开单）
+    if (isOpcpay && e.data && e.data.orderId) savePendingBuy(pid, e.data.orderId);
     toast(e.message, "err");
   }
 }
@@ -2167,33 +2211,44 @@ async function saveAccountProfile(e) {
 
 function startOrderPoll(id) {
   let tries = 0;
+  let maxTries = 12;
+  const before = state.user ? { points: Number(state.user.points) || 0, forever: !!state.user.forever } : null;
   const tick = async () => {
     tries++;
     try {
       const o = await api("/api/orders/" + encodeURIComponent(id));
+      if (o.provider === "opcpay") {
+        maxTries = 60; // 一人付支付状态由后台验签更新，给足确认时间（服务端 ≥15 秒才刷新一次）
+        const el = $("#order-status");
+        if (el && o.txStatus && o.txStatus !== "PAID") el.textContent = "已收到支付结果，正在等待支付宝确认…";
+      }
       if (o.status === "paid") {
         clearInterval(state.pollTimer);
+        savePendingBuy("", "");
         const r = await api("/api/me");
         state.user = r.user;
         authbar();
-        toast("支付成功，已到账", "ok");
+        const after = { points: Number(r.user.points) || 0, forever: !!r.user.forever };
+        const credited = !before || after.forever !== before.forever || after.points > before.points;
+        toast(credited ? "支付成功，已到账" : "支付成功，权益同步中，请稍后刷新查看", credited ? "ok" : "info");
         if (location.hash.startsWith("#/me")) location.hash = "#/me";
         else route();
         return;
       }
-      if (o.status === "closed") {
+      if (o.status === "closed" || o.status === "refunded") {
         clearInterval(state.pollTimer);
+        savePendingBuy("", "");
         const el = $("#order-status");
-        if (el) el.textContent = "订单已关闭，如有疑问请联系客服";
+        if (el) el.textContent = o.status === "refunded" ? "该订单已退款，如有疑问请联系客服" : "订单已关闭，如有疑问请联系客服";
         return;
       }
-      if (tries >= 12) {
+      if (tries >= maxTries) {
         clearInterval(state.pollTimer);
         const el = $("#order-status");
         if (el) el.textContent = "支付结果确认中，请稍后刷新页面查看";
       }
     } catch {
-      if (tries >= 12) clearInterval(state.pollTimer);
+      if (tries >= maxTries) clearInterval(state.pollTimer);
     }
   };
   state.pollTimer = setInterval(tick, 1500);
@@ -3710,9 +3765,9 @@ const LEGAL_PAGES = {
       {
         h: "三、积分与永久订阅",
         list: [
-          "积分包：10 元 = 100 积分、30 元 = 350 积分、50 元 = 600 积分，到账后可用于解锁模板。",
+          "积分包：档位与价格以站内「定价」页面展示为准，到账后可用于解锁模板。",
           "每个模板按所含图片与提示词数量单独设置解锁所需积分（标价见模板详情页），解锁时按该模板标价扣除；单个模板（整组提示词）解锁后长期可见。",
-          "永久订阅：299 元一次开通，解锁全站现有模板及后续新增模板，长期有效。",
+          "永久订阅：价格以站内「定价」页面展示为准，一次开通后解锁全站现有模板及后续新增模板，长期有效。",
           "积分仅限在本平台内使用，不可提现、不可转让、不可兑换现金。",
           "订单支付通过支付宝完成，支付结果以支付宝异步通知及本平台到账记录为准；未支付订单超过支付页面有效期后将无法继续支付，可重新下单。",
         ],
@@ -3895,7 +3950,7 @@ const ABOUT_PAGE = {
         "只做中国电商设计场景：主图、详情页、海报、包装与产品精修，按淘宝、拼多多、小红书的常用尺寸、节日节点和中文卖点排版来做。",
         "卖整组，不卖单条词：一组图配一条中文和英文提示词，附参数建议与使用技巧，品牌位与卖点位置写清楚，把产品信息替换成你的再生成。",
         "宁缺毋滥，亲自验证：每套上架前都由我们自己跑图、复核，写明实测模型、版本与失败边界；分类不追数量，只留真正测过、真的能用的。",
-        "低门槛，买断不订阅：单套只需几元，299 元永久解锁全站；不按月订阅，也不为生成次数焦虑。",
+        "低门槛，买断不订阅：单套只需几元，一次买断即可永久解锁全站；不按月订阅，也不为生成次数焦虑。",
       ],
     },
     {

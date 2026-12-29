@@ -8,9 +8,13 @@
     "deploy": "wrangler deploy",
     "db:migrate": "wrangler d1 migrations apply lunasol-db --remote",
     "db:migrate:local": "wrangler d1 migrations apply lunasol-db --local",
-    "test": "node --test"
+    "test": "node --test",
+    "opcpay:inspect": "node --env-file=.dev.vars scripts/opcpay-inspect.mjs"
   },
   "devDependencies": {
     "wrangler": "^4.154.0"
+  },
+  "dependencies": {
+    "opcpay": "^0.3.5"
   }
 }

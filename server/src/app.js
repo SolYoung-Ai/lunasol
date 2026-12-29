@@ -16,6 +16,20 @@ import { verifyAlipayNotifySign, buildAlipayPayUrl, alipayConfigured } from "./a
 import { MAX_MEDIA_BYTES, sniffImageType, isValidMediaKey, buildMediaKey, buildAvatarKey } from "./media.js";
 import { parseTags, normalizeTags, tagsToDb } from "./tags.js";
 import { hashPassword, verifyPassword, validatePassword, DUMMY_PASSWORD_HASH } from "./password.js";
+import {
+  OpcpayError,
+  opcpayKeys,
+  opcpayCapabilitiesCached,
+  opcpayProductCached,
+  opcpayAccess,
+  opcpayPurchase,
+  opcpayConsume,
+  opcpayConsumption,
+  opcpayTransactionQuery,
+  opcpayUserId,
+  plansFromOpcpay,
+  isConfirmedConsume,
+} from "./opcpay.js";
 
 const SESSION_TTL_MS = 30 * 24 * 3600 * 1000;
 const CODE_TTL_MS = 10 * 60 * 1000;
@@ -30,9 +44,10 @@ const ORDER_WINDOW_MS = 10 * 60 * 1000;
 const ORDER_WINDOW_LIMIT = 10;
 
 class HttpError extends Error {
-  constructor(status, message) {
+  constructor(status, message, details = null) {
     super(message);
     this.status = status;
+    this.details = details && typeof details === "object" ? details : null;
   }
 }
 
@@ -230,7 +245,10 @@ export async function handleRequest(request, env) {
 
     throw new HttpError(404, "接口不存在");
   } catch (e) {
-    if (e instanceof HttpError) return json(e.debug ? { error: e.message, debug: e.debug } : { error: e.message }, e.status);
+    if (e instanceof HttpError) {
+      const extra = { ...(e.details || {}), ...(e.debug ? { debug: e.debug } : {}), error: e.message };
+      return json(extra, e.status);
+    }
     console.error("[lunasol] unhandled error", (e && e.stack) || e);
     return json({ error: "服务器繁忙，请稍后重试" }, 500);
   }
@@ -304,9 +322,36 @@ async function getCatalog(env) {
       favs: fav_count || 0,
       catName: t.catName || "",
     })),
-    plans: publicPlans(),
+    plans: await getPublicPlans(env),
     platforms: (plats.results || []).map((r) => platformPresetView(r, false)),
   };
+}
+
+// 定价方案：一人付配置并启用时以 /product 返回的真实档位为准；未配置时回退站内静态方案（旧支付宝通道）
+async function getPublicPlans(env) {
+  if (!opcpayKeys(env).any) return publicPlans();
+  try {
+    const keys = opcpayKeys(env);
+    const [pointsProduct, foreverProduct] = await Promise.all([
+      keys.points ? opcpayProductCached(env, "points").catch(() => null) : Promise.resolve(null),
+      keys.forever ? opcpayProductCached(env, "forever").catch(() => null) : Promise.resolve(null),
+    ]);
+    const plans = plansFromOpcpay(pointsProduct, foreverProduct);
+    if (plans.length) return plans;
+  } catch (e) {
+    console.error("[lunasol] opcpay product load failed", (e && e.code) || (e && e.message) || e);
+  }
+  return publicPlans();
+}
+
+// 单次下单只接受当前在售方案里的 planId，价格/积分/SKU 均以服务端结果为准
+async function resolveSellPlan(env, planId) {
+  const id = String(planId || "");
+  if (!id) return null;
+  const plans = await getPublicPlans(env);
+  const hit = plans.find((p) => p.id === id);
+  if (hit) return { ...hit, provider: hit.provider === "opcpay" ? "opcpay" : "alipay" };
+  return null;
 }
 
 async function getTemplate(request, env, idParam) {
@@ -378,7 +423,7 @@ async function unlockTemplate(request, env, idParam) {
   const { user } = await requireAuth(request, env);
   const id = Number(idParam);
   if (!Number.isInteger(id) || id <= 0) throw new HttpError(404, "模板不存在");
-  const t = await env.DB.prepare("SELECT id, points FROM templates WHERE id = ?").bind(id).first();
+  const t = await env.DB.prepare("SELECT id, title, points FROM templates WHERE id = ?").bind(id).first();
   if (!t) throw new HttpError(404, "模板不存在");
   const price = Number(t.points);
   if (!Number.isInteger(price) || price < 1) throw new HttpError(400, "该模板尚未设置积分价格，请联系客服");
@@ -393,30 +438,221 @@ async function unlockTemplate(request, env, idParam) {
   const fresh = await env.DB.prepare("SELECT points, forever FROM users WHERE id = ?").bind(user.id).first();
   if (!fresh) throw new HttpError(401, "请先登录");
   if (fresh.forever) return { ok: true, already: true, user: await loadMe(env, user.id) };
-  if (fresh.points < price) throw new HttpError(402, "积分不足，请先充值");
 
-  const now = Date.now();
-  const results = await env.DB.batch([
-    env.DB.prepare(
-      `UPDATE users SET points = points - ?, updated_at = ?
-       WHERE id = ? AND forever = 0 AND points >= ?
-         AND NOT EXISTS (SELECT 1 FROM unlocks WHERE user_id = ? AND template_id = ?)`,
-    ).bind(price, now, user.id, price, user.id, id),
-    env.DB.prepare(
-      "INSERT OR IGNORE INTO unlocks (user_id, template_id, created_at) SELECT ?, ?, ? WHERE changes() > 0",
-    ).bind(user.id, id, now),
-  ]);
-  const changed = results[0] && results[0].meta ? results[0].meta.changes : 0;
-  if (!changed) {
+  // 站内积分（共创奖励 / 历史积分）足够时走原有扣减路径，保持不变
+  if (fresh.points >= price) {
+    const now = Date.now();
+    const results = await env.DB.batch([
+      env.DB.prepare(
+        `UPDATE users SET points = points - ?, updated_at = ?
+         WHERE id = ? AND forever = 0 AND points >= ?
+           AND NOT EXISTS (SELECT 1 FROM unlocks WHERE user_id = ? AND template_id = ?)`,
+      ).bind(price, now, user.id, price, user.id, id),
+      env.DB.prepare(
+        "INSERT OR IGNORE INTO unlocks (user_id, template_id, created_at) SELECT ?, ?, ? WHERE changes() > 0",
+      ).bind(user.id, id, now),
+    ]);
+    const changed = results[0] && results[0].meta ? results[0].meta.changes : 0;
+    if (changed) return { ok: true, user: await loadMe(env, user.id) };
     const after = await env.DB.prepare("SELECT points, forever FROM users WHERE id = ?").bind(user.id).first();
     const again = await env.DB.prepare("SELECT 1 AS x FROM unlocks WHERE user_id = ? AND template_id = ?")
       .bind(user.id, id)
       .first();
     if (again || (after && after.forever)) return { ok: true, already: true, user: await loadMe(env, user.id) };
-    if (after && after.points < price) throw new HttpError(402, "积分不足，请先充值");
-    throw new HttpError(409, "解锁失败，请重试");
+    // 并发导致站内积分不足：转用一人付积分核销
+    return unlockWithOpcpay(env, user.id, t, price, Number(after && after.points) || 0);
   }
-  return { ok: true, user: await loadMe(env, user.id) };
+  // 站内积分不足：站内积分先抵扣一部分，剩余通过一人付积分核销（余额不足时返回 402 引导购买）
+  return unlockWithOpcpay(env, user.id, t, price, Number(fresh.points) || 0);
+}
+
+function unlockInsufficient(price, localPoints, extra = {}) {
+  const local = Math.max(0, Number(localPoints) || 0);
+  const remaining = extra && extra.remaining != null && Number.isFinite(Number(extra.remaining)) ? Math.max(0, Number(extra.remaining)) : 0;
+  const have = local + remaining;
+  const shortfall = Math.max(0, price - have);
+  return new HttpError(
+    402,
+    `积分不足：解锁需要 ${price} 积分，当前可用 ${have} 积分${shortfall > 0 ? `，还差 ${shortfall} 积分` : ""}`,
+    { code: "INSUFFICIENT_POINTS", need: price, have, shortfall, pointsLocal: local, pointsOpcpay: remaining, channel: "points" },
+  );
+}
+
+async function markConsumeFailed(env, rowId) {
+  await env.DB.prepare("UPDATE opcpay_consumptions SET status = 'failed', delivery_status = 'failed', updated_at = ? WHERE id = ?")
+    .bind(Date.now(), rowId)
+    .run();
+}
+
+async function markConsumeUnknown(env, rowId) {
+  await env.DB.prepare(
+    "UPDATE opcpay_consumptions SET status = 'unknown', updated_at = ? WHERE id = ? AND status NOT IN ('succeeded')",
+  )
+    .bind(Date.now(), rowId)
+    .run();
+}
+
+// 核销已确认：把「核销回执」与「解锁交付 + 站内积分抵扣」放在同一批 D1 语句里提交（幂等，可安全重试）
+async function completeOpcpayUnlock(env, row, res) {
+  const now = Date.now();
+  const remaining = res && Number.isFinite(Number(res.remaining)) ? Number(res.remaining) : null;
+  const orderId = String((res && res.consume_order_id) || row.consume_order_id || "").slice(0, 64);
+  const localPart = Math.max(0, Number(row.local_points) || 0);
+  await env.DB.batch([
+    env.DB.prepare(
+      "UPDATE opcpay_consumptions SET status = 'succeeded', confirmed = 1, consume_order_id = ?, remaining_after = COALESCE(?, remaining_after), updated_at = ? WHERE id = ?",
+    ).bind(orderId, remaining, now, row.id),
+    env.DB.prepare(
+      "INSERT OR IGNORE INTO unlocks (user_id, template_id, created_at) SELECT ?, ?, ? WHERE EXISTS (SELECT 1 FROM opcpay_consumptions WHERE id = ? AND status = 'succeeded' AND confirmed = 1)",
+    ).bind(row.user_id, row.template_id, now, row.id),
+    // 仅在尚未交付（delivery_status='pending'）时扣减站内积分部分，并发/重复补交付不会二次扣减
+    env.DB.prepare(
+      "UPDATE users SET points = CASE WHEN points >= ? THEN points - ? ELSE 0 END, updated_at = ? WHERE id = ? AND EXISTS (SELECT 1 FROM opcpay_consumptions WHERE id = ? AND status = 'succeeded' AND confirmed = 1 AND delivery_status = 'pending')",
+    ).bind(localPart, localPart, now, row.user_id, row.id),
+    env.DB.prepare(
+      "UPDATE opcpay_consumptions SET delivery_status = 'delivered', updated_at = ? WHERE id = ? AND status = 'succeeded' AND EXISTS (SELECT 1 FROM unlocks WHERE user_id = ? AND template_id = ?)",
+    ).bind(now, row.id, row.user_id, row.template_id),
+  ]);
+}
+
+async function handleOpcpayConsumeResult(env, userId, t, price, localPoints, row, res) {
+  // 只在 SUCCEEDED + confirmed=true + 请求号/数量/单位一致时确认核销并交付
+  if (isConfirmedConsume(res, row)) {
+    await completeOpcpayUnlock(env, row, res);
+    return { ok: true, user: await loadMe(env, userId) };
+  }
+  if (res && res.status === "FAILED" && res.confirmed === true) {
+    await markConsumeFailed(env, row.id);
+    const text = `${res.message || ""} ${res.reason_code || ""}`;
+    if (/余额|不足|额度|quota|insufficient/i.test(text)) throw unlockInsufficient(price, localPoints, {});
+    throw new HttpError(502, "解锁扣减失败，请稍后重试");
+  }
+  // PROCESSING / UNKNOWN / 回执字段不一致：不交付，保留原编号待后续恢复
+  await markConsumeUnknown(env, row.id);
+  throw new HttpError(409, "扣减结果确认中，请稍后重试", { code: "CONSUME_PENDING" });
+}
+
+// 已有核销意图的恢复：先用原编号查询，再用同编号 + 原参数恢复 consume；不换号重新扣
+async function recoverOpcpayUnlock(env, userId, t, price, localPoints, prev, key) {
+  const opUser = opcpayUserId(userId);
+  if (prev.status === "succeeded") {
+    await completeOpcpayUnlock(env, prev, null);
+    return { ok: true, user: await loadMe(env, userId) };
+  }
+  let cons = null;
+  try {
+    cons = await opcpayConsumption(env, key, opUser, prev.idempotency_key);
+  } catch {
+    cons = null;
+  }
+  if (cons && isConfirmedConsume(cons, prev)) {
+    return handleOpcpayConsumeResult(env, userId, t, price, localPoints, prev, cons);
+  }
+  if (cons && cons.status === "FAILED" && cons.confirmed === true) {
+    await markConsumeFailed(env, prev.id);
+    return null; // 明确失败才允许用户开启新一次核销
+  }
+  try {
+    const retry = await opcpayConsume(env, key, {
+      user_id: opUser,
+      idempotency_key: prev.idempotency_key,
+      amount: prev.amount,
+      reason: prev.reason,
+    });
+    return handleOpcpayConsumeResult(env, userId, t, price, localPoints, prev, retry);
+  } catch (e) {
+    if (e instanceof OpcpayError && e.status >= 400 && e.status < 500 && e.status !== 429) {
+      await markConsumeFailed(env, prev.id);
+      return null;
+    }
+    await markConsumeUnknown(env, prev.id);
+    throw new HttpError(409, "扣减结果确认中，请稍后重试", { code: "CONSUME_PENDING" });
+  }
+}
+
+async function unlockWithOpcpay(env, userId, t, price, localPoints) {
+  const keys = opcpayKeys(env);
+  if (!keys.points) throw unlockInsufficient(price, localPoints, {});
+  const opUser = opcpayUserId(userId);
+  const now = Date.now();
+  const prev = await env.DB.prepare(
+    "SELECT * FROM opcpay_consumptions WHERE user_id = ? AND action = 'unlock' AND template_id = ? ORDER BY id DESC LIMIT 1",
+  )
+    .bind(userId, t.id)
+    .first();
+  if (prev && (prev.status === "succeeded" || prev.status === "pending" || prev.status === "unknown")) {
+    const resumed = await recoverOpcpayUnlock(env, userId, t, price, localPoints, prev, keys.points);
+    if (resumed) return resumed;
+    // 上一次核销已明确失败：允许新开一次；若仍有并发进行中的记录，下面的唯一索引会拦住
+  }
+  // 站内积分先抵一部分，剩余从支付宝管理的积分扣
+  const localPart = Math.max(0, Math.min(Number(localPoints) || 0, price));
+  const ocAmount = price - localPart;
+  if (ocAmount <= 0) throw new HttpError(409, "解锁失败，请重试");
+  let access = null;
+  try {
+    access = await opcpayAccess(env, keys.points, opUser, ocAmount);
+  } catch (e) {
+    throw new HttpError(503, "支付服务暂时不可用，请稍后重试", { code: "OPCPAY_UNAVAILABLE" });
+  }
+  if (!(access && access.access_granted === true && access.requires_consumption !== false)) {
+    throw unlockInsufficient(price, localPoints, { remaining: access && access.remaining });
+  }
+  const idem =
+    "lsu-" + userId + "-t" + t.id + "-" + now.toString(36) + "-" + randomToken(3).replace(/[^A-Za-z0-9]/g, "").slice(0, 4);
+  const reason = ("解锁模板：" + String(t.title || t.id)).slice(0, 120);
+  let row = null;
+  try {
+    const ins = await env.DB.prepare(
+      "INSERT INTO opcpay_consumptions (idempotency_key, user_id, action, template_id, amount, local_points, total_price, reason, status, quota_unit, created_at, updated_at) VALUES (?, ?, 'unlock', ?, ?, ?, ?, ?, 'pending', 'POINT', ?, ?)",
+    )
+      .bind(idem, userId, t.id, ocAmount, localPart, price, reason, now, now)
+      .run();
+    row = {
+      id: ins && ins.meta ? ins.meta.last_row_id : 0,
+      idempotency_key: idem,
+      user_id: userId,
+      action: "unlock",
+      template_id: t.id,
+      amount: ocAmount,
+      local_points: localPart,
+      total_price: price,
+      reason,
+      status: "pending",
+      quota_unit: "POINT",
+      delivery_status: "pending",
+    };
+    if (!row.id) {
+      const got = await env.DB.prepare("SELECT * FROM opcpay_consumptions WHERE idempotency_key = ?").bind(idem).first();
+      if (got) row = got;
+    }
+  } catch (e) {
+    // 并发请求已创建进行中的核销意图：恢复那一条，绝不新开编号
+    const active = await env.DB.prepare(
+      "SELECT * FROM opcpay_consumptions WHERE user_id = ? AND action = 'unlock' AND template_id = ? AND status IN ('pending','unknown') ORDER BY id DESC LIMIT 1",
+    )
+      .bind(userId, t.id)
+      .first();
+    if (active) {
+      const resumed = await recoverOpcpayUnlock(env, userId, t, price, localPoints, active, keys.points);
+      if (resumed) return resumed;
+    }
+    throw new HttpError(409, "解锁处理中，请稍后重试", { code: "CONSUME_PENDING" });
+  }
+  if (!row || !row.id) throw new HttpError(500, "解锁失败，请稍后重试");
+  let res;
+  try {
+    res = await opcpayConsume(env, keys.points, { user_id: opUser, idempotency_key: idem, amount: ocAmount, reason });
+  } catch (e) {
+    if (e instanceof OpcpayError && e.status >= 400 && e.status < 500 && e.status !== 429) {
+      await markConsumeFailed(env, row.id);
+      throw new HttpError(502, "解锁扣减失败，请稍后重试");
+    }
+    // 超时 / 网络 / 5xx / 429：保留原编号为待确认，重试时按原编号查询或恢复
+    await markConsumeUnknown(env, row.id);
+    throw new HttpError(409, "扣减结果确认中，请稍后重试", { code: "CONSUME_PENDING" });
+  }
+  return handleOpcpayConsumeResult(env, userId, t, price, localPoints, row, res);
 }
 
 async function toggleFavorite(request, env, idParam) {
@@ -474,6 +710,69 @@ async function requireAdmin(request, env) {
   return auth;
 }
 
+// 一人付权益：积分余额 = 站内积分 + 支付宝管理的积分；永久买断只在 access 返回 decision=ALLOW 且 access_granted=true 时同步为永久会员
+async function attachOpcpayState(env, userId, user) {
+  const keys = opcpayKeys(env);
+  if (!keys.any) {
+    user.opcpay = { enabled: false };
+    return user;
+  }
+  const opUser = opcpayUserId(userId);
+  const out = { enabled: true, points: null, forever: null };
+  const jobs = [];
+  if (keys.points) {
+    jobs.push(
+      opcpayAccess(env, keys.points, opUser, 1, { timeoutMs: 8000 })
+        .then((a) => {
+          const rem = a && Number.isFinite(Number(a.remaining)) ? Math.max(0, Number(a.remaining)) : 0;
+          out.points = {
+            remaining: rem,
+            total: a && Number.isFinite(Number(a.total)) ? Number(a.total) : null,
+            used: a && Number.isFinite(Number(a.used)) ? Number(a.used) : null,
+            unit: (a && a.quota_unit) || "POINT",
+            available: !!(a && a.access_granted),
+            requiresConsumption: !!(a && a.requires_consumption),
+          };
+          user.points = Number(user.points || 0) + rem;
+          user.opcpayPoints = rem;
+        })
+        .catch(() => {
+          out.points = { unavailable: true };
+        }),
+    );
+  }
+  if (keys.forever) {
+    jobs.push(
+      opcpayAccess(env, keys.forever, opUser, undefined, { timeoutMs: 8000 })
+        .then(async (a) => {
+          const granted = !!(a && a.decision === "ALLOW" && a.access_granted === true);
+          out.forever = {
+            granted,
+            decision: (a && a.decision) || "",
+            purchaseUrl: (!granted && a && a.purchase_url) || "",
+            purchaseQr: (!granted && a && a.purchase_qr_code) || "",
+          };
+          if (granted && !user.forever) {
+            try {
+              await env.DB.prepare("UPDATE users SET forever = 1, updated_at = ? WHERE id = ? AND forever = 0")
+                .bind(Date.now(), userId)
+                .run();
+              user.forever = true;
+            } catch {
+              /* 同步失败不影响本次读取 */
+            }
+          }
+        })
+        .catch(() => {
+          out.forever = { unavailable: true };
+        }),
+    );
+  }
+  await Promise.all(jobs);
+  user.opcpay = out;
+  return user;
+}
+
 async function loadMe(env, userId) {
   const u = await env.DB.prepare(
     "SELECT id, email, nickname, avatar, points, forever, password_hash FROM users WHERE id = ?",
@@ -486,7 +785,7 @@ async function loadMe(env, userId) {
     env.DB.prepare("SELECT template_id FROM favorites WHERE user_id = ? ORDER BY created_at DESC").bind(userId).all(),
     env.DB.prepare("SELECT * FROM orders WHERE user_id = ? ORDER BY created_at DESC LIMIT 100").bind(userId).all(),
   ]);
-  return {
+  const me = {
     email: u.email,
     nickname: u.nickname || "",
     avatar: u.avatar || "",
@@ -498,6 +797,7 @@ async function loadMe(env, userId) {
     favs: (favs.results || []).map((r) => r.template_id),
     orders: (orders.results || []).map(orderView),
   };
+  return attachOpcpayState(env, userId, me);
 }
 
 /* ---------------- 替换器：我的产品 ---------------- */
@@ -1412,13 +1712,23 @@ function orderView(o) {
     status: o.status,
     paid: o.status === "paid",
     time: formatTime(o.paid_at || o.created_at),
+    provider: o.provider || "alipay",
+    channel: o.channel || "",
+    txStatus: o.tx_status || "",
+    txCheckedAt: o.tx_checked_at || "",
   };
 }
 
 async function createOrder(request, env) {
   const { user } = await requireAuth(request, env);
   const body = await readJson(request);
-  const plan = findPlan(String(body.planId || ""));
+  const planId = String(body.planId || "");
+  const sell = await resolveSellPlan(env, planId);
+  if (!sell) throw new HttpError(400, "商品不存在");
+  if (sell.provider === "opcpay") return createOpcpayOrder(request, env, user, sell, body);
+
+  // ---- 原站内支付宝直连通道（一人付未配置时回退到静态方案，逻辑保持不变）----
+  const plan = findPlan(planId);
   if (!plan) throw new HttpError(400, "商品不存在");
   if (!alipayConfigured(env)) throw new HttpError(503, "支付服务尚未配置，暂无法下单");
 
@@ -1462,10 +1772,198 @@ async function createOrder(request, env) {
   return { orderId, payUrl };
 }
 
+// 一人付购买入口：先把业务编号（即 opcpay idempotency_key）、SKU、用户与回跳地址落库，再调用 /purchase
+async function createOpcpayOrder(request, env, user, plan, body) {
+  const keys = opcpayKeys(env);
+  const key = plan.channel === "forever" ? keys.forever : keys.points;
+  if (!key) throw new HttpError(503, "支付服务尚未配置，暂无法下单");
+  const opUser = opcpayUserId(user.id);
+  const now = Date.now();
+  const site = String(env.SITE_URL || "").replace(/\/+$/, "");
+
+  const resumeId = String((body && body.orderId) || "").trim();
+  let order = null;
+  if (resumeId) {
+    order = await env.DB.prepare("SELECT * FROM orders WHERE id = ? AND user_id = ?").bind(resumeId, user.id).first();
+    if (!order) throw new HttpError(404, "订单不存在");
+    if (order.provider !== "opcpay" || order.plan_id !== plan.id || String(order.sku_id || "") !== String(plan.skuId || "")) {
+      throw new HttpError(409, "订单信息已变化，请重新下单");
+    }
+    if (order.status === "paid") return { orderId: order.id, alreadyPaid: true };
+    if (order.status !== "pending") throw new HttpError(409, "订单状态已变化，请重新下单");
+    if (order.purchase_status === "READY" && order.purchase_url) {
+      return { orderId: order.id, payUrl: order.purchase_url, qr: order.purchase_qr || "" };
+    }
+  }
+
+  if (!order) {
+    const recent = await env.DB.prepare("SELECT COUNT(*) AS n FROM orders WHERE user_id = ? AND created_at > ?")
+      .bind(user.id, now - ORDER_WINDOW_MS)
+      .first();
+    if (recent && recent.n >= ORDER_WINDOW_LIMIT) throw new HttpError(429, "下单过于频繁，请稍后再试");
+    const orderId =
+      "LS" + now.toString(36).toUpperCase() + randomToken(4).replace(/[^A-Za-z0-9]/g, "X").toUpperCase().slice(0, 4);
+    const priceCents = Math.round(Number(plan.price || 0) * 100);
+    await env.DB.prepare(
+      `INSERT INTO orders (id, user_id, plan_id, name, price_cents, points, forever, status, created_at, provider, channel, sku_id, updated_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, 'pending', ?, 'opcpay', ?, ?, ?)`,
+    )
+      .bind(
+        orderId,
+        user.id,
+        plan.id,
+        plan.name,
+        priceCents,
+        Number(plan.points) || 0,
+        plan.forever ? 1 : 0,
+        now,
+        plan.channel || "points",
+        plan.skuId || "",
+        now,
+      )
+      .run();
+    order = await env.DB.prepare("SELECT * FROM orders WHERE id = ?").bind(orderId).first();
+    if (!order) throw new HttpError(500, "创建订单失败，请稍后重试");
+  }
+
+  const callbackURL = /^https:\/\//i.test(site) ? `${site}/#/me?order=${encodeURIComponent(order.id)}` : "";
+  // 同一订单重试时参数完全一致：同一个 user_id / idempotency_key / sku_id / callback_url
+  let result;
+  try {
+    result = await opcpayPurchase(env, key, {
+      user_id: opUser,
+      idempotency_key: order.id,
+      ...(plan.skuId ? { sku_id: plan.skuId } : {}),
+      ...(callbackURL ? { callback_url: callbackURL } : {}),
+    });
+  } catch (e) {
+    const retryable = !(e instanceof OpcpayError && e.status >= 400 && e.status < 500 && e.status !== 429);
+    await env.DB.prepare("UPDATE orders SET purchase_status = ?, updated_at = ? WHERE id = ? AND user_id = ?")
+      .bind(retryable ? "UNKNOWN" : "FAILED", Date.now(), order.id, user.id)
+      .run()
+      .catch(() => {});
+    console.error("[lunasol] opcpay purchase failed", order.id, (e && e.code) || (e && e.message) || e);
+    if (retryable) {
+      throw new HttpError(502, "创建支付入口超时，请重试", { code: "PURCHASE_RETRY", orderId: order.id });
+    }
+    throw new HttpError(502, "创建支付入口失败，请稍后重试", { code: "PURCHASE_FAILED", orderId: order.id });
+  }
+
+  const pStatus = String((result && result.status) || "UNKNOWN");
+  if (pStatus === "READY" && result.purchase_url) {
+    await env.DB.prepare(
+      "UPDATE orders SET purchase_status = ?, purchase_url = ?, purchase_qr = ?, updated_at = ? WHERE id = ? AND user_id = ?",
+    )
+      .bind(
+        pStatus,
+        String(result.purchase_url).slice(0, 2000),
+        String(result.purchase_qr_code || "").slice(0, 2000),
+        Date.now(),
+        order.id,
+        user.id,
+      )
+      .run();
+    return {
+      orderId: order.id,
+      payUrl: result.purchase_url,
+      qr: result.purchase_qr_code || "",
+      expireTime: result.expire_time || "",
+    };
+  }
+  await env.DB.prepare("UPDATE orders SET purchase_status = ?, updated_at = ? WHERE id = ? AND user_id = ?")
+    .bind(pStatus, Date.now(), order.id, user.id)
+    .run();
+  if (pStatus === "FAILED") {
+    throw new HttpError(502, (result && result.message) || "创建支付入口失败，请稍后重试", {
+      code: "PURCHASE_FAILED",
+      orderId: order.id,
+    });
+  }
+  throw new HttpError(502, (result && result.message) || "支付入口确认中，请稍后重试", {
+    code: "PURCHASE_RETRY",
+    orderId: order.id,
+  });
+}
+
+// 订单支付状态刷新（一人付）：只认验签后的交易状态；买断还要 access 明确放行才交付
+const OPCPAY_TX_MIN_MS = 15000;
+async function refreshOpcpayOrder(env, o) {
+  const keys = opcpayKeys(env);
+  const key = o.channel === "forever" ? keys.forever : keys.points;
+  if (!key) return;
+  const user = await env.DB.prepare("SELECT id, email, points, forever FROM users WHERE id = ?").bind(o.user_id).first();
+  if (!user) return;
+  const opUser = opcpayUserId(user.id);
+  const now = Date.now();
+  let txStatus = o.tx_status || "";
+  let txCheckedAt = o.tx_checked_at || "";
+  let tradeNo = o.alipay_trade_no || "";
+  let caps = null;
+  try {
+    caps = await opcpayCapabilitiesCached(env, o.channel === "forever" ? "forever" : "points");
+  } catch {
+    caps = null;
+  }
+  const canTx = !!(caps && caps.capabilities && caps.capabilities.transaction_query);
+  // 购买入口记录、回跳、扫码都不是付款证据；仅在能力开放且距上次查询 ≥15s 时读取最近验签状态
+  if (canTx && txStatus !== "PAID" && txStatus !== "REFUNDED" && now - Number(o.tx_fetched_at || 0) >= OPCPAY_TX_MIN_MS) {
+    try {
+      const tx = await opcpayTransactionQuery(env, key, opUser, o.id);
+      txStatus = String(tx.status || "UNKNOWN");
+      txCheckedAt = tx.checked_at ? String(tx.checked_at) : "";
+      if (tx.trade_no) tradeNo = String(tx.trade_no).slice(0, 64);
+      await env.DB.prepare("UPDATE orders SET tx_status = ?, tx_checked_at = ?, alipay_trade_no = ?, tx_fetched_at = ?, updated_at = ? WHERE id = ?")
+        .bind(txStatus, txCheckedAt, tradeNo, now, now, o.id)
+        .run();
+    } catch (e) {
+      // 查询失败不能推断为未支付：保留原状态，只记录查询时间避免高频调用
+      await env.DB.prepare("UPDATE orders SET tx_fetched_at = ?, updated_at = ? WHERE id = ?")
+        .bind(now, now, o.id)
+        .run()
+        .catch(() => {});
+    }
+  }
+  if (txStatus === "PAID") {
+    if (o.channel === "forever") {
+      // 买断：只有 decision=ALLOW 且 access_granted=true 才开放永久会员
+      let access = null;
+      try {
+        access = await opcpayAccess(env, key, opUser);
+      } catch {
+        access = null;
+      }
+      if (access && access.decision === "ALLOW" && access.access_granted === true) {
+        await env.DB.batch([
+          env.DB.prepare("UPDATE orders SET status = 'paid', paid_at = ?, updated_at = ? WHERE id = ? AND status = 'pending'").bind(now, now, o.id),
+          env.DB.prepare("UPDATE users SET forever = 1, updated_at = ? WHERE id = ? AND forever = 0").bind(now, user.id),
+        ]);
+      }
+    } else {
+      // 积分包：支付状态只用于订单展示，余额由 /access 实时读取
+      await env.DB.prepare("UPDATE orders SET status = 'paid', paid_at = ?, updated_at = ? WHERE id = ? AND status = 'pending'")
+        .bind(now, now, o.id)
+        .run();
+    }
+  } else if (txStatus === "REFUNDED") {
+    await env.DB.prepare("UPDATE orders SET status = 'refunded', updated_at = ? WHERE id = ? AND status IN ('paid','pending')")
+      .bind(now, o.id)
+      .run();
+  }
+}
+
 async function getOrder(request, env, orderId) {
   const { user } = await requireAuth(request, env);
-  const o = await env.DB.prepare("SELECT * FROM orders WHERE id = ? AND user_id = ?").bind(orderId, user.id).first();
+  let o = await env.DB.prepare("SELECT * FROM orders WHERE id = ? AND user_id = ?").bind(orderId, user.id).first();
   if (!o) throw new HttpError(404, "订单不存在");
+  if (o.provider === "opcpay" && o.status === "pending") {
+    try {
+      await refreshOpcpayOrder(env, o);
+    } catch (e) {
+      console.error("[lunasol] opcpay order refresh failed", o.id, (e && e.code) || (e && e.message) || e);
+    }
+    const fresh = await env.DB.prepare("SELECT * FROM orders WHERE id = ?").bind(orderId).first();
+    if (fresh) o = fresh;
+  }
   return orderView(o);
 }
 
