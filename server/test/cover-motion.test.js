@@ -21,10 +21,10 @@ const base = () => ({
   items: [{ title: "封面", image: "/api/media/covers/2026/12/a.jpg", promptZh: "中文提示词" }],
 });
 
-test("封面长图轮播：coverMotion=long 时强制比例 3:4", async () => {
-  const out = await __test.validateTemplateBody(env, { ...base(), ratio: "9:16", coverMotion: "long" });
+test("封面长图轮播：coverMotion=long 时强制比例 9:16", async () => {
+  const out = await __test.validateTemplateBody(env, { ...base(), ratio: "3:4", coverMotion: "long" });
   assert.equal(out.coverMotion, "long");
-  assert.equal(out.ratio, "3:4");
+  assert.equal(out.ratio, "9:16");
 });
 
 test("封面长图轮播：未传 coverMotion 时为静态封面，保留原比例", async () => {

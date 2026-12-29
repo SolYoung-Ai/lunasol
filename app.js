@@ -310,13 +310,20 @@ function normalizeRatio(r) {
   return m ? `${m[1]}:${m[2]}` : "";
 }
 function ratioToCss(r) {
-  // 长图轮播：封面固定 3:4 展示
-  if (String(r || "").trim().toLowerCase() === "long") return "3 / 4";
+  // 长图轮播：封面固定 9:16 展示
+  if (String(r || "").trim().toLowerCase() === "long") return "9 / 16";
   const m = /^([1-9]\d?):([1-9]\d?)$/.exec(normalizeRatio(r));
   return m ? `${m[1]} / ${m[2]}` : "";
 }
 function ratioLabel(r) {
   return normalizeRatio(r) || "原图";
+}
+// 长图轮播统一按 9:16 处理（兼容早期以 3:4 入库的模板）
+function tplRatio(t) {
+  return t && (t.coverMotion === "long" || t.ratio === "long") ? "9:16" : t && t.ratio;
+}
+function tplRatioLabel(t) {
+  return ratioLabel(tplRatio(t));
 }
 function catRecommendedRatio(catId) {
   return CATEGORY_RATIOS[catId] || DEFAULT_RATIO;
@@ -382,7 +389,7 @@ function collageHtml(imgs) {
 function coverHtml(t, extra = "") {
   const long = !!(t && t.coverMotion === "long" && String(t.cover || "").trim());
   const src = mediaUrl(t.cover);
-  const css = long ? "3 / 4" : ratioToCss(t.ratio);
+  const css = long ? "9 / 16" : ratioToCss(t.ratio);
   const auto = !long && !css && !!src;
   const imgs = src ? [] : collageImages(t);
   let inner;
@@ -463,7 +470,7 @@ function card(t) {
               .join("")}${tags.length > 2 ? `<span class="more">+${tags.length - 2}</span>` : ""}</div>`
           : ""
       }
-      <div class="card-foot"><span>${esc(ratioLabel(t.ratio))}</span><span>全模型通用</span></div>
+      <div class="card-foot"><span>${esc(tplRatioLabel(t))}</span><span>全模型通用</span></div>
     </div>
   </a>`;
 }
@@ -996,7 +1003,7 @@ function galleryCoverHtml(t, items) {
   const imgs = galleryCoverImages(t, items, 4);
   if (!imgs.length) return "";
   const n = Math.min(imgs.length, 4);
-  const css = ratioToCss(t.ratio);
+  const css = ratioToCss(tplRatio(t));
   const fallback = imgs.every((x) => !(x.it && x.it.image && items.some((y) => y === x.it)));
   const openExpr = (i) => (fallback ? `openPreviewView(${i}, this)` : `openCoverView(${i})`);
   const [rw, rh] = css ? css.split("/").map(Number) : [16, 9];
@@ -1012,12 +1019,12 @@ function galleryCoverHtml(t, items) {
     .join("")}</div>`;
 }
 
-// 长图类详情页（详情分类、长图轮播封面、或竖长比例模板）：左侧固定 3:4 展示，可点「展开」看完整长图
+// 长图类详情页（详情分类、长图轮播封面、或竖长比例模板）：左侧固定 9:16 展示，可点「展开」看完整长图
 function isTallGallery(t) {
   if (!t) return false;
   if (t.coverMotion === "long") return true;
   if (t.cat === "detail") return true;
-  const css = ratioToCss(t.ratio);
+  const css = ratioToCss(tplRatio(t));
   if (!css) return false;
   const [w, h] = css.split("/").map(Number);
   return h / w >= 1.5;
@@ -1037,11 +1044,11 @@ function toggleGalleryExpand(ev) {
 }
 function galleryHtml(t, items) {
   const tall = isTallGallery(t);
-  const css = tall ? "3 / 4" : ratioToCss(t.ratio);
+  const css = tall ? "9 / 16" : ratioToCss(t.ratio);
   const multi = items.length > 1;
   // 详情页点进来直接就是展开的大图（看第一张），不再先显示拼图封面让用户再点一次「展开」。
   // 之前用过的封面拼图仍保留函数与结构，但默认不渲染；点开大图后可用底部缩略图 / 左右箭头切换。
-  // 长图类模板左侧固定 3:4 比例，带「展开」按钮，点开可查看完整长图；桌面端左侧列在展开时不再吸顶。
+  // 长图类模板左侧固定 9:16 比例，带「展开」按钮，点开可查看完整长图；桌面端左侧列在展开时不再吸顶。
   return `<div class="gallery${css ? "" : " gallery-auto"} is-open${tall ? " gallery-long" : ""}" id="gallery"${css ? ` style="--ratio:${css}"` : ""}>
     <div class="gallery-viewer" id="gallery-viewer">
       <div class="gallery-viewport" id="gallery-viewport" tabindex="0" role="group" aria-label="模板图片预览，可左右滑动或使用方向键切换"
@@ -1166,7 +1173,7 @@ function closeCoverView() {
 function isLongDetail(t, items) {
   const imgs = (items || []).filter((it) => it && it.image);
   if (imgs.length < 2) return false;
-  const css = ratioToCss(t.ratio);
+  const css = ratioToCss(tplRatio(t));
   const ratio = css ? css.split("/").map(Number) : [];
   const tall = ratio.length === 2 ? ratio[1] > ratio[0] : t.cat === "detail";
   if (!tall) return false;
@@ -1175,7 +1182,7 @@ function isLongDetail(t, items) {
 }
 function longPreviewHtml(t, items) {
   if (!isLongDetail(t, items)) return "";
-  const css = ratioToCss(t.ratio) || "9/16";
+  const css = ratioToCss(tplRatio(t)) || "9 / 16";
   const imgs = (items || []).filter((it) => it && it.image);
   return `<div class="long-preview" id="long-preview" style="--long-ratio:${css}">
     <div class="long-head">
@@ -1518,7 +1525,7 @@ async function detail(id) {
   const tallGallery = isTallGallery(t);
   const statsHtml = `<div class="detail-media-meta">
       <div><strong>${items.length} 条</strong><span>整组提示词</span></div>
-      <div><strong>${esc(tallGallery ? "3:4" : ratioLabel(t.ratio))}</strong><span>${tallGallery || t.ratio ? "展示比例" : "保留原比例"}</span></div>
+      <div><strong>${esc(tallGallery ? "9:16" : tplRatioLabel(t))}</strong><span>${tallGallery || t.ratio ? "展示比例" : "保留原比例"}</span></div>
       <div><strong>全模型</strong><span>适配 AI 工具</span></div>
     </div>`;
   $("#app").innerHTML = `
@@ -3460,7 +3467,7 @@ function tplListHtml() {
           <span class="tpl-thumb" style="${src || autoImgs.length ? "background:#fff" : coverBg(t)}">${thumbInner}</span>
           <span class="tpl-info">
             <strong>${esc(t.title)}</strong>
-            <small>${esc(t.catName)} · ${esc(ratioLabel(t.ratio))} · ${t.points} 积分</small>
+            <small>${esc(t.catName)} · ${esc(tplRatioLabel(t))} · ${t.points} 积分</small>
             ${tagsOf(t).length ? `<small class="tpl-tags">${tagsOf(t).slice(0, 4).map((x) => `#${esc(x)}`).join(" ")}</small>` : ""}
             <small class="tpl-stats">解锁 ${t.unlocks} · 收藏 ${t.favs}</small>
           </span>
@@ -3670,7 +3677,7 @@ function tplEditorHtml() {
   const curRatio = t.coverMotion === "long" || t.ratio === "long" ? "long" : t.ratio != null ? normalizeRatio(t.ratio) : catRecommendedRatio(t.cat);
   const ratioOpts = [`<option value="" ${curRatio === "" ? "selected" : ""}>原图比例（不裁切）</option>`]
     .concat(RATIO_PRESETS.map(([v, label]) => `<option value="${esc(v)}" ${curRatio === v ? "selected" : ""}>${esc(label)}</option>`))
-    .concat(`<option value="long" ${curRatio === "long" ? "selected" : ""}>长图轮播（3:4 · 悬停下滑）</option>`)
+    .concat(`<option value="long" ${curRatio === "long" ? "selected" : ""}>长图轮播（9:16 · 悬停下滑）</option>`)
     .join("");
   const tagSug = commonTags();
   const pointsVal = Number.isFinite(Number(t.points)) && Number(t.points) > 0 ? Number(t.points) : 20;
@@ -3952,7 +3959,7 @@ function coverRatioMeta(url, autoApply = false) {
     const rh = h / g;
     const dimTxt = rw <= 40 && rh <= 40 ? `${rw}:${rh}` : `${(w / h).toFixed(2)}:1`;
     if (cur === "long") {
-      m.textContent = `原图 ${w}×${h}（${dimTxt}）· 长图轮播：封面按 3:4 展示，鼠标移入时从上到下缓慢滚动展示整张长图`;
+      m.textContent = `原图 ${w}×${h}（${dimTxt}）· 长图轮播：封面按 9:16 展示，鼠标移入时从上到下缓慢滚动展示整张长图`;
       m.className = "cover-ratio-hint ok";
     } else if (!cur) {
       m.textContent = `原图 ${w}×${h}（${dimTxt}）· 按原图比例展示，不裁切`;
@@ -4476,7 +4483,7 @@ async function saveTpl(e, continueNext) {
   const body = {
     title: $("#t-title").value.trim(),
     cat: $("#t-cat").value,
-    ratio: ratioSel === "long" ? "3:4" : ratioSel,
+    ratio: ratioSel === "long" ? "9:16" : ratioSel,
     coverMotion: ratioSel === "long" ? "long" : "",
     tags: $("#t-tags").value.trim(),
     points,

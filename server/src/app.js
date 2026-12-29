@@ -3315,11 +3315,11 @@ async function validateTemplateBody(env, body) {
     ratio = field(body, "ratio", 8, { label: "封面比例" }).replace(/[／/]/g, ":");
     if (ratio && !/^[1-9]\d?:[1-9]\d?$/.test(ratio)) throw new HttpError(400, "封面比例格式不正确，示例 1:1、3:4、16:9");
   }
-  // 封面动效：'' 静态；'long' 长图轮播（固定 3:4，鼠标悬停时图片从上往下缓慢滚动展示整张长图）
+  // 封面动效：'' 静态；'long' 长图轮播（固定 9:16，鼠标悬停时图片从上往下缓慢滚动展示整张长图）
   const coverMotionRaw = field(body, "coverMotion", 16, { label: "封面动效" });
   if (coverMotionRaw && coverMotionRaw !== "long") throw new HttpError(400, "封面动效仅支持长图轮播");
   const coverMotion = coverMotionRaw === "long" ? "long" : "";
-  if (coverMotion === "long") ratio = "3:4";
+  if (coverMotion === "long") ratio = "9:16";
   let tags = [];
   try {
     tags = normalizeTags(body.tags);
