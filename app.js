@@ -172,7 +172,7 @@ function updateNav() {
   else if (seg[0] === "admin") key = "admin";
   else if (seg[0] === "about") key = "about";
   else if (seg[0] === "replace") key = "replace";
-  else if (seg[0] === "create") key = "create"; // 顶部导航「上传模板」
+  else if (seg[0] === "create") key = "templates"; // 上传模板入口在页脚，归在模板库下
   document.querySelectorAll(".nav a[data-nav]").forEach((a) => {
     a.classList.toggle("active", a.dataset.nav === key);
   });
