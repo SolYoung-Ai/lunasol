@@ -1,94 +1,391 @@
-import { test } from "node:test";
+// 替换器 AI 精准替换测试：真实 SQLite 模拟 D1 + mock DeepSeek / 一人付 HTTP
+// 覆盖：DeepSeek 调用与多处品牌替换、每日 10 次免费、超出 1 积分（站内积分/一人付核销）、积分不足、接口降级兜底、永久会员/管理员不限、配额接口、全局上限
+import { test, afterEach } from "node:test";
 import assert from "node:assert/strict";
-import { handleReplacerAi } from "../src/app.js";
+import { DatabaseSync } from "node:sqlite";
+import { readFileSync, readdirSync } from "node:fs";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+import { createHash } from "node:crypto";
+import { handleRequest } from "../src/app.js";
 
-const req = (body, headers = {}) =>
-  new Request("https://lunasol-api.test/api/replacer/ai", {
-    method: "POST",
-    headers: { "Content-Type": "application/json", ...headers },
-    body: JSON.stringify(body),
-  });
+const HERE = path.dirname(fileURLToPath(import.meta.url));
+const MIG_DIR = path.join(HERE, "..", "migrations");
 
-const okProduct = { name: "红润底气茶", fields: { 产品名: "红润底气茶", 品牌: "山野记", 规格: "20袋×10克" } };
-
-function kv(initial = {}) {
-  const store = new Map(Object.entries(initial));
-  return {
-    store,
-    async get(k) {
-      return store.has(k) ? store.get(k) : null;
+function makeD1() {
+  const db = new DatabaseSync(":memory:");
+  for (const f of readdirSync(MIG_DIR).filter((x) => x.endsWith(".sql")).sort()) {
+    db.exec(readFileSync(path.join(MIG_DIR, f), "utf8"));
+  }
+  const norm = (row) => (row ? { ...row } : row);
+  const stmt = (sql, params = []) => ({
+    bind(...args) {
+      return stmt(sql, args);
     },
-    async put(k, v) {
-      store.set(k, v);
+    async first() {
+      const row = db.prepare(sql).get(...params);
+      return row === undefined ? null : norm(row);
+    },
+    async all() {
+      const rows = db.prepare(sql).all(...params);
+      return { results: rows.map(norm), success: true };
+    },
+    async run() {
+      const info = db.prepare(sql).run(...params);
+      return { success: true, meta: { changes: Number(info.changes || 0), last_row_id: Number(info.lastInsertRowid || 0) } };
+    },
+    _runSync() {
+      const info = db.prepare(sql).run(...params);
+      return { success: true, meta: { changes: Number(info.changes || 0), last_row_id: Number(info.lastInsertRowid || 0) } };
+    },
+  });
+  return {
+    db,
+    DB: {
+      prepare(sql) {
+        return stmt(sql);
+      },
+      async batch(stmts) {
+        db.exec("BEGIN");
+        try {
+          const out = stmts.map((s) => s._runSync());
+          db.exec("COMMIT");
+          return out;
+        } catch (e) {
+          db.exec("ROLLBACK");
+          throw e;
+        }
+      },
     },
   };
 }
 
-test("AI 智能替换：调用模型、解析 JSON 并返回替换结果", async () => {
-  const calls = [];
+function makeEnv({ opcpay = false } = {}) {
+  const { DB, db } = makeD1();
   const env = {
-    MEDIA: kv(),
-    AI: {
-      async run(model, opts) {
-        calls.push({ model, opts });
-        return {
-          response:
-            '```json\n{"prompt":"品牌logo [山野记，思源黑体小字左上角]","changes":[{"field":"品牌","from":"LunaSol","to":"山野记"}]}\n```',
-        };
-      },
-    },
+    __db: db,
+    DB,
+    MEDIA: { async get() { return null; }, async put() {} },
+    SITE_URL: "https://lunasol.work",
+    SITE_ORIGINS: "https://lunasol.work",
+    ADMIN_EMAILS: "admin@test.local",
+    AUTH_SECRET: "test-secret",
+    DEEPSEEK_API_KEY: "sk-test-deepseek",
   };
-  const out = await handleReplacerAi(
-    req({ prompt: "品牌logo [LunaSol，思源黑体小字左上角]", product: okProduct }, { "CF-Connecting-IP": "1.2.3.4" }),
+  if (opcpay) env.opcpay_api_key = "key-points";
+  return { env, db };
+}
+
+const sha256 = (t) => createHash("sha256").update(t).digest("hex");
+function seedUser(env, { email = "u@test.local", points = 0, forever = 0 } = {}) {
+  const now = Date.now();
+  const info = env.__db
+    .prepare("INSERT INTO users (email, points, forever, password_hash, created_at, updated_at) VALUES (?, ?, ?, '', ?, ?)")
+    .run(email, points, forever, now, now);
+  const id = Number(info.lastInsertRowid);
+  const token = "tok_" + id + "_" + "x".repeat(24);
+  env.__db.prepare("INSERT INTO sessions (token_hash, user_id, created_at, expires_at) VALUES (?, ?, ?, ?)").run(sha256(token), id, now, now + 86400000);
+  return { id, token, email };
+}
+function setUsage(db, day, userId, ip, freeUsed, paidUsed = 0) {
+  db.prepare(
+    `INSERT INTO replacer_ai_usage (day, user_id, ip, free_used, paid_used, updated_at) VALUES (?, ?, ?, ?, ?, ?)
+     ON CONFLICT(day, user_id, ip) DO UPDATE SET free_used = excluded.free_used, paid_used = excluded.paid_used`,
+  ).run(day, userId, ip, freeUsed, paidUsed, Date.now());
+}
+const day = () => new Date(Date.now() + 8 * 3600 * 1000).toISOString().slice(0, 10);
+
+const okProduct = { name: "红润底气茶", fields: { 产品名: "红润底气茶", 品牌: "山野记", 规格: "20袋×10克" } };
+
+async function call(env, method, pathname, { token, body, ip = "1.2.3.4" } = {}) {
+  const headers = { "CF-Connecting-IP": ip };
+  if (body !== undefined) headers["Content-Type"] = "application/json";
+  if (token) headers.Authorization = "Bearer " + token;
+  const res = await handleRequest(
+    new Request("https://api.test" + pathname, { method, headers, body: body === undefined ? undefined : JSON.stringify(body) }),
     env,
   );
-  assert.equal(out.prompt, "品牌logo [山野记，思源黑体小字左上角]");
-  assert.deepEqual(out.changes, [{ field: "品牌", from: "LunaSol", to: "山野记" }]);
-  assert.ok(out.model);
-  assert.equal(calls.length, 1);
-  assert.equal(calls[0].opts.messages.length, 2);
-  assert.match(calls[0].opts.messages[1].content, /红润底气茶/);
-  // 成功调用计 2 个成功额度（IP/全局）+ 2 个尝试额度
-  assert.equal(env.MEDIA.store.size, 4);
-});
+  let data = null;
+  try {
+    data = await res.json();
+  } catch {
+    data = null;
+  }
+  return { status: res.status, data };
+}
+const aiCall = (env, prompt, opts = {}) => call(env, "POST", "/api/replacer/ai", { ...opts, body: { prompt, product: opts.product || okProduct } });
 
-test("AI 智能替换：参数校验与未配置提示", async () => {
-  await assert.rejects(handleReplacerAi(req({ prompt: "x", product: okProduct }), {}), (e) => e.status === 503);
-  const env = { AI: { run: async () => ({ response: "" }) } };
-  await assert.rejects(handleReplacerAi(req({ prompt: "  ", product: okProduct }), env), (e) => e.status === 400);
-  await assert.rejects(
-    handleReplacerAi(req({ prompt: "x".repeat(6001), product: okProduct }), env),
-    (e) => e.status === 400,
-  );
-  await assert.rejects(handleReplacerAi(req({ prompt: "x", product: {} }), env), (e) => e.status === 400);
+/* ---------------- mock DeepSeek / 一人付 ---------------- */
+let savedFetch = null;
+afterEach(() => {
+  if (savedFetch) globalThis.fetch = savedFetch;
+  savedFetch = null;
 });
-
-test("AI 智能替换：每日次数用完后返回 429", async () => {
-  const day = new Date(Date.now() + 8 * 3600 * 1000).toISOString().slice(0, 10);
-  const env = {
-    MEDIA: kv({ [`rplai:${day}:1.2.3.4`]: "30" }),
-    AI: { run: async () => ({ response: "{}" }) },
+function installMock({ deepseek, opcpayAccess, opcpayConsume } = {}) {
+  const state = {
+    deepseekCalls: [],
+    consumeCalls: [],
+    accessCalls: [],
+    deepseek: deepseek || (() => JSON.stringify({ edits: [{ old: "LunaSol", new: "山野记", field: "品牌" }] })),
+    opcpayAccess: opcpayAccess || (() => ({ access_granted: true, requires_consumption: true, decision: "ALLOW", remaining: 5, total: 5, used: 0, quota_unit: "POINT" })),
+    opcpayConsume: opcpayConsume || ((body) => ({ status: "SUCCEEDED", confirmed: true, idempotency_key: body.idempotency_key, consumed: body.amount, quota_unit: "POINT", remaining: 4, consume_order_id: "co-1" })),
   };
-  await assert.rejects(
-    handleReplacerAi(req({ prompt: "产品名 []", product: okProduct }, { "CF-Connecting-IP": "1.2.3.4" }), env),
-    (e) => e.status === 429,
+  savedFetch = globalThis.fetch;
+  globalThis.fetch = async (url, init = {}) => {
+    const u = String(url);
+    const json = (data, status = 200) => new Response(JSON.stringify(data), { status, headers: { "Content-Type": "application/json" } });
+    if (u === "https://api.deepseek.com/chat/completions") {
+      const body = JSON.parse(init.body || "{}");
+      state.deepseekCalls.push({ auth: init.headers && init.headers.Authorization, body });
+      const out = await state.deepseek(body, state.deepseekCalls.length);
+      if (out instanceof Response) return out;
+      if (out && out.httpError) return new Response(String(out.httpError), { status: out.status || 500 });
+      const content = typeof out === "string" ? out : JSON.stringify(out);
+      return json({ id: "chatcmpl-test", choices: [{ index: 0, message: { role: "assistant", content } }] });
+    }
+    if (u.includes("/opcpay/api/") && u.endsWith("/access")) {
+      const body = init.body ? JSON.parse(init.body) : {};
+      state.accessCalls.push(body);
+      return json(await state.opcpayAccess(body, state.accessCalls.length));
+    }
+    if (u.includes("/opcpay/api/") && u.endsWith("/consume")) {
+      const body = JSON.parse(init.body || "{}");
+      state.consumeCalls.push(body);
+      return json(await state.opcpayConsume(body, state.consumeCalls.length));
+    }
+    throw new Error("unexpected fetch in test: " + u);
+  };
+  return state;
+}
+
+test("DeepSeek：解析 JSON、多处旧品牌全局替换、免费计次与配额递减", async () => {
+  const { env, db } = makeEnv();
+  const mock = installMock({
+    deepseek: () =>
+      JSON.stringify({
+        edits: [
+          { old: "LunaSol", new: "山野记", field: "品牌" },
+          { old: "500g", new: "20袋×10克", field: "规格" },
+        ],
+      }),
+  });
+  const prompt = "品牌logo [LunaSol，思源黑体小字左上角]，底部写 LunaSol，角落小字 LunaSol，规格 500g";
+  const r = await aiCall(env, prompt, { ip: "5.5.5.5" });
+  assert.equal(r.status, 200);
+  assert.equal(r.data.source, "ai");
+  assert.equal(r.data.model, "deepseek-chat");
+  assert.equal(r.data.charged, 0);
+  assert.equal(r.data.channel, "free");
+  assert.equal(r.data.prompt, "品牌logo [山野记，思源黑体小字左上角]，底部写 山野记，角落小字 山野记，规格 20袋×10克");
+  assert.deepEqual(
+    r.data.changes.map((c) => [c.field, c.from, c.to]),
+    [
+      ["品牌", "LunaSol", "山野记"],
+      ["规格", "500g", "20袋×10克"],
+    ],
   );
+  assert.equal(r.data.quota.freeLimit, 10);
+  assert.equal(r.data.quota.freeUsed, 1);
+  assert.equal(r.data.quota.freeLeft, 9);
+  // 请求 DeepSeek 的方式与鉴权
+  assert.equal(mock.deepseekCalls.length, 1);
+  assert.equal(mock.deepseekCalls[0].auth, "Bearer sk-test-deepseek");
+  assert.equal(mock.deepseekCalls[0].body.model, "deepseek-chat");
+  assert.equal(mock.deepseekCalls[0].body.response_format.type, "json_object");
+  assert.match(mock.deepseekCalls[0].body.messages[1].content, /红润底气茶/);
+  // D1 计次
+  const row = db.prepare("SELECT * FROM replacer_ai_usage WHERE day = ? AND user_id = 0 AND ip = '5.5.5.5'").get(day());
+  assert.equal(row.free_used, 1);
+  // 第二次调用 → 剩余 8
+  const r2 = await aiCall(env, prompt, { ip: "5.5.5.5" });
+  assert.equal(r2.status, 200);
+  assert.equal(r2.data.quota.freeLeft, 8);
 });
 
-test("AI 智能替换：所有模型失败或返回异常时返回 502", async () => {
-  const env = {
-    MEDIA: kv(),
-    AI: {
-      async run() {
-        throw new Error("account not enabled");
-      },
-    },
-  };
-  await assert.rejects(handleReplacerAi(req({ prompt: "产品名 []", product: okProduct }), env), (e) => e.status === 502);
+test("匿名用户：同一 IP 每日 10 次免费，第 11 次返回 402 需登录；换 IP 不受影响", async () => {
+  const { env, db } = makeEnv();
+  const mock = installMock();
+  setUsage(db, day(), 0, "6.6.6.6", 10, 0);
+  const r = await aiCall(env, "品牌logo [LunaSol，小字]", { ip: "6.6.6.6" });
+  assert.equal(r.status, 402);
+  assert.equal(r.data.code, "AI_FREE_LIMIT_LOGIN");
+  assert.match(r.data.error, /登录/);
+  assert.equal(mock.deepseekCalls.length, 0); // 额度用完时不调用模型
+  // 另一个 IP 仍可用
+  const r2 = await aiCall(env, "品牌logo [LunaSol，小字]", { ip: "7.7.7.7" });
+  assert.equal(r2.status, 200);
+  assert.equal(r2.data.quota.freeLeft, 9);
+});
 
-  const badJson = { MEDIA: kv(), AI: { run: async () => ({ response: "not json" }) } };
-  await assert.rejects(
-    handleReplacerAi(req({ prompt: "产品名 []", product: okProduct }), badJson),
-    (e) => e.status === 502,
+test("登录用户：免费 10 次后每次扣 1 积分（站内积分优先）；永久会员、管理员不限次", async () => {
+  const { env, db } = makeEnv();
+  installMock();
+  const u = seedUser(env, { email: "u@test.local", points: 3 });
+  setUsage(db, day(), u.id, "", 10, 0);
+  let r = await aiCall(env, "品牌logo [LunaSol，小字]", { token: u.token });
+  assert.equal(r.status, 200);
+  assert.equal(r.data.source, "ai");
+  assert.equal(r.data.charged, 1);
+  assert.equal(r.data.channel, "points");
+  assert.equal(r.data.quota.freeLeft, 0);
+  assert.equal(r.data.quota.localPoints, 2);
+  assert.equal(db.prepare("SELECT points FROM users WHERE id = ?").get(u.id).points, 2);
+  assert.equal(db.prepare("SELECT paid_used FROM replacer_ai_usage WHERE day = ? AND user_id = ? AND ip = ''").get(day(), u.id).paid_used, 1);
+  r = await aiCall(env, "品牌logo [LunaSol，小字]", { token: u.token });
+  assert.equal(r.status, 200);
+  assert.equal(db.prepare("SELECT points FROM users WHERE id = ?").get(u.id).points, 1);
+  assert.equal(db.prepare("SELECT paid_used FROM replacer_ai_usage WHERE day = ? AND user_id = ? AND ip = ''").get(day(), u.id).paid_used, 2);
+
+  // 永久会员：即使免费次数用完，也不扣积分、不写用量
+  const fv = seedUser(env, { email: "vip@test.local", points: 0, forever: 1 });
+  setUsage(db, day(), fv.id, "", 10, 5);
+  r = await aiCall(env, "品牌logo [LunaSol，小字]", { token: fv.token });
+  assert.equal(r.status, 200);
+  assert.equal(r.data.charged, 0);
+  assert.equal(r.data.channel, "unlimited");
+  assert.equal(r.data.quota.unlimited, true);
+  assert.equal(db.prepare("SELECT paid_used FROM replacer_ai_usage WHERE day = ? AND user_id = ? AND ip = ''").get(day(), fv.id).paid_used, 5);
+  assert.equal(db.prepare("SELECT points FROM users WHERE id = ?").get(fv.id).points, 0);
+
+  // 管理员同样不限
+  const admin = seedUser(env, { email: "admin@test.local", points: 0 });
+  setUsage(db, day(), admin.id, "", 10, 0);
+  r = await aiCall(env, "品牌logo [LunaSol，小字]", { token: admin.token });
+  assert.equal(r.status, 200);
+  assert.equal(r.data.charged, 0);
+  assert.equal(r.data.channel, "unlimited");
+});
+
+test("站内积分为 0 时通过一人付积分核销 1 点；幂等键按天+序号固定", async () => {
+  const { env, db } = makeEnv({ opcpay: true });
+  const mock = installMock();
+  const u = seedUser(env, { email: "opc@test.local", points: 0 });
+  setUsage(db, day(), u.id, "", 10, 0);
+  let r = await aiCall(env, "品牌logo [LunaSol，小字]", { token: u.token });
+  assert.equal(r.status, 200);
+  assert.equal(r.data.charged, 1);
+  assert.equal(r.data.channel, "opcpay");
+  assert.equal(mock.consumeCalls.length, 1);
+  const c1 = mock.consumeCalls[0];
+  assert.equal(c1.amount, 1);
+  assert.equal(c1.user_id, "lsu" + u.id);
+  assert.equal(c1.idempotency_key, "rpl-" + u.id + "-" + day().replace(/-/g, "") + "-1");
+  assert.equal(db.prepare("SELECT points FROM users WHERE id = ?").get(u.id).points, 0);
+  assert.equal(db.prepare("SELECT paid_used FROM replacer_ai_usage WHERE day = ? AND user_id = ? AND ip = ''").get(day(), u.id).paid_used, 1);
+  // 再调一次：序号递增
+  r = await aiCall(env, "品牌logo [LunaSol，小字]", { token: u.token });
+  assert.equal(r.status, 200);
+  assert.equal(mock.consumeCalls[1].idempotency_key, "rpl-" + u.id + "-" + day().replace(/-/g, "") + "-2");
+});
+
+test("积分不足：返回 402 AI_NEED_POINTS 且不调用模型；一人付核销失败同为积分不足", async () => {
+  const { env, db } = makeEnv({ opcpay: true });
+  const mock = installMock({
+    opcpayAccess: () => ({ access_granted: false, decision: "PURCHASE_REQUIRED", remaining: 0 }),
+  });
+  const u = seedUser(env, { email: "poor@test.local", points: 0 });
+  setUsage(db, day(), u.id, "", 10, 0);
+  const r = await aiCall(env, "品牌logo [LunaSol，小字]", { token: u.token });
+  assert.equal(r.status, 402);
+  assert.equal(r.data.code, "AI_NEED_POINTS");
+  assert.equal(r.data.need, 1);
+  assert.equal(r.data.have, 0);
+  assert.equal(mock.deepseekCalls.length, 0);
+
+  // 一人付余额够但 /consume 明确失败（余额不足）→ 402，不返回 AI 结果
+  const mock2 = installMock({
+    opcpayAccess: () => ({ access_granted: true, requires_consumption: true, decision: "ALLOW", remaining: 3 }),
+    opcpayConsume: () => ({ status: "FAILED", confirmed: false, message: "余额不足", reason_code: "QUOTA_INSUFFICIENT" }),
+  });
+  const r2 = await aiCall(env, "品牌logo [LunaSol，小字]", { token: u.token });
+  assert.equal(r2.status, 402);
+  assert.equal(r2.data.code, "AI_NEED_POINTS");
+  assert.equal(mock2.consumeCalls.length, 1);
+  assert.equal(db.prepare("SELECT paid_used FROM replacer_ai_usage WHERE day = ? AND user_id = ? AND ip = ''").get(day(), u.id).paid_used, 0);
+});
+
+test("模型失败/无有效改动：回退本地规则，不占免费次数也不扣积分", async () => {
+  const { env, db } = makeEnv();
+  const mock = installMock({ deepseek: () => ({ httpError: "Internal Server Error", status: 500 }) });
+  const prompt = "品牌logo [LunaSol，思源黑体小字左上角]，规格 500g";
+  let r = await aiCall(env, prompt, { ip: "8.8.8.8" });
+  assert.equal(r.status, 200);
+  assert.equal(r.data.source, "fallback");
+  assert.equal(r.data.model, "local");
+  assert.equal(r.data.charged, 0);
+  assert.match(r.data.prompt, /品牌logo \[山野记，思源黑体小字左上角\]/);
+  assert.ok(!r.data.prompt.includes("LunaSol"));
+  assert.ok(r.data.prompt.includes("20袋×10克"));
+  assert.equal(r.data.quota.freeLeft, 10);
+  const usageRow = db.prepare("SELECT free_used FROM replacer_ai_usage WHERE day = ? AND user_id = 0 AND ip = '8.8.8.8'").get(day());
+  assert.ok(!usageRow || usageRow.free_used === 0);
+  assert.ok(mock.deepseekCalls.length >= 1);
+
+  // DeepSeek 返回非 JSON 同样降级
+  installMock({ deepseek: () => "not json at all" });
+  r = await aiCall(env, prompt, { ip: "8.8.8.8" });
+  assert.equal(r.status, 200);
+  assert.equal(r.data.source, "fallback");
+  assert.equal(r.data.quota.freeLeft, 10);
+
+  // 恢复后：仍是第一次免费名额
+  installMock();
+  r = await aiCall(env, "品牌logo [LunaSol，小字]", { ip: "8.8.8.8" });
+  assert.equal(r.status, 200);
+  assert.equal(r.data.source, "ai");
+  assert.equal(r.data.quota.freeLeft, 9);
+});
+
+test("配额接口：匿名/登录/永久会员返回不同状态", async () => {
+  const { env, db } = makeEnv();
+  installMock({ deepseek: () => JSON.stringify({ prompt: "品牌logo [山野记，小字]" }) });
+  let r = await call(env, "GET", "/api/replacer/ai/quota", { ip: "9.9.9.9" });
+  assert.equal(r.status, 200);
+  assert.deepEqual(
+    { freeLimit: r.data.freeLimit, freeLeft: r.data.freeLeft, pricePoints: r.data.pricePoints, loggedIn: r.data.loggedIn, unlimited: r.data.unlimited, available: r.data.available },
+    { freeLimit: 10, freeLeft: 10, pricePoints: 1, loggedIn: false, unlimited: false, available: true },
   );
+  // 用一次后
+  await aiCall(env, "品牌logo [LunaSol，小字]", { ip: "9.9.9.9" });
+  r = await call(env, "GET", "/api/replacer/ai/quota", { ip: "9.9.9.9" });
+  assert.equal(r.data.freeLeft, 9);
+  // 登录用户
+  const u = seedUser(env, { email: "q@test.local", points: 7 });
+  r = await call(env, "GET", "/api/replacer/ai/quota", { token: u.token });
+  assert.equal(r.data.loggedIn, true);
+  assert.equal(r.data.localPoints, 7);
+  assert.equal(r.data.freeLeft, 10);
+  // 永久会员
+  const fv = seedUser(env, { email: "qvip@test.local", forever: 1 });
+  r = await call(env, "GET", "/api/replacer/ai/quota", { token: fv.token });
+  assert.equal(r.data.unlimited, true);
+  assert.equal(r.data.loggedIn, true);
+  // 未配置模型
+  const bare = makeEnv().env;
+  bare.DEEPSEEK_API_KEY = "";
+  r = await call(bare, "GET", "/api/replacer/ai/quota");
+  assert.equal(r.data.available, false);
+});
+
+test("参数校验、未配置模型 503 与全站每日上限 429", async () => {
+  const noModel = makeEnv().env;
+  noModel.DEEPSEEK_API_KEY = "";
+  const r0 = await aiCall(noModel, "品牌logo [LunaSol，小字]");
+  assert.equal(r0.status, 503);
+
+  const { env, db } = makeEnv();
+  installMock();
+  assert.equal((await aiCall(env, "   ")).status, 400);
+  assert.equal((await aiCall(env, "x".repeat(6001))).status, 400);
+  assert.equal((await aiCall(env, "x", { product: {} })).status, 400);
+
+  // 全站每日上限：env 设为 2
+  const limited = makeEnv({ });
+  limited.env.REPLACER_AI_DAILY_GLOBAL = "2";
+  installMock();
+  assert.equal((await aiCall(limited.env, "品牌logo [LunaSol，小字]", { ip: "10.0.0.1" })).status, 200);
+  assert.equal((await aiCall(limited.env, "品牌logo [LunaSol，小字]", { ip: "10.0.0.2" })).status, 200);
+  const r3 = await aiCall(limited.env, "品牌logo [LunaSol，小字]", { ip: "10.0.0.3" });
+  assert.equal(r3.status, 429);
+  assert.match(r3.data.error, /额度已用完/);
 });

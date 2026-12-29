@@ -5145,6 +5145,11 @@ function rpS() {
       result: null,
       autoRun: false,
       cloud: "",
+      aiQuota: null,
+      aiLoading: false,
+      aiChanges: [],
+      aiSource: "",
+      aiModel: "",
     };
   }
   return state.replace;
@@ -5684,9 +5689,11 @@ function rpRender() {
           <div class="rp-input-foot">
             <span class="rp-source-line"><span class="rp-source">${r.source ? esc(r.source) : p ? `当前使用产品：${esc(p.name)}` : "先在左侧新建一个产品"}</span><button type="button" class="rp-linkbtn" onclick="rpClear()">清空</button></span>
             <div class="rp-input-acts">
-              <button type="button" class="btn btn-primary btn-wide" onclick="rpRun()">${ico("sparkle")} 一键替换</button>
+              <button type="button" class="btn btn-ghost" onclick="rpRun()">${ico("refresh")} 一键替换</button>
+              <button type="button" id="rp-ai-btn" class="btn btn-primary" onclick="rpAiRun()">${ico("sparkle")} AI 精准替换</button>
             </div>
           </div>
+          <p class="rp-ai-hint" id="rp-ai-hint">${rpAiHintHtml()}</p>
         </div>
         <div class="rp-card" id="rp-result">${rpResultHtml()}</div>
       </div>
@@ -5724,6 +5731,8 @@ function rpResultHtml() {
       return `<label class="rp-fitem ${v ? "is-ok" : "is-miss"}"><span>${esc(f)}</span><input data-rp-field="${esc(f)}" value="${esc(v)}" placeholder="待填" oninput="rpOverride(this.dataset.rpField, this.value)"></label>`;
     })
     .join("");
+  const isAi = !!r.result.ai;
+  const aiChanges = isAi ? r.aiChanges || [] : [];
   const noHit = !r.result.segs.some((s) => s.hit);
   return `<div class="rp-card-head">
       <h2><span class="rp-step">2</span>替换结果</h2>
@@ -5738,8 +5747,18 @@ function rpResultHtml() {
         : ""
     }
     ${
-      noHit
-        ? `<p class="rp-note">${ico("info")}<span>没在这条提示词里识别到产品信息——它既没有 <code>[产品名]</code> 这类占位符，也没写「产品名 []」「品牌：XX」「规格：XX」这类标注。可以在产品档案里设置「关键词替换」（如 <code>旧品牌=你的品牌</code>），再到结果里手动改一下。</span></p>`
+      isAi && aiChanges.length
+        ? `<div class="rp-fields rp-ai-changes"><p class="rp-fields-title">AI 已替换 ${aiChanges.length} 处（可核对后再复制）：</p><div class="rp-ai-chg-list">${aiChanges
+            .map(
+              (c) =>
+                `<span class="rp-ai-chg"><b>${esc(c.field || "信息")}</b><span class="rp-ai-from">${esc(c.from || "")}</span>${ico("arrow")}<em>${esc(c.to || "")}</em></span>`,
+            )
+            .join("")}</div></div>`
+        : ""
+    }
+    ${
+      !isAi && noHit
+        ? `<p class="rp-note">${ico("info")}<span>没在这条提示词里识别到产品信息——它既没有 <code>[产品名]</code> 这类占位符，也没写「产品名 []」「品牌：XX」「规格：XX」这类标注。可以改用上面的「AI 精准替换」自动识别，或在产品档案里设置「关键词替换」（如 <code>旧品牌=你的品牌</code>）。</span></p>`
         : ""
     }
     <div class="rp-missing" id="rp-missing">${rpMissingHtml()}</div>
@@ -5748,7 +5767,11 @@ function rpResultHtml() {
         ? `<textarea id="rp-edit" class="rp-textarea rp-edit-area" aria-label="编辑替换结果" oninput="rpOnEditResult(this)">${esc(rpPlain(r.result.segs))}</textarea>
            <p class="rp-note rp-note-soft">${ico("info")}<span>正在直接编辑结果；点「完成编辑」回到高亮视图，或直接复制/继续修改。</span></p>`
         : `<div class="rp-output rp-editable" id="rp-output" contenteditable="true" spellcheck="false" data-placeholder="在此直接修改替换结果" oninput="rpOnOutputEdit(this)">${rpSegHtml(r.result.segs)}</div>
-           <p class="rp-note rp-note-soft">${ico("info")}<span>橙色为已替换内容，结果可以直接点击修改；未填写的字段保留原占位符，不会悄悄删掉信息。生成前记得全部补齐。</span></p>`
+           <p class="rp-note rp-note-soft">${ico("info")}<span>${
+             isAi
+               ? "橙色为 AI 替换后的内容，结果可直接点击修改、复制；请核对品牌名、规格等关键信息是否符合你的产品。"
+               : "橙色为已替换内容，结果可以直接点击修改；未填写的字段保留原占位符，不会悄悄删掉信息。生成前记得全部补齐。"
+           }</span></p>`
     }
     ${r.result.unknownEmpty ? `<p class="rp-note rp-note-warn">${ico("alert")}<span>提示词里还有 ${r.result.unknownEmpty} 处空括号（<code>[]</code>、<code>【】</code> 这类）没有识别到对应的产品字段，已原样保留；可以直接在结果里点进去补上，或在产品档案里用「关键词替换」。</span></p>` : ""}
 `;
@@ -5794,6 +5817,9 @@ function rpRun(silent = false) {
   r.autoRun = true;
   r.overrides = {};
   r.editing = false;
+  r.aiChanges = [];
+  r.aiSource = "";
+  r.aiModel = "";
   const scanned = rpScan(text, rpCustomLabels(p));
   r.tokens = scanned.tokens;
   r.fields = scanned.fields;
@@ -5801,6 +5827,133 @@ function rpRun(silent = false) {
   r.values = rpValues();
   r.result = rpApply(r.tokens, r.values, r.rules);
   rpPaintResult();
+}
+function rpAiHintHtml() {
+  const r = rpS();
+  const q = r.aiQuota;
+  if (!q) return `${ico("sparkle")}<span>AI 精准替换可自动识别并替换提示词里的品牌名、logo 文字与产品信息；每天前 10 次免费，超出后 1 积分/次。</span>`;
+  if (q.available === false) return `${ico("alert")}<span>AI 精准替换暂未开启，请先使用免费的一键替换。</span>`;
+  if (q.unlimited) return `${ico("sparkle")}<span>你已享有不限次数的 AI 精准替换。</span>`;
+  const limit = Number(q.freeLimit) || 10;
+  const price = Number(q.pricePoints) || 1;
+  const left = Math.max(0, Number(q.freeLeft) || 0);
+  if (left > 0) {
+    const extra = q.loggedIn ? `超出后 ${price} 积分/次` : `登录后超出部分 ${price} 积分/次`;
+    return `${ico("sparkle")}<span>AI 精准替换：今日免费剩余 <strong>${left}</strong> / ${limit} 次 · ${extra}；免费的一键替换随时可用。</span>`;
+  }
+  if (q.loggedIn) {
+    return `${ico("alert")}<span>今日 ${limit} 次免费 AI 替换已用完：继续使用 <strong>${price} 积分/次</strong>（<a href="/pricing">充值 / 兑换积分</a>）；免费的一键替换仍可用。</span>`;
+  }
+  return `${ico("alert")}<span>今日 ${limit} 次免费 AI 替换已用完：<a href="${esc(loginHref("/replace"))}">登录</a>后可用积分继续（<strong>${price} 积分/次</strong>）；免费的一键替换仍可用。</span>`;
+}
+function rpPaintAiHint() {
+  const el = $("#rp-ai-hint");
+  if (el) el.innerHTML = rpAiHintHtml();
+}
+async function rpLoadQuota() {
+  try {
+    const q = await api("/api/replacer/ai/quota");
+    if (!q || typeof q !== "object") return;
+    rpS().aiQuota = q;
+    rpPaintAiHint();
+  } catch {
+    /* 额度接口失败不阻塞替换器 */
+  }
+}
+// 把 AI 返回的替换结果按 changes 的「新值」高亮（命中词包 mark）
+function rpAiSegs(text, changes) {
+  const raw = String(text || "");
+  const vals = [...new Set((changes || []).map((c) => String(c.to || "")).filter((v) => v.length >= 1))].sort((a, b) => b.length - a.length);
+  if (!vals.length) return [{ text: raw, hit: false }];
+  const re = new RegExp(vals.map((v) => v.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")).join("|"), "g");
+  const segs = [];
+  let last = 0;
+  let m;
+  while ((m = re.exec(raw))) {
+    if (m[0].length === 0) {
+      re.lastIndex++;
+      continue;
+    }
+    if (m.index > last) segs.push({ text: raw.slice(last, m.index), hit: false });
+    segs.push({ text: m[0], hit: true });
+    last = m.index + m[0].length;
+  }
+  if (last < raw.length) segs.push({ text: raw.slice(last), hit: false });
+  return segs.length ? segs : [{ text: raw, hit: false }];
+}
+async function rpAiRun() {
+  const r = rpS();
+  const ta = $("#rp-prompt");
+  if (ta) r.prompt = ta.value;
+  const text = String(r.prompt || "");
+  if (!text.trim()) {
+    toast("请先粘贴提示词", "warn");
+    return;
+  }
+  const p = rpCurrentProduct();
+  if (!p) {
+    toast("先新建一个产品，填好产品信息", "warn");
+    return;
+  }
+  if (r.aiLoading) return;
+  r.aiLoading = true;
+  const btn = $("#rp-ai-btn");
+  if (btn) {
+    btn.disabled = true;
+    btn.innerHTML = `<span class="spinner spinner-btn"></span> AI 替换中…`;
+  }
+  try {
+    const res = await api("/api/replacer/ai", {
+      method: "POST",
+      body: { prompt: text, product: { name: p.name, fields: p.fields || {} } },
+      timeoutMs: 65000,
+    });
+    r.aiLoading = false;
+    const outText = String(res.prompt || "");
+    r.result = { segs: rpAiSegs(outText, res.changes || []), missing: [], used: [], unknownEmpty: 0, ai: true };
+    r.aiChanges = Array.isArray(res.changes) ? res.changes : [];
+    r.aiSource = res.source || "ai";
+    r.aiModel = res.model || "";
+    r.fields = [];
+    r.values = {};
+    r.tokens = null;
+    r.editing = false;
+    r.rules = [];
+    r.overrides = {};
+    if (res.quota) r.aiQuota = res.quota;
+    rpPaintResult();
+    rpPaintAiHint();
+    if (res.source === "fallback") {
+      toast("AI 暂不可用，已用本地规则替换（本次不计次数）", "info");
+    } else if (res.charged) {
+      toast("AI 精准替换完成，已扣 1 积分", "ok");
+      api("/api/me")
+        .then((m) => {
+          if (!m || !m.user) return;
+          state.user = m.user;
+          authbar();
+          const q = rpS().aiQuota;
+          if (q) {
+            q.localPoints = Number(m.user.points) || 0;
+            rpPaintAiHint();
+          }
+        })
+        .catch(() => {});
+    } else {
+      toast("AI 精准替换完成", "ok");
+    }
+  } catch (e) {
+    r.aiLoading = false;
+    const code = e && e.data && e.data.code;
+    toast((e && e.message) || "AI 替换失败，请稍后重试", code === "AI_FREE_LIMIT_LOGIN" || code === "AI_NEED_POINTS" ? "warn" : "err");
+    if (code === "AI_FREE_LIMIT_LOGIN" || code === "AI_NEED_POINTS") rpLoadQuota();
+  } finally {
+    const b = $("#rp-ai-btn");
+    if (b) {
+      b.disabled = false;
+      b.innerHTML = `${ico("sparkle")} AI 精准替换`;
+    }
+  }
 }
 function rpOverride(field, value) {
   const r = rpS();
@@ -6069,6 +6222,7 @@ async function replacePage(q) {
   rpRender();
   if (tplId) rpLoadTemplatePrompt(tplId, Number((q && q.get("i")) || 0));
   if (state.user && state.token) rpCloudSync();
+  rpLoadQuota();
 }
 
 /* ---------------- 共创计划（Advocate Program）：邀请返佣 ---------------- */

@@ -1437,3 +1437,16 @@ img.img-failed{opacity:0}
 .redeem-table{min-width:860px}
 .redeem-code-cell .mono{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:12.5px;font-weight:700;letter-spacing:.03em;white-space:nowrap}
 .adv-admin-ops .btn + .btn{margin-left:6px}
+
+/* 替换器：AI 精准替换 */
+.rp-ai-hint{display:flex;align-items:flex-start;gap:6px;margin:10px 0 0;font-size:12px;line-height:1.65;color:var(--muted)}
+.rp-ai-hint .ico{width:14px;height:14px;margin-top:2px;color:var(--brand-dark);flex:0 0 auto}
+.rp-ai-hint strong{color:var(--brand-dark);font-weight:700}
+.rp-ai-hint a{color:var(--brand-dark);font-weight:600;text-decoration:underline}
+.rp-ai-changes{margin-top:10px}
+.rp-ai-chg-list{display:flex;flex-direction:column;gap:6px}
+.rp-ai-chg{display:flex;align-items:center;gap:6px;flex-wrap:wrap;font-size:12.5px;line-height:1.6;color:var(--ink-2)}
+.rp-ai-chg b{font-weight:700;color:var(--ink);background:#fff;border:1px solid var(--line);border-radius:6px;padding:1px 6px;font-size:11.5px}
+.rp-ai-chg .rp-ai-from{color:var(--muted);text-decoration:line-through}
+.rp-ai-chg .ico{width:12px;height:12px;color:var(--muted)}
+.rp-ai-chg em{font-style:normal;font-weight:600;color:#9a3412;background:#ffe4cc;border-radius:4px;padding:1px 5px}

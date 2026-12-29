@@ -41,6 +41,8 @@ ALIPAY_GATEWAY = "https://openapi.alipay.com/gateway.do"
 # 一人付（opcpay）API Key：仅服务端 Secret，绝不写入前端 / Git / 日志
 #   opcpay_api_key            三档积分项目（积分余额 / 核销）
 #   opcpay_forever_api_key    永久买断项目（永久会员权益查询 / 交付）
+#   DEEPSEEK_API_KEY          替换器「AI 精准替换」（DeepSeek 开放平台，默认模型 deepseek-chat；可选 DEEPSEEK_MODEL）
+#   REPLACER_AI_DAILY_GLOBAL  可选，全站每日 AI 替换总次数上限（默认 800）
 # 本地开发放 server/.dev.vars（已 gitignore），线上用 `wrangler secret put <NAME>` 配置
 # 密钥用 `wrangler secret put <NAME>` 写入，不要写进仓库：
 # AUTH_SECRET              会话/验证码哈希密钥（已配置，随机 32 字节 hex）

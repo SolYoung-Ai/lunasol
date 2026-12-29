@@ -148,6 +148,7 @@ export async function handleRequest(request, env) {
     // ---- 替换器：我的产品（登录后云端保存，换设备可见）----
     if (path === "/api/products" && method === "GET") return json(await handleGetProducts(request, env));
     if (path === "/api/products" && method === "PUT") return json(await handlePutProducts(request, env));
+    if (path === "/api/replacer/ai/quota" && method === "GET") return json(await replacerAiQuota(request, env));
     if (path === "/api/replacer/ai" && method === "POST") return json(await handleReplacerAi(request, env));
 
     // ---- 投稿：设计师提交模板、审核通过发积分 ----
@@ -1234,12 +1235,11 @@ async function adminReviewSubmission(request, env) {
 /* ---------------- 替换器：AI 智能替换（Workers AI） ---------------- */
 
 const REPLACER_AI_MAX_CHARS = 6000;
-// 本接口仅在 AI 失败/超时时返回，额度只对真正调用了模型（返回 source=ai）的次数计数
-// 只统计真正调用了模型的次数（source=ai）；AI 失败/超时走本地兜底时，仍按“尝试次数”受一个宽松上限约束，防止被刷爆模型
-const REPLACER_AI_DAILY_PER_IP = 30;
-const REPLACER_AI_DAILY_GLOBAL = 500;
-const REPLACER_AI_ATTEMPT_PER_IP = 120;
-const REPLACER_AI_ATTEMPT_GLOBAL = 1500;
+const REPLACER_AI_FREE_DAILY = 10; // 普通用户每天免费 AI 替换次数（未登录按 IP / 登录按账号）
+const REPLACER_AI_PRICE_POINTS = 1; // 超出免费次数后每次消耗的积分
+const REPLACER_AI_GLOBAL_LIMIT_DEFAULT = 800; // 全站每日 AI 调用总上限（保护模型费用），可用 env.REPLACER_AI_DAILY_GLOBAL 覆盖
+const DEEPSEEK_API_URL = "https://api.deepseek.com/chat/completions";
+// 未配置 DeepSeek 或调用失败时的 Workers AI 备用模型
 const REPLACER_AI_MODELS = ["@cf/openai/gpt-oss-20b", "@cf/qwen/qwen3.8-27b"];
 
 function normalizeReplacerProduct(raw) {
@@ -1268,7 +1268,7 @@ function replacerAiMessages(prompt, product, concise = false) {
     // 长提示词：系统指令尽量短，减少首字延迟；模型只回改动片段，由服务端落回原文
     system = [
       "你是电商设计提示词的产品信息替换助手：把提示词里绑定的旧产品名、品牌、规格、卖点、包装、颜色、人群、场景、价格，替换成产品档案里的值；旧品牌只换品牌词本身，保留字体位置说明。档案没有的信息不要编。除产品信息外其余文字逐字保留。",
-      "只输出 JSON，不要 markdown：{\"edits\":[{\"old\":\"原文片段\",\"new\":\"新内容\",\"field\":\"字段名\"}]}。old 必须原样出现在提示词中且只出现一次，不超过 30 字。",
+      "只输出 JSON，不要 markdown：{\"edits\":[{\"old\":\"原文片段\",\"new\":\"新内容\",\"field\":\"字段名\"}]}。old 必须原样出现在提示词中，不超过 30 字；其他字段的 old 需在原文中只出现一次；同一旧品牌名/旧产品名在提示词中多次出现时，只需给出一条 old 为旧值本身的 edit（field 填「品牌」或「产品名」），工具会自动全部替换。",
     ].join("\n");
   } else {
     system = [
@@ -1281,7 +1281,7 @@ function replacerAiMessages(prompt, product, concise = false) {
       "产品档案里没有的信息绝对不要编造，保持原文。",
       "除产品信息外，其余文字必须逐字保留：画面描述、风格、光影、构图、字体、比例、屏数、排除项、编号、标点、换行、英文说明都不要改写、润色、删减或新增。",
       "如果整段提示词没有任何具体产品信息可替换，就原样返回。",
-      "只输出 JSON，不要 markdown 代码块，不要解释。优先输出改动列表，格式：{\"edits\":[{\"old\":\"提示词中出现的原文片段（原样照抄，长度控制在 30 字以内，能在提示词中唯一匹配）\",\"new\":\"替换后的内容\",\"field\":\"字段名\"}]}；只有改动特别多或无法用片段表达时，才输出 {\"prompt\":\"替换后的完整提示词\",\"changes\":[...]}。",
+      "只输出 JSON，不要 markdown 代码块，不要解释。优先输出改动列表，格式：{\"edits\":[{\"old\":\"提示词中出现的原文片段（原样照抄，长度控制在 30 字以内，能在提示词中唯一匹配（旧品牌名/旧产品名多处出现时，old 可直接填旧值本身，field 填「品牌」或「产品名」，工具会全部替换））\",\"new\":\"替换后的内容\",\"field\":\"字段名\"}]}；只有改动特别多或无法用片段表达时，才输出 {\"prompt\":\"替换后的完整提示词\",\"changes\":[...]}。",
     ].join("\n");
   }
   return [
@@ -1316,8 +1316,228 @@ function parseAiJson(raw) {
   }
 }
 
+// 未登录按 IP、登录按账号统计；永久会员与管理员不限次数
+function replacerAiDay() {
+  return new Date(Date.now() + 8 * 3600 * 1000).toISOString().slice(0, 10);
+}
+function replacerAiGlobalLimit(env) {
+  const n = Number(env && env.REPLACER_AI_DAILY_GLOBAL);
+  return Number.isFinite(n) && n > 0 ? Math.floor(n) : REPLACER_AI_GLOBAL_LIMIT_DEFAULT;
+}
+async function replacerAiUsageRow(env, day, userId, ip) {
+  const row = await env.DB.prepare("SELECT free_used, paid_used FROM replacer_ai_usage WHERE day = ? AND user_id = ? AND ip = ?")
+    .bind(day, userId, ip)
+    .first();
+  return { freeUsed: Number((row && row.free_used) || 0), paidUsed: Number((row && row.paid_used) || 0) };
+}
+async function replacerAiQuotaPayload(env, ctx) {
+  const base = {
+    available: !!(env.DEEPSEEK_API_KEY || (env.AI && typeof env.AI.run === "function")),
+    freeLimit: REPLACER_AI_FREE_DAILY,
+    pricePoints: REPLACER_AI_PRICE_POINTS,
+    loggedIn: !!ctx.user,
+    unlimited: !!ctx.unlimited,
+  };
+  let localPoints = 0;
+  if (ctx.user) {
+    const u = await env.DB.prepare("SELECT points FROM users WHERE id = ?").bind(ctx.user.id).first();
+    localPoints = Number((u && u.points) || 0);
+  }
+  if (ctx.unlimited) return { ...base, freeUsed: 0, freeLeft: REPLACER_AI_FREE_DAILY, paidUsed: 0, localPoints };
+  const used = await replacerAiUsageRow(env, ctx.day, ctx.userId, ctx.ip);
+  return {
+    ...base,
+    freeUsed: used.freeUsed,
+    freeLeft: Math.max(0, REPLACER_AI_FREE_DAILY - used.freeUsed),
+    paidUsed: used.paidUsed,
+    localPoints,
+  };
+}
+export async function replacerAiQuota(request, env) {
+  if (!env.DB) throw new HttpError(503, "服务尚未就绪");
+  const auth = await authenticate(request, env);
+  const user = auth ? auth.user : null;
+  const unlimited = !!(user && (user.forever || isAdminEmail(env, user.email)));
+  const ctx = {
+    user,
+    unlimited,
+    day: replacerAiDay(),
+    userId: user ? user.id : 0,
+    ip: user ? "" : String(request.headers.get("CF-Connecting-IP") || "unknown").slice(0, 64),
+  };
+  return await replacerAiQuotaPayload(env, ctx);
+}
+// 可用积分：站内积分（投稿 / 兑换码） + 一人付管理的积分余额
+async function replacerAiBalance(env, userId) {
+  const u = await env.DB.prepare("SELECT points FROM users WHERE id = ?").bind(userId).first();
+  const local = Math.max(0, Number((u && u.points) || 0));
+  let opc = 0;
+  const keys = opcpayKeys(env);
+  if (keys.points) {
+    try {
+      const access = await opcpayAccess(env, keys.points, opcpayUserId(userId), REPLACER_AI_PRICE_POINTS, { timeoutMs: 8000 });
+      if (access && access.access_granted === true && access.requires_consumption !== false) {
+        opc = Math.max(0, Number(access.remaining) || 0);
+      }
+    } catch {
+      opc = 0;
+    }
+  }
+  return { local, opc, total: local + opc };
+}
+// 扣 1 积分：优先站内积分，不足时调一人付 /consume 核销 1 点；同一天同一付费序号使用同一幂等键，超时重试不会重复扣
+async function chargeReplacerAiPoint(env, userId, day, paidSeq) {
+  const now = Date.now();
+  const res = await env.DB.prepare("UPDATE users SET points = points - ?, updated_at = ? WHERE id = ? AND points >= ?")
+    .bind(REPLACER_AI_PRICE_POINTS, now, userId, REPLACER_AI_PRICE_POINTS)
+    .run();
+  if (res && res.meta && Number(res.meta.changes || 0) > 0) return { ok: true, channel: "local" };
+  const keys = opcpayKeys(env);
+  if (!keys.points) return { ok: false, code: "INSUFFICIENT" };
+  const opUser = opcpayUserId(userId);
+  let access = null;
+  try {
+    access = await opcpayAccess(env, keys.points, opUser, REPLACER_AI_PRICE_POINTS, { timeoutMs: 8000 });
+  } catch {
+    return { ok: false, code: "PENDING" };
+  }
+  if (!(access && access.access_granted === true && access.requires_consumption !== false && Number(access.remaining) >= REPLACER_AI_PRICE_POINTS)) {
+    return { ok: false, code: "INSUFFICIENT" };
+  }
+  const idem = "rpl-" + userId + "-" + String(day).replace(/-/g, "") + "-" + paidSeq;
+  let out;
+  try {
+    out = await opcpayConsume(env, keys.points, { user_id: opUser, idempotency_key: idem, amount: REPLACER_AI_PRICE_POINTS, reason: "AI 精准替换 1 次" });
+  } catch {
+    return { ok: false, code: "PENDING" };
+  }
+  const ok = !!(
+    out &&
+    out.status === "SUCCEEDED" &&
+    out.confirmed === true &&
+    String(out.idempotency_key || "") === idem &&
+    Number(out.consumed) === REPLACER_AI_PRICE_POINTS
+  );
+  if (ok) return { ok: true, channel: "opcpay" };
+  const text = `${(out && out.message) || ""} ${(out && out.reason_code) || ""}`;
+  if (out && out.status === "FAILED" && /余额|不足|额度|quota|insufficient/i.test(text)) return { ok: false, code: "INSUFFICIENT" };
+  return { ok: false, code: "PENDING" };
+}
+async function deepseekReplace(env, prompt, messages) {
+  const key = String(env.DEEPSEEK_API_KEY || "").trim();
+  if (!key) throw new Error("deepseek key missing");
+  const model = String(env.DEEPSEEK_MODEL || "").trim() || "deepseek-chat";
+  const timeoutMs = prompt.length > 1500 ? 40000 : 30000;
+  let timer;
+  try {
+    const out = await Promise.race([
+      fetch(DEEPSEEK_API_URL, {
+        method: "POST",
+        headers: { "Content-Type": "application/json", Authorization: "Bearer " + key },
+        body: JSON.stringify({
+          model,
+          messages,
+          temperature: 0.1,
+          max_tokens: 4096,
+          response_format: { type: "json_object" },
+          stream: false,
+        }),
+      }),
+      new Promise((_, reject) => {
+        timer = setTimeout(() => reject(new Error("timeout")), timeoutMs);
+      }),
+    ]);
+    if (!out || !out.ok) {
+      let detail = "";
+      try {
+        detail = (await out.text()).slice(0, 200);
+      } catch {
+        detail = "";
+      }
+      throw new Error("HTTP " + (out ? out.status : "0") + (detail ? " " + detail : ""));
+    }
+    const data = await out.json();
+    const text = aiResponseText(data);
+    if (!text) throw new Error("empty response");
+    return text;
+  } finally {
+    clearTimeout(timer);
+  }
+}
+async function callReplacerModel(env, prompt, product) {
+  const errors = [];
+  const messages = replacerAiMessages(prompt, product, prompt.length > 450);
+  const interpret = (text, model) => {
+    const parsed = parseAiJson(text);
+    if (!parsed) return { error: model + ": non-json (" + String(text || "").length + " chars)" };
+    if (Array.isArray(parsed.edits) && parsed.edits.length) {
+      const applied = applyReplacerEdits(prompt, parsed.edits);
+      if (applied.changes.length) {
+        return { result: { prompt: applied.prompt.slice(0, 24000), changes: applied.changes, model } };
+      }
+      return { error: model + ": edits did not match" };
+    }
+    if (parsed.prompt && String(parsed.prompt) !== prompt) {
+      const changes = Array.isArray(parsed.changes)
+        ? parsed.changes.slice(0, 20).map((c) => ({
+            field: String((c && c.field) || "信息").slice(0, 20),
+            from: String((c && c.from) || "").slice(0, 120),
+            to: String((c && c.to) || "").slice(0, 120),
+          }))
+        : [];
+      return { result: { prompt: String(parsed.prompt).slice(0, 24000), changes, model } };
+    }
+    return { error: model + ": empty changes (" + String(text || "").length + " chars)" };
+  };
+  // 1) DeepSeek（优先）
+  if (env.DEEPSEEK_API_KEY) {
+    const model = String(env.DEEPSEEK_MODEL || "").trim() || "deepseek-chat";
+    try {
+      const text = await deepseekReplace(env, prompt, messages);
+      const parsed = interpret(text, model);
+      if (parsed.result) return parsed.result;
+      errors.push(parsed.error);
+    } catch (e) {
+      errors.push("deepseek: " + ((e && (e.message || String(e))) || "unknown"));
+    }
+  }
+  // 2) Workers AI 备用模型（如已绑定 env.AI）
+  if (env.AI && typeof env.AI.run === "function") {
+    const models = Array.from(new Set([String(env.REPLACER_AI_MODEL || "").trim(), ...REPLACER_AI_MODELS].filter(Boolean)));
+    const perModelMs = prompt.length > 1500 ? 12000 : 14000;
+    const totalBudgetMs = prompt.length > 1500 ? 24000 : 28000;
+    const started = Date.now();
+    for (const model of models) {
+      const remain = totalBudgetMs - (Date.now() - started);
+      if (remain < 3000) break;
+      const limit = Math.min(perModelMs, remain);
+      let timer;
+      try {
+        const out = await Promise.race([
+          env.AI.run(model, { messages, temperature: 0.1, max_tokens: 2048 }),
+          new Promise((_, reject) => {
+            timer = setTimeout(() => reject(new Error("timeout")), limit);
+          }),
+        ]);
+        clearTimeout(timer);
+        const parsed = interpret(aiResponseText(out), model);
+        if (parsed.result) return parsed.result;
+        errors.push(parsed.error);
+      } catch (e) {
+        clearTimeout(timer);
+        errors.push(model + ": " + ((e && (e.message || String(e))) || "unknown"));
+      }
+    }
+  }
+  const err = new Error(errors.join(" | ") || "no model");
+  err.replacerAiErrors = errors;
+  throw err;
+}
+
 export async function handleReplacerAi(request, env) {
-  if (!env.AI) throw new HttpError(503, "AI 智能替换尚未开启，请使用一键替换");
+  const hasModel = !!(env.DEEPSEEK_API_KEY || (env.AI && typeof env.AI.run === "function"));
+  if (!hasModel) throw new HttpError(503, "AI 精准替换暂未开启，请先使用一键替换");
+  if (!env.DB) throw new HttpError(503, "服务尚未就绪，请稍后重试");
   const body = await readJson(request);
   const prompt = String(body.prompt == null ? "" : body.prompt)
     .replace(/\r\n/g, "\n")
@@ -1329,119 +1549,140 @@ export async function handleReplacerAi(request, env) {
   if (product.name && !product.fields["产品名"]) product.fields["产品名"] = product.name;
   if (product.name && !product.fields["品牌"]) product.fields["品牌"] = product.name;
 
-  // 按 IP / 全站每日限额，避免公开接口被刷
-  const ip = request.headers.get("CF-Connecting-IP") || "unknown";
-  const day = new Date(Date.now() + 8 * 3600 * 1000).toISOString().slice(0, 10);
-  let charge = null;
-  if (env.MEDIA && typeof env.MEDIA.get === "function" && typeof env.MEDIA.put === "function") {
-    const ipKey = `rplai:${day}:${ip}`;
-    const globalKey = `rplai_global:${day}`;
-    const ipTryKey = `rplai_try:${day}:${ip}`;
-    const globalTryKey = `rplai_try_global:${day}`;
-    const [used, total, tryIp, tryTotal] = await Promise.all([
-      env.MEDIA.get(ipKey).then((v) => Number(v || 0)),
-      env.MEDIA.get(globalKey).then((v) => Number(v || 0)),
-      env.MEDIA.get(ipTryKey).then((v) => Number(v || 0)),
-      env.MEDIA.get(globalTryKey).then((v) => Number(v || 0)),
-    ]);
-    if (used >= REPLACER_AI_DAILY_PER_IP) {
-      throw new HttpError(429, "今天 AI 智能替换次数已用完，明天再来，或先用免费的一键替换");
+  const auth = await authenticate(request, env);
+  const user = auth ? auth.user : null;
+  const unlimited = !!(user && (user.forever || isAdminEmail(env, user.email)));
+  const day = replacerAiDay();
+  const userId = user ? user.id : 0;
+  const ip = user ? "" : String(request.headers.get("CF-Connecting-IP") || "unknown").slice(0, 64);
+  const quotaCtx = { user, unlimited, day, userId, ip };
+
+  // 全站每日总额度保护（防止匿名刷量或密钥被滥用）
+  if (!unlimited) {
+    const limit = replacerAiGlobalLimit(env);
+    const g = await env.DB.prepare("SELECT COALESCE(SUM(free_used + paid_used), 0) AS n FROM replacer_ai_usage WHERE day = ?").bind(day).first();
+    if (Number((g && g.n) || 0) >= limit) {
+      throw new HttpError(429, "今日 AI 精准替换的服务额度已用完，请明天再来或先用免费的一键替换");
     }
-    if (total >= REPLACER_AI_DAILY_GLOBAL) {
-      throw new HttpError(429, "今天 AI 智能替换的服务额度已用完，请明天再来或先用免费的一键替换");
-    }
-    if (tryIp >= REPLACER_AI_ATTEMPT_PER_IP || tryTotal >= REPLACER_AI_ATTEMPT_GLOBAL) {
-      throw new HttpError(429, "今天 AI 智能替换次数已用完，明天再来，或先用免费的一键替换");
-    }
-    charge = async (aiOk) => {
-      try {
-        const ttl = { expirationTtl: 60 * 60 * 30 };
-        const ops = [
-          env.MEDIA.put(ipTryKey, String(tryIp + 1), ttl),
-          env.MEDIA.put(globalTryKey, String(tryTotal + 1), ttl),
-        ];
-        if (aiOk) {
-          ops.push(env.MEDIA.put(ipKey, String(used + 1), ttl));
-          ops.push(env.MEDIA.put(globalKey, String(total + 1), ttl));
-        }
-        await Promise.all(ops);
-      } catch {
-        /* 限流计数失败不阻塞本次请求 */
-      }
-    };
   }
 
-  const messages = replacerAiMessages(prompt, product);
-  // 长提示词更容易超时：先试最快的模型，失败再换下一个；每个模型单独限时，避免整体拖到网关超时
-  const models = Array.from(new Set([String(env.REPLACER_AI_MODEL || "").trim(), ...REPLACER_AI_MODELS].filter(Boolean)));
-  const perModelMs = prompt.length > 1500 ? 12000 : 14000;
-  const totalBudgetMs = prompt.length > 1500 ? 24000 : 28000;
-  const started = Date.now();
-  const errors = [];
-  for (const model of models) {
-    const remain = totalBudgetMs - (Date.now() - started);
-    if (remain < 3000) break;
-    const limit = Math.min(perModelMs, remain);
-    let timer;
+  let mode = "unlimited";
+  let freeReserved = false;
+  let paidSeq = 0;
+  if (!unlimited) {
+    // 1) 尝试占用一次免费额度（原子条件更新，避免并发超用）
+    const now = Date.now();
+    await env.DB.prepare(
+      "INSERT INTO replacer_ai_usage (day, user_id, ip, free_used, paid_used, updated_at) VALUES (?, ?, ?, 0, 0, ?) ON CONFLICT(day, user_id, ip) DO NOTHING",
+    )
+      .bind(day, userId, ip, now)
+      .run();
+    const upd = await env.DB.prepare(
+      "UPDATE replacer_ai_usage SET free_used = free_used + 1, updated_at = ? WHERE day = ? AND user_id = ? AND ip = ? AND free_used < ?",
+    )
+      .bind(now, day, userId, ip, REPLACER_AI_FREE_DAILY)
+      .run();
+    const changed = upd && upd.meta ? Number(upd.meta.changes || 0) : 0;
+    if (changed > 0) {
+      mode = "free";
+      freeReserved = true;
+    } else {
+      // 2) 免费额度已用完：需要登录并有 1 积分
+      const used = await replacerAiUsageRow(env, day, userId, ip);
+      paidSeq = used.paidUsed + 1;
+      if (!user) {
+        throw new HttpError(
+          402,
+          `今日 ${REPLACER_AI_FREE_DAILY} 次免费 AI 替换已用完，登录后可用积分继续使用（${REPLACER_AI_PRICE_POINTS} 积分/次）`,
+          { code: "AI_FREE_LIMIT_LOGIN", freeLimit: REPLACER_AI_FREE_DAILY },
+        );
+      }
+      const bal = await replacerAiBalance(env, user.id);
+      if (bal.total < REPLACER_AI_PRICE_POINTS) {
+        throw new HttpError(
+          402,
+          `今日免费次数已用完，继续使用 AI 替换需 ${REPLACER_AI_PRICE_POINTS} 积分（当前可用 ${bal.total} 积分），请先充值或使用兑换码；免费的一键替换仍可随时使用`,
+          { code: "AI_NEED_POINTS", need: REPLACER_AI_PRICE_POINTS, have: bal.total, freeLimit: REPLACER_AI_FREE_DAILY },
+        );
+      }
+      mode = "points";
+    }
+  }
+
+  const rollbackFree = async () => {
+    if (!freeReserved) return;
     try {
-      const timeout = new Promise((_, reject) => {
-        timer = setTimeout(() => reject(new Error("timeout")), limit);
-      });
-      const out = await Promise.race([
-        env.AI.run(model, {
-          messages: replacerAiMessages(prompt, product, prompt.length > 450),
-          temperature: 0.1,
-          max_tokens: 2048,
-        }),
-        timeout,
-      ]);
-      clearTimeout(timer);
-      const text = aiResponseText(out);
-      const parsed = parseAiJson(text);
-      if (!parsed) {
-        errors.push(model + ": non-json (" + String(text || "").length + " chars)");
-        continue;
+      await env.DB.prepare(
+        "UPDATE replacer_ai_usage SET free_used = CASE WHEN free_used > 0 THEN free_used - 1 ELSE 0 END, updated_at = ? WHERE day = ? AND user_id = ? AND ip = ?",
+      )
+        .bind(Date.now(), day, userId, ip)
+        .run();
+    } catch {
+      /* 回滚失败：仅损失一次免费额度，不影响用户 */
+    }
+  };
+
+  let ai = null;
+  try {
+    ai = await callReplacerModel(env, prompt, product);
+  } catch (e) {
+    ai = null;
+  }
+  if (!ai) {
+    // 模型不可用/超时：退回本地规则（不扣次数、不扣积分）
+    await rollbackFree();
+    const local = replacerAiFallback(prompt, product);
+    if (local) {
+      return {
+        prompt: local.prompt,
+        changes: local.changes,
+        model: "local",
+        source: "fallback",
+        charged: 0,
+        channel: "fallback",
+        quota: await replacerAiQuotaPayload(env, quotaCtx),
+      };
+    }
+    throw new HttpError(502, "AI 精准替换暂时不可用，请稍后再试或先用一键替换");
+  }
+
+  // AI 成功：付费模式扣 1 积分（先扣费成功才返回结果）
+  let charged = 0;
+  let channel = mode;
+  if (mode === "points") {
+    const pay = await chargeReplacerAiPoint(env, user.id, day, paidSeq);
+    if (!pay.ok) {
+      if (pay.code === "INSUFFICIENT") {
+        throw new HttpError(402, "积分不足，无法完成 AI 替换，请先充值或使用兑换码", {
+          code: "AI_NEED_POINTS",
+          need: REPLACER_AI_PRICE_POINTS,
+          have: 0,
+          freeLimit: REPLACER_AI_FREE_DAILY,
+        });
       }
-      if (Array.isArray(parsed.edits) && parsed.edits.length) {
-        const applied = applyReplacerEdits(prompt, parsed.edits);
-        if (applied.changes.length) {
-          if (charge) await charge(true);
-        return { prompt: applied.prompt.slice(0, 24000), changes: applied.changes, model, source: "ai" };
-        }
-        errors.push(model + ": edits did not match");
-        continue;
-      }
-      if (parsed.prompt && String(parsed.prompt) !== prompt) {
-        const changes = Array.isArray(parsed.changes)
-          ? parsed.changes.slice(0, 20).map((c) => ({
-              field: String((c && c.field) || "信息").slice(0, 20),
-              from: String((c && c.from) || "").slice(0, 120),
-              to: String((c && c.to) || "").slice(0, 120),
-            }))
-          : [];
-        if (charge) await charge(true);
-        return { prompt: String(parsed.prompt).slice(0, 24000), changes, model, source: "ai" };
-      }
-      errors.push(model + ": empty changes (" + String(text || "").length + " chars)");
-      if (text && String(text).length > 40) {
-        // 模型说没有可替换信息：不编造，交给规则兜底
-      }
-    } catch (e) {
-      clearTimeout(timer);
-      errors.push(model + ": " + ((e && (e.message || String(e))) || "unknown"));
+      throw new HttpError(502, "积分扣减确认中，请稍后重试（不会重复扣费）", { code: "AI_CHARGE_PENDING" });
+    }
+    charged = 1;
+    channel = pay.channel === "opcpay" ? "opcpay" : "points";
+    try {
+      await env.DB.prepare(
+        "INSERT INTO replacer_ai_usage (day, user_id, ip, free_used, paid_used, updated_at) VALUES (?, ?, ?, 0, 1, ?) ON CONFLICT(day, user_id, ip) DO UPDATE SET paid_used = paid_used + 1, updated_at = excluded.updated_at",
+      )
+        .bind(day, userId, ip, Date.now())
+        .run();
+    } catch {
+      /* 计次失败不影响已完成的扣费与结果 */
     }
   }
-  const dbg = errors.join(" | ") || "no models";
-
-  // 模型不可用或超时时退回本地规则，能识别的产品信息照常替换，不把失败甩给用户
-  if (charge) await charge(false);
-  const local = replacerAiFallback(prompt, product);
-  if (local) return { prompt: local.prompt, changes: local.changes, model: "local", source: "fallback" };
-  {
-    const err = new HttpError(502, "AI 智能替换暂时不可用，请稍后再试或先用一键替换");
-    err.debug = dbg.slice(0, 300);
-    throw err;
-  }
+  return {
+    prompt: ai.prompt,
+    changes: ai.changes,
+    model: ai.model,
+    source: "ai",
+    charged,
+    channel,
+    quota: await replacerAiQuotaPayload(env, quotaCtx),
+  };
 }
 
 // 把模型返回的「片段替换」列表应用到原文：必须能在原文中唯一定位，找不到或匹配多处则跳过，绝不误改
@@ -1475,19 +1716,25 @@ function canonReplacerField(raw) {
 function applyReplacerEdits(prompt, edits) {
   let out = prompt;
   const changes = [];
-  for (const ed of edits.slice(0, 40)) {
+  for (const ed of edits.slice(0, 60)) {
     const oldText = String((ed && ed.old) || "");
     const newText = String((ed && ed.new) || "");
     if (!oldText || !newText || oldText === newText || oldText.length > 200) continue;
     const first = out.indexOf(oldText);
     if (first === -1) continue;
-    if (out.indexOf(oldText, first + oldText.length) !== -1) continue; // 多处出现，无法确定位置，跳过
+    const second = out.indexOf(oldText, first + oldText.length);
+    const field = canonReplacerField(ed && ed.field);
+    if (second !== -1) {
+      // 多处出现：只对品牌名、产品名这类旧值允许全部替换（如旧品牌 logo 文案出现多次）；其他字段保守跳过，避免误改正文
+      const allowAll = (field === "品牌" || field === "产品名") && oldText.trim().length >= 2;
+      if (!allowAll) continue;
+      out = out.split(oldText).join(newText);
+      changes.push({ field, from: oldText.slice(0, 120), to: newText.slice(0, 120) });
+      if (changes.length >= 20) break;
+      continue;
+    }
     out = out.slice(0, first) + newText + out.slice(first + oldText.length);
-    changes.push({
-      field: canonReplacerField(ed && ed.field),
-      from: oldText.slice(0, 120),
-      to: newText.slice(0, 120),
-    });
+    changes.push({ field, from: oldText.slice(0, 120), to: newText.slice(0, 120) });
     if (changes.length >= 20) break;
   }
   return { prompt: out, changes };
@@ -1524,25 +1771,39 @@ function replacerAiFallback(prompt, product) {
       return val;
     });
   }
-  // 「右下角品牌文字为LunaSol」「主体为某某产品」这类没有标签的空口写法
+  // 品牌：「品牌logo [旧品牌，字体说明]」「品牌文字为 XXX」这类写法；只替换旧品牌词，保留字体与位置说明
   const brandVal = String(product.fields["品牌"] || "").trim();
+  const brandOlds = [];
   if (brandVal) {
-    // 提示词里写死的 ASCII 旧品牌词（如右下角品牌文字为 LunaSol、品牌logo [LunaSol，…]）；只匹配 ASCII 词，不碰中文正文
+    // 提示词里写死的 ASCII 旧产品名（与产品名相同且为英文时）先按词边界替换
     const nameVal = String(product.fields["产品名"] || "").trim();
-    if (nameVal && !/[\u4e00-\u9fa5]/.test(nameVal)) {
-      const reWord = new RegExp("(?<![A-Za-z0-9])" + nameVal.replace(/[.*+?^${}()|[\]\\]/g, "\\$&") + "(?![A-Za-z0-9])", "g");
-      out = out.replace(reWord, (m) => {
-        record("产品名", m, nameVal);
-        return nameVal;
-      });
-    }
-    const reB = /(品牌(?:文字|名称|名|logo)?|logo)\s*(?:为|是|：|:\s*|(?=[A-Za-z]))([A-Za-z0-9][A-Za-z0-9 .&+\-/]{1,23})/g;
+    const reBracketBrand = /((?:品牌\s*logo|品牌标识|品牌文字|logo)\s*[：:]?\s*[\[【(（])([^\]】)）\n]*)([\]】)）])/g;
+    out = out.replace(reBracketBrand, (m, head, inner, tail) => {
+      const parts = String(inner).split(/([，,、；;])/);
+      const oldBrand = String(parts[0] || "").trim();
+      if (!oldBrand || oldBrand === brandVal || oldBrand.includes(brandVal)) return m;
+      if (/^(?:可替换)?\s*品牌(?:名|名称)?$/.test(oldBrand)) return m; // 占位符 [品牌] 由前面的通用规则处理
+      record("品牌", oldBrand, brandVal);
+      if (!brandOlds.includes(oldBrand)) brandOlds.push(oldBrand);
+      parts[0] = String(parts[0]).replace(oldBrand, brandVal);
+      return head + parts.join("") + tail;
+    });
+    void nameVal;
+    const reB = /(品牌(?:文字|名称|名)?|logo)\s*(?:为|是|：|:\s*|(?=[A-Za-z]))([A-Za-z0-9][A-Za-z0-9 .&+\-/]{1,23})/g;
     out = out.replace(reB, (m, label, old) => {
       const cur = old.trim().replace(/[.。]+$/, "");
-      if (!cur || cur === brandVal || cur.includes(brandVal)) return m;
+      // 「品牌logo」里的 logo 是标签词，不是旧品牌名，避免误替换
+      if (!cur || cur.toLowerCase() === "logo" || cur === brandVal || cur.includes(brandVal)) return m;
       record("品牌", cur, brandVal);
+      if (!brandOlds.includes(cur)) brandOlds.push(cur);
       return label + (label.startsWith("logo") ? "" : "为") + brandVal;
     });
+    // 同一旧品牌词在提示词其它位置（如「底部写 LunaSol」）一并替换，只匹配 ASCII 词边界
+    for (const oldBrand of brandOlds) {
+      if (!/^[A-Za-z0-9][A-Za-z0-9 .&+\-/]*$/.test(oldBrand) || oldBrand.length < 2) continue;
+      const reWord = new RegExp("(?<![A-Za-z0-9])" + oldBrand.replace(/[.*+?^${}()|[\]\\]/g, "\\$&") + "(?![A-Za-z0-9])", "g");
+      out = out.replace(reWord, () => brandVal);
+    }
   }
   for (const { field, re } of REPLACER_FALLBACK_PATTERNS) {
     const val = String(product.fields[field] || "").trim();
@@ -1552,6 +1813,8 @@ function replacerAiFallback(prompt, product) {
       const bracket = b1 !== undefined ? ["[", b1, "]"] : b2 !== undefined ? ["【", b2, "】"] : b3 !== undefined ? ["{", b3, "}"] : null;
       const cur = bracket ? bracket[1].trim() : String(plain || "").trim().replace(/[.。]+$/, "");
       if (!cur || cur === val || cur.includes(val)) return m;
+      // 「品牌logo」里的 logo 是标签词而非旧品牌名，避免误替换
+      if (field === "品牌" && cur.toLowerCase() === "logo") return m;
       changes.push({ field, from: cur, to: val });
       return label + (bracket ? bracket[0] + val + bracket[2] : val);
     });
