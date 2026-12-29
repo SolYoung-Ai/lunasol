@@ -4,8 +4,9 @@ const $ = (s) => document.querySelector(s);
 const state = {
   token: localStorage.getItem("ls_token") || "",
   user: null,
-  catalog: { categories: [], templates: [], plans: [] },
+  catalog: { categories: [], templates: [], plans: [], platforms: [] },
   detail: null,
+  platformId: localStorage.getItem("lunasol_platform_v1") || "",
   admin: null,
   ready: false,
   routeSeq: 0,
@@ -49,6 +50,7 @@ const ICONS = {
   eye: '<path d="M2.5 12S6 6 12 6s9.5 6 9.5 6-3.5 6-9.5 6-9.5-6-9.5-6z"/><circle cx="12" cy="12" r="2.6"/>',
   eyeOff: '<path d="M3 3l18 18"/><path d="M10.6 10.6a2 2 0 0 0 2.8 2.8"/><path d="M9.7 5.2A9.8 9.8 0 0 1 12 5c5.5 0 9 7 9 7a12 12 0 0 1-2.4 3.2"/><path d="M6.5 6.5C3.8 8.2 2.5 12 2.5 12c.7 1.6 3.3 5.8 7.3 6.7"/>',
   share: '<circle cx="18" cy="5" r="3"/><circle cx="6" cy="12" r="3"/><circle cx="18" cy="19" r="3"/><path d="m8.6 13.5 6.8 4M15.4 6.5l-6.8 4"/>',
+  target: '<circle cx="12" cy="12" r="7"/><circle cx="12" cy="12" r="2.4"/><path d="M12 2.5v2.5M12 19v2.5M2.5 12H5M19 12h2.5"/>',
   info: '<circle cx="12" cy="12" r="9"/><path d="M12 11v5"/><circle cx="12" cy="7.8" r=".7" fill="currentColor" stroke="none"/>',
   cloud: '<path d="M7 18h10a4 4 0 0 0 .6-7.96A6 6 0 0 0 6 9.6 4.5 4.5 0 0 0 7 18z"/>',
   alert: '<circle cx="12" cy="12" r="9"/><path d="M12 7.6v5.2"/><circle cx="12" cy="16.4" r=".8" fill="currentColor" stroke="none"/>',
@@ -1010,6 +1012,103 @@ function openLongView() {
   }
 }
 
+/* ---------------- 目标平台：复制提示词时按平台要求改写 ---------------- */
+
+const PLATFORM_ASPECTS = ["1:1", "3:4", "4:3", "9:16", "16:9", "2:3", "3:2", "4:5", "5:4"];
+function platformList() {
+  const list = state.catalog && Array.isArray(state.catalog.platforms) ? state.catalog.platforms : [];
+  return list.filter((p) => p && p.id != null && p.name);
+}
+function currentPlatform() {
+  const id = String(state.platformId || "");
+  if (!id) return null;
+  return platformList().find((p) => String(p.id) === id) || null;
+}
+// 只替换原提示词里的画幅比例与像素尺寸写法，不改模板内容与结构
+function replacePromptSpecs(text, p) {
+  let out = String(text || "");
+  if (!out || !p) return out;
+  const ratio = normalizeRatio(p.ratio);
+  if (ratio) {
+    out = out.replace(/(?<![\d.])(\d{1,2})\s*[:：比／/]\s*(\d{1,2})(?![\d.])/g, (m, a, b) => {
+      const key = `${Number(a)}:${Number(b)}`;
+      return PLATFORM_ASPECTS.includes(key) ? ratio : m;
+    });
+    // 比例换了之后，同步「竖版 / 横版 / 竖图 / 横图」这类方向词，避免出现「1:1 竖版」的矛盾写法
+    const [rw, rh] = ratio.split(":").map(Number);
+    if (rw && rh) {
+      const orient = rw === rh ? "sq" : rh > rw ? "v" : "h";
+      out = out
+        .replace(/竖版|横版/g, () => (orient === "sq" ? "正方形" : orient === "v" ? "竖版" : "横版"))
+        .replace(/竖图|横图/g, () => (orient === "sq" ? "方图" : orient === "v" ? "竖图" : "横图"));
+    }
+  }
+  // 图片文字语言：仅当平台明确为单一语言时才替换原提示词里的「中文文案 / 中文字体」等写法；
+  // 像 Shopee 这种「站点语言或英文」的多语言平台只靠上方语言要求约束，不做盲目替换
+  const langRaw = String(p.language || "");
+  const targetLang = /英文|english/i.test(langRaw) && !/中文/.test(langRaw) ? "英文" : /中文/.test(langRaw) && !/英文|english/i.test(langRaw) ? "中文" : "";
+  if (targetLang && targetLang !== "中文") {
+    out = out.replace(/中文(?=文案|文字|字体|标题|副标题|排版|内容|信息|说明|卖点|标签|注释|书法)/g, targetLang);
+    out = out.replace(/汉字|简体中文|中文字符/g, targetLang);
+  }
+  const size = String(p.size || "").trim().replace(/\s*[xX*]\s*/g, "×").replace(/\s+/g, "");
+  if (/^\d{2,5}×\d{2,5}$/.test(size)) {
+    out = out.replace(/(?<![\d.])(\d{3,5})\s*[×xX*]\s*(\d{3,5})(?![\d.])/g, (m, a, b) => {
+      // 只替换真实像素尺寸（两边 ≥ 200），避免误伤「3×2 网格」这类写法
+      return Number(a) >= 200 && Number(b) >= 200 ? size : m;
+    });
+  }
+  return out;
+}
+// 平台要求块 + 改写后的原提示词；原版（未选平台）直接返回原文
+function platformPrompt(text, p) {
+  if (!text) return text == null ? "" : text;
+  if (!p) return text;
+  const body = replacePromptSpecs(text, p);
+  const lines = [`【目标平台要求 · ${p.name}】`];
+  if (p.ratio) lines.push(`画幅比例：${normalizeRatio(p.ratio) || p.ratio}`);
+  if (p.size) lines.push(`输出尺寸：${/px|像素/i.test(p.size) ? p.size : p.size + " px"}`);
+  if (p.language) lines.push(`图片文字语言：${p.language}`);
+  const reqs = String(p.requirements || "")
+    .split(/\r?\n/)
+    .map((x) => x.trim())
+    .filter(Boolean);
+  if (reqs.length) {
+    lines.push("合规要求：");
+    reqs.forEach((r, i) => lines.push(`${i + 1}. ${r}`));
+  }
+  lines.push("（以上平台要求优先于下方原模板；原提示词中的尺寸、比例、文字语言与合规描述若与上文冲突，一律按上文执行。）");
+  return `${lines.join("\n")}\n\n${body}`;
+}
+function platformBarHtml() {
+  const list = platformList();
+  if (!list.length) return "";
+  const pid = String(state.platformId || "") && list.some((p) => String(p.id) === String(state.platformId)) ? String(state.platformId) : "";
+  const cur = pid ? list.find((p) => String(p.id) === pid) : null;
+  const chip = (val, label) =>
+    `<button type="button" class="pbar-chip${pid === val ? " on" : ""}" aria-pressed="${pid === val ? "true" : "false"}" onclick="setDetailPlatform('${esc(val)}')">${esc(label)}</button>`;
+  const spec = cur
+    ? [cur.ratio ? `比例 ${cur.ratio}` : "", cur.size ? `尺寸 ${cur.size}` : "", cur.language ? `文字 ${cur.language}` : ""]
+        .filter(Boolean)
+        .join(" · ")
+    : "";
+  return `<div class="platform-bar-head"><span class="platform-bar-title">${ico("target")}目标平台</span><span class="platform-bar-note">${
+    cur ? `已按 ${esc(cur.name)} 要求改写下方提示词` : "默认原版，复制原提示词"
+  }</span></div>
+    <div class="platform-chips" role="group" aria-label="选择目标平台">${chip("", "原版")}${list.map((p) => chip(String(p.id), p.name)).join("")}</div>
+    ${spec ? `<p class="platform-spec">${esc(spec)} · 平台合规要求已写入提示词</p>` : ""}`;
+}
+function setDetailPlatform(id) {
+  const list = platformList();
+  state.platformId = id && list.some((p) => String(p.id) === String(id)) ? String(id) : "";
+  try {
+    localStorage.setItem("lunasol_platform_v1", state.platformId);
+  } catch {}
+  const bar = $("#platform-bar");
+  if (bar) bar.innerHTML = platformBarHtml();
+  renderPromptStage(Number(state.detailIndex) || 0, false);
+}
+
 function promptStageHtml(t, idx) {
   const items = detailItems(t);
   const total = items.length;
@@ -1035,14 +1134,18 @@ function promptStageHtml(t, idx) {
       u ? `当前积分 ${u.points}${u.forever ? " · 永久会员" : ""}，解锁后永久可见` : "登录后即可用积分或开通永久订阅解锁"
     }</p>`;
   }
+  const pf = currentPlatform();
+  const pfBadge = pf ? ` <span class="platform-badge">${esc(pf.name)}版</span>` : "";
+  const zhText = platformPrompt(cur.promptZh || "", pf);
+  const enText = platformPrompt(cur.promptEn || "", pf);
   return `${head}
     <section class="prompt-block">
-      <div class="prompt-head"><h3>中文提示词</h3><button class="btn btn-dark btn-sm" onclick="copyText('zh', this)">${ico("copy")} 一键复制</button></div>
-      <div class="prompt">${esc(cur.promptZh || "")}</div>
+      <div class="prompt-head"><h3>中文提示词${pfBadge}</h3><button class="btn btn-dark btn-sm" onclick="copyText('zh', this)">${ico("copy")} 一键复制</button></div>
+      <div class="prompt">${esc(zhText)}</div>
     </section>
     <section class="prompt-block">
-      <div class="prompt-head"><h3>英文提示词</h3><button class="btn btn-ghost btn-sm" onclick="copyText('en', this)">${ico("copy")} 复制英文</button></div>
-      <div class="prompt">${cur.promptEn ? esc(cur.promptEn) : '<span class="muted">暂无英文提示词</span>'}</div>
+      <div class="prompt-head"><h3>英文提示词${pf && cur.promptEn ? pfBadge : ""}</h3><button class="btn btn-ghost btn-sm" onclick="copyText('en', this)">${ico("copy")} 复制英文</button></div>
+      <div class="prompt">${cur.promptEn ? esc(enText) : '<span class="muted">暂无英文提示词</span>'}</div>
     </section>
     <div class="info-grid">
       <div class="info-card"><h4>参数建议</h4><p>${cur.params ? esc(cur.params) : "—"}</p></div>
@@ -1214,6 +1317,7 @@ async function detail(id) {
           ? `共 ${items.length} 个提示词：点击左侧缩略图或左右切换查看每张图，提示词会同步切换。`
           : `共 ${items.length} 张图，点击缩略图或左右切换逐张预览；提示词需解锁查看。`
       }</p>
+      ${un ? `<div class="platform-bar" id="platform-bar">${platformBarHtml()}</div>` : ""}
       <div class="prompt-stage" id="prompt-stage">${promptStageHtml(t, 0)}</div>
     </div>
   </div>`;
@@ -1224,10 +1328,12 @@ function copyText(lang, btn) {
   const t = state.detail;
   if (!t) return;
   const cur = detailItems(t)[Number(state.detailIndex) || 0] || {};
-  const text = lang === "zh" ? cur.promptZh : cur.promptEn;
+  const pf = currentPlatform();
+  const raw = lang === "zh" ? cur.promptZh : cur.promptEn;
+  const text = platformPrompt(raw, pf);
   if (!text) return toast("暂无可复制内容", "warn");
   const done = () => {
-    toast("已复制到剪贴板", "ok");
+    toast(pf ? `已复制 · ${pf.name}版提示词` : "已复制到剪贴板", "ok");
     if (btn) {
       const old = btn.innerHTML;
       btn.innerHTML = `${ico("check")} 已复制`;
@@ -2098,12 +2204,13 @@ async function admin() {
   const prev = state.admin || {};
   if (!state.admin) $("#app").innerHTML = loadingBlock("加载后台数据…");
   try {
-    const [tplRes, catRes, ordRes, userRes, subRes, catalog] = await Promise.all([
+    const [tplRes, catRes, ordRes, userRes, subRes, platRes, catalog] = await Promise.all([
       api("/api/admin/templates"),
       api("/api/admin/categories"),
       api("/api/admin/orders"),
       api("/api/admin/users"),
       api("/api/admin/submissions"),
+      api("/api/admin/platforms"),
       api("/api/catalog"),
     ]);
     if (seq !== state.routeSeq) return;
@@ -2115,10 +2222,13 @@ async function admin() {
       users: userRes.users || [],
       userSummary: userRes.summary || null,
       submissions: (subRes && subRes.submissions) || [],
+      platforms: (platRes && platRes.platforms) || [],
+      editingPlatform: null,
       subFilter: prev.subFilter || "pending",
       tab: prev.tab || "templates",
       editingTpl: null,
       editingCat: null,
+      editingPlatform: null,
       tplDraft: null,
       draftNote: "",
       tplQuery: prev.tplQuery || "",
@@ -2150,6 +2260,7 @@ function setAdminTab(tab) {
 }
 function renderAdmin() {
   const { templates, categories, orders, users, userSummary, tab } = state.admin;
+  const platforms = state.admin.platforms || [];
   const paidCount = orders.filter((o) => o.status === "paid").length;
   const totalUnlocks = templates.reduce((s, t) => s + (t.unlocks || 0), 0);
   const totalFavs = templates.reduce((s, t) => s + (t.favs || 0), 0);
@@ -2160,7 +2271,7 @@ function renderAdmin() {
   <div class="page-head admin-head">
     <div><span class="eyebrow small"><span class="dot"></span>Admin Console</span><h1>管理后台</h1><p>管理员 ${esc(
       state.user.email,
-    )} · 模板发布、注册用户、分类与订单管理</p></div>
+    )} · 模板发布、注册用户、分类、订单与平台预设管理</p></div>
     <div class="admin-head-actions">
       <button class="btn btn-ghost btn-sm" type="button" onclick="admin()">${ico("refresh")} 刷新</button>
       <a class="btn btn-ghost btn-sm" href="#/category/all">${ico("eye")} 查看前台</a>
@@ -2178,6 +2289,7 @@ function renderAdmin() {
     <button type="button" role="tab" class="${tab === "categories" ? "on" : ""}" onclick="setAdminTab('categories')">${ico("sparkle")} 分类管理<span class="tab-count">${categories.length}</span></button>
     <button type="button" role="tab" class="${tab === "orders" ? "on" : ""}" onclick="setAdminTab('orders')">${ico("clock")} 订单管理<span class="tab-count">${orders.length}</span></button>
     <button type="button" role="tab" class="${tab === "submissions" ? "on" : ""}" onclick="setAdminTab('submissions')">${ico("upload")} 共创审核<span class="tab-count">${(state.admin.submissions || []).filter((x) => x.status === "pending").length}</span></button>
+    <button type="button" role="tab" class="${tab === "platforms" ? "on" : ""}" onclick="setAdminTab('platforms')">${ico("target")} 平台预设<span class="tab-count">${platforms.length}</span></button>
   </div>
   ${
     tab === "templates"
@@ -2213,7 +2325,17 @@ function renderAdmin() {
   </div>`
           : tab === "submissions"
             ? subTabHtml()
-            : orderTabHtml()
+            : tab === "platforms"
+              ? `<div class="cat-layout">
+    <section class="admin-panel">
+      <div class="panel-head"><div><h3>平台预设</h3><p>详情页「目标平台」选项与复制改写规格 · 共 ${platforms.length} 个</p></div><button class="btn btn-dark btn-sm" type="button" onclick="resetPlatformForm()">${ico(
+        "plus",
+      )} 新增平台</button></div>
+      <div class="cat-list" id="plat-list">${platformAdminListHtml()}</div>
+    </section>
+    <section class="admin-panel" id="plat-editor">${platformEditorHtml()}</section>
+  </div>`
+              : orderTabHtml()
   }`;
 }
 
@@ -2957,6 +3079,103 @@ function catEditorHtml() {
     </div>
   </form>`;
 }
+/* ---- 目标平台预设（详情页复制提示词时按平台改写） ---- */
+
+function platformAdminListHtml() {
+  const { platforms = [], editingPlatform } = state.admin;
+  if (!platforms.length) return `<div class="tpl-empty">${ico("target")}<p>暂无平台预设，点击右上角新增</p></div>`;
+  return platforms
+    .map(
+      (p) => `<div class="cat-item${editingPlatform === p.id ? " on" : ""}">
+        <span class="cat-badge" style="background:${p.enabled ? "#0f766e" : "#9aa1ad"}">${esc((p.name || "?").slice(0, 1))}</span>
+        <span class="cat-meta"><strong>${esc(p.name)}${p.enabled ? "" : ' <em class="plat-off">已停用</em>'}</strong><small>${esc(p.ratio)} · ${esc(p.size)} · ${esc(p.language)} · 排序 ${p.sortOrder}</small></span>
+        <button type="button" class="icon-btn" onclick="editPlatform(${p.id})" title="编辑平台预设" aria-label="编辑平台预设">${ico("edit")}</button>
+        <button type="button" class="icon-btn danger" onclick="delPlatform(${p.id})" title="删除平台预设" aria-label="删除平台预设">${ico("trash")}</button>
+      </div>`,
+    )
+    .join("");
+}
+function platformEditorHtml() {
+  const a = state.admin;
+  const editing = a && a.editingPlatform ? (a.platforms || []).find((p) => p.id === a.editingPlatform) : null;
+  const p = editing || {};
+  return `<form onsubmit="return savePlatform(event)" novalidate>
+    <div class="editor-head">
+      <div><h3>${editing ? `编辑平台预设 #${editing.id}` : "新增平台预设"}</h3><p>详情页选中后，复制的提示词会按这里的比例、尺寸、语言与合规要求改写；只影响复制结果，不改原模板与积分解锁</p></div>
+      ${editing ? `<button type="button" class="btn btn-ghost btn-sm" onclick="resetPlatformForm()">${ico("plus")} 新增平台</button>` : ""}
+    </div>
+    <div class="form-grid">
+      <label class="field"><span>平台名称 <em>*</em></span><input id="pf-name" required maxlength="30" placeholder="如：Amazon" value="${esc(p.name || "")}"></label>
+      <label class="field"><span>画幅比例 <em>*</em></span><input id="pf-ratio" required maxlength="8" placeholder="如：1:1、3:4" value="${esc(p.ratio || "")}"></label>
+      <label class="field"><span>输出尺寸 <em>*</em></span><input id="pf-size" required maxlength="40" placeholder="如：2000×2000" value="${esc(p.size || "")}"></label>
+      <label class="field"><span>图片文字语言 <em>*</em></span><input id="pf-lang" required maxlength="60" placeholder="如：英文（English）" value="${esc(p.language || "")}"></label>
+      <label class="field span-2"><span>合规要求 <em>*</em> <small class="field-hint">每行一条，复制时按序号写入提示词开头；最多 2000 字</small></span><textarea id="pf-req" rows="8" maxlength="2000" required placeholder="如：主图纯白背景，无文字、Logo、水印与边框…">${esc(p.requirements || "")}</textarea></label>
+      <label class="field"><span>排序（可留空）</span><input id="pf-sort" type="number" min="0" max="9999" placeholder="数字越小越靠前" value="${p.sortOrder == null ? "" : esc(p.sortOrder)}"></label>
+      <label class="field"><span>启用状态</span><span class="check-line"><input id="pf-enabled" type="checkbox" ${p.enabled === false ? "" : "checked"}><span>在详情页显示该平台</span></span></label>
+    </div>
+    <div class="editor-actions">
+      <button class="btn btn-primary" type="submit">${ico("check")} 保存平台预设</button>
+      <button type="button" class="btn btn-ghost" onclick="resetPlatformForm()">${editing ? "取消编辑" : "清空"}</button>
+    </div>
+  </form>`;
+}
+function refreshPlatformViews() {
+  const list = $("#plat-list");
+  if (list) list.innerHTML = platformAdminListHtml();
+  const editor = $("#plat-editor");
+  if (editor) editor.innerHTML = platformEditorHtml();
+}
+function resetPlatformForm() {
+  if (!state.admin) return;
+  state.admin.editingPlatform = null;
+  refreshPlatformViews();
+}
+function editPlatform(id) {
+  if (!state.admin) return;
+  const p = (state.admin.platforms || []).find((x) => x.id === id);
+  if (!p) return;
+  state.admin.editingPlatform = id;
+  refreshPlatformViews();
+  const editor = $("#plat-editor");
+  if (editor && window.innerWidth <= 980) editor.scrollIntoView({ behavior: "smooth", block: "start" });
+}
+async function savePlatform(e) {
+  e.preventDefault();
+  const a = state.admin;
+  if (!a) return false;
+  const editing = a.editingPlatform;
+  const body = {
+    name: $("#pf-name").value.trim(),
+    ratio: $("#pf-ratio").value.trim(),
+    size: $("#pf-size").value.trim(),
+    language: $("#pf-lang").value.trim(),
+    requirements: $("#pf-req").value.trim(),
+    enabled: $("#pf-enabled").checked,
+    sortOrder: $("#pf-sort").value === "" ? undefined : Number($("#pf-sort").value),
+  };
+  try {
+    if (editing) await api("/api/admin/platforms/" + encodeURIComponent(editing), { method: "PUT", body });
+    else await api("/api/admin/platforms", { method: "POST", body });
+    toast("平台预设已保存", "ok");
+    await admin();
+  } catch (err) {
+    if (err.status === 401) return goLogin("#/admin"), false;
+    toast(err.message, "err");
+  }
+  return false;
+}
+async function delPlatform(id) {
+  if (!confirm("确认删除该平台预设？详情页将不再显示该平台选项。")) return;
+  try {
+    await api("/api/admin/platforms/" + encodeURIComponent(id), { method: "DELETE" });
+    toast("平台预设已删除", "ok");
+    admin();
+  } catch (err) {
+    if (err.status === 401) return goLogin("#/admin");
+    toast(err.message, "err");
+  }
+}
+
 function syncCatColor(v) {
   const pick = $("#c-color-pick");
   if (pick && /^#[0-9a-fA-F]{6}$/.test(v)) pick.value = v;

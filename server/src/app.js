@@ -191,6 +191,22 @@ export async function handleRequest(request, env) {
       await requireAdmin(request, env);
       return json(await adminDeleteCategory(env, parts[3]));
     }
+    if (path === "/api/admin/platforms" && method === "GET") {
+      await requireAdmin(request, env);
+      return json({ platforms: await adminListPlatforms(env) });
+    }
+    if (path === "/api/admin/platforms" && method === "POST") {
+      await requireAdmin(request, env);
+      return json({ platform: await adminCreatePlatform(request, env) }, 201);
+    }
+    if (parts[1] === "admin" && parts[2] === "platforms" && parts.length === 4 && method === "PUT") {
+      await requireAdmin(request, env);
+      return json({ platform: await adminUpdatePlatform(request, env, parts[3]) });
+    }
+    if (parts[1] === "admin" && parts[2] === "platforms" && parts.length === 4 && method === "DELETE") {
+      await requireAdmin(request, env);
+      return json(await adminDeletePlatform(env, parts[3]));
+    }
     if (path === "/api/admin/orders" && method === "GET") {
       await requireAdmin(request, env);
       return json({ orders: await adminListOrders(env, url) });
@@ -254,7 +270,7 @@ function legacyItemFromTemplate(t) {
 }
 
 async function getCatalog(env) {
-  const [cats, tpls, itemImgs] = await Promise.all([
+  const [cats, tpls, itemImgs, plats] = await Promise.all([
     env.DB.prepare("SELECT id, name, icon, color FROM categories ORDER BY sort_order ASC, id ASC").all(),
     env.DB.prepare(
       `SELECT t.id, t.cat, c.name AS catName, t.title, t.tool, t.ratio, t.tags, t.points, t.cover, t.cover_motion AS coverMotion, t.icon, t.color, t.created,
@@ -264,6 +280,9 @@ async function getCatalog(env) {
     ).all(),
     env.DB.prepare(
       "SELECT template_id, image FROM template_items WHERE image IS NOT NULL AND image != '' ORDER BY template_id ASC, sort_order ASC, id ASC",
+    ).all(),
+    env.DB.prepare(
+      "SELECT id, name, ratio, size, language, requirements FROM platform_presets WHERE enabled = 1 ORDER BY sort_order ASC, id ASC",
     ).all(),
   ]);
   // 未设置封面时，前台用前 4 张条目图片自动拼成 2×2 封面
@@ -286,6 +305,7 @@ async function getCatalog(env) {
       catName: t.catName || "",
     })),
     plans: publicPlans(),
+    platforms: (plats.results || []).map((r) => platformPresetView(r, false)),
   };
 }
 
@@ -1863,6 +1883,105 @@ async function adminDeleteCategory(env, id) {
   return { ok: true };
 }
 
+/* ---- 目标平台预设（详情页复制提示词用） ---- */
+
+// locked 前台只拿启用项；后台多返回 enabled / sortOrder
+function platformPresetView(r, admin = false) {
+  const v = {
+    id: r.id,
+    name: r.name || "",
+    ratio: r.ratio || "",
+    size: r.size || "",
+    language: r.language || "",
+    requirements: r.requirements || "",
+  };
+  if (admin) {
+    v.enabled = !!r.enabled;
+    v.sortOrder = r.sort_order;
+  }
+  return v;
+}
+
+async function adminListPlatforms(env) {
+  const rows = await env.DB.prepare(
+    "SELECT id, name, ratio, size, language, requirements, enabled, sort_order FROM platform_presets ORDER BY sort_order ASC, id ASC",
+  ).all();
+  return (rows.results || []).map((r) => platformPresetView(r, true));
+}
+
+async function nextPlatformOrder(env) {
+  const row = await env.DB.prepare("SELECT COALESCE(MAX(sort_order), 0) AS m FROM platform_presets").first();
+  return (row && row.m ? row.m : 0) + 1;
+}
+
+function validatePlatformFields(body) {
+  const name = String(body.name == null ? "" : body.name).trim();
+  if (!name || [...name].length > 30) throw new HttpError(400, "平台名称需为 1–30 字");
+  const ratio = String(body.ratio == null ? "" : body.ratio)
+    .trim()
+    .replace(/[／/]/g, ":");
+  if (!/^[1-9]\d?:[1-9]\d?$/.test(ratio)) throw new HttpError(400, "画幅比例格式不正确，示例 1:1、3:4、4:5");
+  const size = String(body.size == null ? "" : body.size).trim();
+  if (!size || [...size].length > 40) throw new HttpError(400, "输出尺寸需为 1–40 字，示例 2000×2000");
+  const language = String(body.language == null ? "" : body.language).trim();
+  if (!language || [...language].length > 60) throw new HttpError(400, "图片文字语言需为 1–60 字");
+  const requirements = String(body.requirements == null ? "" : body.requirements)
+    .replace(/\r\n/g, "\n")
+    .trim();
+  if (!requirements) throw new HttpError(400, "请填写合规要求");
+  if ([...requirements].length > 2000) throw new HttpError(400, "合规要求最多 2000 字");
+  const enabled = body.enabled === undefined ? 1 : body.enabled === true || body.enabled === 1 || body.enabled === "1" ? 1 : 0;
+  let sortOrder = null;
+  if (body.sortOrder !== undefined && body.sortOrder !== "" && body.sortOrder !== null) {
+    sortOrder = Number(body.sortOrder);
+    if (!Number.isInteger(sortOrder) || sortOrder < 0 || sortOrder > 9999) {
+      throw new HttpError(400, "排序需为 0–9999 的整数");
+    }
+  }
+  return { name, ratio, size, language, requirements, enabled, sortOrder };
+}
+
+async function adminCreatePlatform(request, env) {
+  const v = validatePlatformFields(await readJson(request));
+  const dup = await env.DB.prepare("SELECT id FROM platform_presets WHERE name = ?").bind(v.name).first();
+  if (dup) throw new HttpError(409, "平台名称已存在");
+  const sortOrder = v.sortOrder == null ? await nextPlatformOrder(env) : v.sortOrder;
+  const now = Date.now();
+  const res = await env.DB.prepare(
+    "INSERT INTO platform_presets (name, ratio, size, language, requirements, enabled, sort_order, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+  )
+    .bind(v.name, v.ratio, v.size, v.language, v.requirements, v.enabled, sortOrder, now, now)
+    .run();
+  const id = res && res.meta ? res.meta.last_row_id : null;
+  return platformPresetView({ id, ...v, sort_order: sortOrder }, true);
+}
+
+async function adminUpdatePlatform(request, env, idParam) {
+  const id = Number(idParam);
+  if (!Number.isInteger(id) || id <= 0) throw new HttpError(404, "平台预设不存在");
+  const existing = await env.DB.prepare("SELECT id, sort_order FROM platform_presets WHERE id = ?").bind(id).first();
+  if (!existing) throw new HttpError(404, "平台预设不存在");
+  const v = validatePlatformFields(await readJson(request));
+  const dup = await env.DB.prepare("SELECT id FROM platform_presets WHERE name = ? AND id != ?").bind(v.name, id).first();
+  if (dup) throw new HttpError(409, "平台名称已存在");
+  const sortOrder = v.sortOrder == null ? existing.sort_order : v.sortOrder;
+  await env.DB.prepare(
+    "UPDATE platform_presets SET name = ?, ratio = ?, size = ?, language = ?, requirements = ?, enabled = ?, sort_order = ?, updated_at = ? WHERE id = ?",
+  )
+    .bind(v.name, v.ratio, v.size, v.language, v.requirements, v.enabled, sortOrder, Date.now(), id)
+    .run();
+  return platformPresetView({ id, ...v, sort_order: sortOrder }, true);
+}
+
+async function adminDeletePlatform(env, idParam) {
+  const id = Number(idParam);
+  if (!Number.isInteger(id) || id <= 0) throw new HttpError(404, "平台预设不存在");
+  const existing = await env.DB.prepare("SELECT id FROM platform_presets WHERE id = ?").bind(id).first();
+  if (!existing) throw new HttpError(404, "平台预设不存在");
+  await env.DB.prepare("DELETE FROM platform_presets WHERE id = ?").bind(id).run();
+  return { ok: true };
+}
+
 async function adminListOrders(env, url) {
   let limit = parseInt(url.searchParams.get("limit") || "200", 10);
   if (!Number.isInteger(limit) || limit < 1) limit = 200;
@@ -2055,4 +2174,4 @@ async function uploadAvatar(request, env) {
   return { avatar: url, url, size: bytes.byteLength, type: kind.mime, user: await loadMe(env, user.id) };
 }
 
-export const __test = { PLANS, allowedOrigin, adminUploadMedia, creatorItemsFromBody, creatorSubmissionView, CREATOR_POINTS_MIN, CREATOR_POINTS_MAX, validateTemplateBody };
+export const __test = { PLANS, allowedOrigin, adminUploadMedia, creatorItemsFromBody, creatorSubmissionView, CREATOR_POINTS_MIN, CREATOR_POINTS_MAX, validateTemplateBody, validatePlatformFields, platformPresetView };
