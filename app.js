@@ -1316,6 +1316,20 @@ function setDetailPlatform(id) {
   renderPromptStage(Number(state.detailIndex) || 0, false);
 }
 
+// 所有模板统一的默认使用技巧（不再由每条模板单独维护）
+const DEFAULT_USAGE_TIPS = [
+  ["先上传自己的参考图", "商品主图、详情页、海报、包装等模板，请先把自己的产品图（白底图、实物图或场景图）上传给 AI 作为参考图，再粘贴提示词生成；只发文字，产品外观、包装文字和比例容易跑偏。"],
+  ["换成你的产品与品牌", "把提示词里的【产品】、品牌名、规格和卖点换成自己的内容；商标、字体、肖像需有授权，不要直接沿用示例里的品牌或包装文字。"],
+  ["选对平台与比例", "先在页面上方选择「目标平台」，对应比例、尺寸与合规要求会自动写入提示词；主图、详情页、竖版海报比例不同，不要混用。"],
+  ["生成后逐项核对", "检查产品结构、包装文字、品牌名、价格与功效表述是否准确；出现错字、变形或夸大描述时调整提示词重新生成，确认无误再上架使用。"],
+];
+function defaultUsageTipsHtml() {
+  return `<div class="info-card usage-card">
+      <h4>使用技巧</h4>
+      <ol class="usage-list">${DEFAULT_USAGE_TIPS.map(([h, p]) => `<li><strong>${esc(h)}</strong>：${esc(p)}</li>`).join("")}</ol>
+    </div>`;
+}
+
 function promptStageHtml(t, idx) {
   const items = detailItems(t);
   const total = items.length;
@@ -1330,7 +1344,7 @@ function promptStageHtml(t, idx) {
     return `${head}
     <div class="lock-panel">
       <div class="lock-icon">${ico("lock")}</div>
-      <div class="lock-body"><h3>解锁整组提示词</h3><p>解锁后可查看每张图对应的中英文提示词、参数建议与使用技巧，永久有效。</p></div>
+      <div class="lock-body"><h3>解锁整组提示词</h3><p>解锁后可查看每张图对应的中英文提示词与使用技巧，永久有效。</p></div>
       <div class="lock-price"><strong>${t.points}</strong><span>积分</span></div>
     </div>
     <div class="lock-actions">
@@ -1355,11 +1369,8 @@ function promptStageHtml(t, idx) {
       <div class="prompt-head"><h3>英文提示词${pf && cur.promptEn ? pfBadge : ""}</h3><button class="btn btn-ghost btn-sm" onclick="copyText('en', this)">${ico("copy")} 复制英文</button></div>
       <div class="prompt">${cur.promptEn ? esc(enText) : '<span class="muted">暂无英文提示词</span>'}</div>
     </section>
-    <div class="info-grid">
-      <div class="info-card"><h4>参数建议</h4><p>${cur.params ? esc(cur.params) : "—"}</p></div>
-      <div class="info-card"><h4>使用技巧</h4><p>${cur.tips ? esc(cur.tips) : "—"}</p></div>
-    </div>
-    <p class="prompt-tip">${ico("info")}<span><strong>使用提示</strong>：复制后请把提示词里的品牌名、产品信息与画面元素替换成你自己的内容再生成，不要直接照搬。<a class="prompt-tip-link" href="/replace?tpl=${t.id}&i=${idx}">用替换器一键替换 →</a></span></p>
+    ${defaultUsageTipsHtml()}
+    <p class="prompt-tip">${ico("info")}<span><strong>使用提示</strong>：品牌与产品信息可以在复制前用<a class="prompt-tip-link" href="/replace?tpl=${t.id}&i=${idx}">替换器一键替换</a>改好，再粘贴到你的 AI 工具；生成时请附上自己的产品图作为参考图。</span></p>
     ${designerContactHtml()}`;
 }
 
@@ -3490,17 +3501,11 @@ function blankTplItem() {
   return { title: "", image: "", promptZh: "", promptEn: "", params: "", tips: "" };
 }
 
-function itemParamChipsHtml(ratio) {
-  return paramSugsFor(ratio)
-    .map((x) => `<button type="button" class="chip" data-param="${esc(x)}" onclick="addItemParam(this)">${esc(x)}</button>`)
-    .join("");
-}
-
 function tplItemCardHtml(it, i, ratio) {
   const x = it || {};
   const image = x.image || "";
   const src = mediaUrl(image);
-  return `<div class="item-card" data-item>
+  return `<div class="item-card" data-item data-params="${esc(x.params || "")}" data-tips="${esc(x.tips || "")}">
     <div class="item-head">
       <strong>条目 <span class="item-no">${String(i + 1).padStart(2, "0")}</span></strong>
       <div class="item-ops">
@@ -3522,13 +3527,6 @@ function tplItemCardHtml(it, i, ratio) {
         <label class="field"><span>小标题（可选）</span><input class="ti-title" maxlength="60" placeholder="如：白底主图 / 场景图" value="${esc(x.title || "")}"></label>
         <label class="field"><span>中文提示词 <em>*</em></span><textarea class="ti-zh" maxlength="20000" rows="4" placeholder="填写这张图对应的中文提示词…">${esc(x.promptZh || "")}</textarea></label>
         <label class="field"><span>英文提示词</span><textarea class="ti-en" maxlength="20000" rows="3" placeholder="填写这张图对应的英文提示词（可选）…">${esc(x.promptEn || "")}</textarea></label>
-        <div class="item-two">
-          <div class="field"><span>参数建议<small class="field-hint">点击快捷项可追加</small></span>
-            <textarea class="ti-params" maxlength="5000" rows="2" aria-label="条目参数建议" placeholder="如：比例 1:1 / 写实摄影 / 柔和光影">${esc(x.params || "")}</textarea>
-            <div class="quick-chips item-chips">${itemParamChipsHtml(ratio)}</div>
-          </div>
-          <label class="field"><span>使用技巧</span><textarea class="ti-tips" maxlength="5000" rows="2" placeholder="这张图的使用技巧…">${esc(x.tips || "")}</textarea></label>
-        </div>
       </div>
     </div>
   </div>`;
@@ -3540,8 +3538,9 @@ function readTplItems() {
     image: (card.querySelector(".ti-image")?.value || "").trim(),
     promptZh: card.querySelector(".ti-zh")?.value || "",
     promptEn: card.querySelector(".ti-en")?.value || "",
-    params: card.querySelector(".ti-params")?.value || "",
-    tips: card.querySelector(".ti-tips")?.value || "",
+    // 参数建议 / 使用技巧已统一为全站默认，不再提供输入，保存时沿用条目原有数据不覆盖
+    params: card.dataset.params || "",
+    tips: card.dataset.tips || "",
   }));
 }
 
@@ -3587,7 +3586,7 @@ function removeTplItem(btn) {
   if (idx < 0) return;
   const items = readTplItems();
   const cur = items[idx] || {};
-  const hasContent = !!(cur.title || cur.image || cur.promptZh.trim() || cur.promptEn.trim() || cur.params.trim() || cur.tips.trim());
+  const hasContent = !!(cur.title || cur.image || (cur.promptZh || "").trim() || (cur.promptEn || "").trim() || (cur.params || "").trim() || (cur.tips || "").trim());
   if (cards.length <= 1) {
     writeTplItems([blankTplItem()]);
     scheduleDraftSave();
@@ -3654,19 +3653,6 @@ async function uploadItemFile(input) {
   } finally {
     if (btn) btn.disabled = false;
   }
-}
-
-function addItemParam(btn) {
-  const card = btn.closest(".item-card");
-  const el = card && card.querySelector(".ti-params");
-  if (!el) return;
-  const token = btn.dataset.param || "";
-  const cur = el.value.trim();
-  if (!token) return;
-  if (cur.includes(token)) return toast("参数建议中已包含该项", "warn");
-  el.value = cur ? `${cur.replace(/[\/／\s]+$/, "")} / ${token}` : token;
-  scheduleDraftSave();
-  el.focus();
 }
 
 function tplEditorHtml() {
@@ -3780,17 +3766,6 @@ function tplEditorHtml() {
       <span class="muted small">保存后立即生效${!editing ? " · 编辑中自动暂存草稿" : ""}</span>
     </div>
   </form>`;
-}
-function paramSugsFor(ratio) {
-  const r = normalizeRatio(ratio);
-  return [...(r ? [`比例 ${r}`] : []), "写实摄影", "商业质感", "柔和光影", "留白构图", "4K 高清"];
-}
-function renderParamChips() {
-  const sel = $("#t-ratio");
-  const ratio = sel ? sel.value : "";
-  document.querySelectorAll("#tpl-items .item-chips").forEach((box) => {
-    box.innerHTML = itemParamChipsHtml(ratio);
-  });
 }
 function renderTplEditor() {
   const box = $("#tpl-editor");
@@ -3923,7 +3898,6 @@ function onTplCatChange(el) {
   const hint = $("#ratio-hint");
   if (hint) hint.textContent = ratioHintText(nextCat);
   applyCoverRatioBox();
-  renderParamChips();
   const urlInput = $("#t-cover");
   const url = urlInput ? urlInput.value.trim() : "";
   if (url) coverRatioMeta(url);
@@ -3931,7 +3905,6 @@ function onTplCatChange(el) {
 }
 function onRatioChange() {
   applyCoverRatioBox();
-  renderParamChips();
   const urlInput = $("#t-cover");
   const url = urlInput ? urlInput.value.trim() : "";
   if (url) coverRatioMeta(url);
@@ -3972,7 +3945,6 @@ function coverRatioMeta(url, autoApply = false) {
     if (autoApply && sel && sel.value !== "long") {
       sel.value = detected;
       applyCoverRatioBox();
-      renderParamChips();
       scheduleDraftSave();
     }
     const cur = sel ? sel.value : "";
@@ -4232,8 +4204,6 @@ function subTabHtml() {
                 <div style="font-weight:700">${i + 1}. ${esc(it.title || "未命名")}</div>
                 <div style="color:var(--ink-2);white-space:pre-wrap">中文：${esc(it.promptZh || "")}</div>
                 ${it.promptEn ? `<div style="color:var(--muted);white-space:pre-wrap">英文：${esc(it.promptEn)}</div>` : ""}
-                ${it.params ? `<div style="color:var(--muted)">参数：${esc(it.params)}</div>` : ""}
-                ${it.tips ? `<div style="color:var(--muted)">技巧：${esc(it.tips)}</div>` : ""}
               </div>
             </div>`,
               )
@@ -4640,7 +4610,7 @@ const LEGAL_PAGES = {
         h: "一、服务说明",
         ps: [
           "LunaSol（域名 lunasol.work，以下简称“本平台”或“我们”）为设计师及创意工作者提供 AI 设计提示词模板的浏览、搜索、积分解锁、永久订阅、替换器（含一键替换与 AI 精准替换）、模板投稿、兑换码以及共创计划等服务。本平台由独立开发者 Luna 与 SolYoung 以个人身份共同创建并运营。",
-          "本平台提供的是提示词文本、参数建议与使用技巧，不提供 AI 图像或视频生成服务；你需自行在适配的第三方 AI 工具中使用提示词。其中「一键替换」在你的浏览器本地完成；「AI 精准替换」会将你提交的提示词与产品字段发送至本平台并转交第三方模型服务商处理，具体见《隐私政策》与《免责声明与第三方说明》。",
+          "本平台提供的是提示词文本与使用技巧，不提供 AI 图像或视频生成服务；你需自行在适配的第三方 AI 工具中使用提示词。其中「一键替换」在你的浏览器本地完成；「AI 精准替换」会将你提交的提示词与产品字段发送至本平台并转交第三方模型服务商处理，具体见《隐私政策》与《免责声明与第三方说明》。",
           "你注册、登录本平台，或购买积分包、开通永久订阅、解锁模板、使用兑换码、提交模板投稿、参与共创计划，即表示已阅读并同意本协议及《隐私政策》《退款说明》《免责声明与第三方说明》《共创计划推广协议》等规则。",
         ],
       },
@@ -4672,7 +4642,7 @@ const LEGAL_PAGES = {
         h: "四、使用规范",
         ps: [
           "购买或解锁后，你获得模板内容的非独占、不可转让的使用许可，可用于本人或所在团队的设计工作及商业项目（包括为你的客户制作设计稿）。",
-          "未经本平台书面许可，不得实施以下行为：转售、出租、分享账号，或转售、分享模板本身（含整组示例图、提示词全文、参数与技巧）；批量抓取、爬取、下载站内内容；在公开渠道完整发布、建立镜像站、资源站，或用于搭建相同或类似的模板库、课程素材与数据集；其他侵害本平台或他人合法权益的行为。",
+          "未经本平台书面许可，不得实施以下行为：转售、出租、分享账号，或转售、分享模板本身（含整组示例图、提示词全文与使用技巧）；批量抓取、爬取、下载站内内容；在公开渠道完整发布、建立镜像站、资源站，或用于搭建相同或类似的模板库、课程素材与数据集；其他侵害本平台或他人合法权益的行为。",
           "违反上述约定的，本平台有权视情节采取警告、删除内容、限制功能、封禁账号等措施，已支付费用不予退还，并保留追究法律责任的权利。你对处理结果有异议的，可通过客服邮箱提起申诉。",
           "你不得利用本平台从事违法违规行为，包括但不限于生成或传播侵犯他人肖像、姓名、商标、著作权的内容，虚假宣传、伪造资质证件、仿冒品牌等；因你的使用行为产生的责任由你自行承担。",
           "「AI 精准替换」结果由第三方模型生成，可能存在遗漏、误替换或与原提示词不一致的情形，请在复制使用前逐项核对；因未核对替换结果而继续使用原品牌、原产品信息引发的侵权、合规或平台处罚风险，由使用者自行承担。",
@@ -4692,7 +4662,7 @@ const LEGAL_PAGES = {
         h: "六、免责声明",
         ps: [
           "AI 生成结果受工具版本、模型、随机种子等因素影响，本平台不保证提示词在任何工具或版本下均能达到特定效果。",
-          "站内提供的提示词模板、参数建议与示例图仅供参考，你需结合自己的产品信息与实际使用的 AI 工具调整后使用；因直接照搬模板或示例图产生的合规、授权及上架风险由使用者自行承担。",
+          "站内提供的提示词模板与示例图仅供参考，你需结合自己的产品信息与实际使用的 AI 工具调整后使用；因直接照搬模板或示例图产生的合规、授权及上架风险由使用者自行承担。",
           "因第三方 AI 工具停服、改版、故障，或不可抗力、网络中断、基础云服务异常导致的服务中断或效果差异，本平台不承担赔偿责任，但会尽力维护模板的可用性。",
           "「AI 精准替换」依赖第三方大模型服务，其结果仅供辅助编辑参考，不保证准确、完整或符合你的预期；因模型服务中断、限流、改版或结果偏差造成的损失，本平台不承担赔偿责任。",
           "在法律允许的范围内，本平台就相关订单对你承担的赔偿责任以你实际支付的金额为上限。更详细的说明见《免责声明与第三方说明》。",
@@ -4732,7 +4702,7 @@ const LEGAL_PAGES = {
           "验证码与登录安全信息：验证码哈希值、发送与校验时间、请求 IP 地址，以及登录密码的加盐哈希值（不可逆，不保存明文密码），用于身份验证、密码校验、频率限制与防刷风控。",
           "使用与交易信息：积分余额、解锁记录、收藏记录、订单号、商品名称、金额、支付状态、支付时间及支付宝交易号。",
           "替换器产品档案：你在「替换器」中填写的产品名称、品牌、规格、核心卖点等产品信息。未登录状态下这些信息仅保存在你本机浏览器、不会上传；登录后保存到你的账号用于跨设备同步。使用「一键替换」时替换完全在你的浏览器本地完成，所粘贴的提示词不会上传；只有在你主动点击「AI 精准替换」时，提示词与产品字段才会发送至本平台服务器并转交第三方模型服务商处理（见第四条）。",
-          "投稿信息：你在「上传模板」页提交的模板标题、分类、比例、标签、补充说明、图片、中英文提示词、参数与技巧，联系方式，审核状态及积分发放记录。",
+          "投稿信息：你在「上传模板」页提交的模板标题、分类、比例、标签、补充说明、图片、中英文提示词，联系方式，审核状态及积分发放记录。",
           "共创计划信息：你申请加入共创计划时提交的真实姓名、联系邮箱、手机号、微信号、推广渠道、支付宝账号与收款人姓名、收款二维码，以及邀请关系、邀请注册记录、佣金明细、月度结算与打款记录、管理员备注。向推广者展示邀请记录时，我们仅展示被邀请用户的昵称或脱敏邮箱。",
           "兑换码与 AI 使用记录：兑换码兑换所用的账号、时间与类型；AI 精准替换的每日使用次数、匿名用户的网络地址（IP）与积分扣除记录，用于计次、计费与防止滥用。",
           "本地存储：登录会话令牌（ls_token）、模板目录缓存、平台偏好、待支付订单信息、替换器产品信息草稿，以及通过邀请链接访问时记录的邀请码（lunasol_ref_v1，保留 60 天）保存在你浏览器的 localStorage 中，用于保持登录状态、加快页面加载与注册时自动带入邀请码；我们不使用第三方广告 Cookie 或跨站追踪脚本。",
@@ -4850,7 +4820,7 @@ const LEGAL_PAGES = {
       {
         h: "一、服务性质",
         ps: [
-          "本平台仅提供 AI 设计提示词模板、参数建议、使用技巧与示例参考图，不提供 AI 图像或视频生成服务，也不代理、不代表任何第三方 AI 工具。你使用第三方工具生成内容，需遵守该工具的服务条款并自行承担相应费用与责任。",
+          "本平台仅提供 AI 设计提示词模板、使用技巧与示例参考图，不提供 AI 图像或视频生成服务，也不代理、不代表任何第三方 AI 工具。你使用第三方工具生成内容，需遵守该工具的服务条款并自行承担相应费用与责任。",
         ],
       },
       {
@@ -4906,7 +4876,7 @@ const LEGAL_PAGES = {
       {
         h: "一、原创与权利保证",
         list: [
-          "投稿内容（图片、中英文提示词、参数、说明等）必须为本人原创或已取得完整授权，不得包含他人作品、水印、品牌 Logo、明星或他人肖像、未授权字体等第三方权利内容。",
+          "投稿内容（图片、中英文提示词、说明等）必须为本人原创或已取得完整授权，不得包含他人作品、水印、品牌 Logo、明星或他人肖像、未授权字体等第三方权利内容。",
           "如投稿包含 AI 生成图片，你应保证有权使用并遵守相关法律法规与所用工具的服务条款；对外发布时请依法进行 AI 生成内容标识。",
           "投稿内容不得违法违规、侵犯他人权益、含有虚假宣传或违反公序良俗的信息。",
         ],
@@ -5123,7 +5093,7 @@ const ABOUT_PAGE = {
       h: "一、我们做什么",
       list: [
         "只做中国电商设计场景：主图、详情页、海报、包装与产品精修，按淘宝、拼多多、小红书的常用尺寸、节日节点和中文卖点排版来做。",
-        "卖整组，不卖单条词：一组图配一条中文和英文提示词，附参数建议与使用技巧，品牌位与卖点位置写清楚，把产品信息替换成你的再生成。",
+        "卖整组，不卖单条词：一组图配一条中文和英文提示词，附统一的使用技巧，品牌位与卖点位置写清楚，把产品信息替换成你的再生成。",
         "宁缺毋滥，亲自验证：每套上架前都由我们自己跑图、复核，写明实测模型、版本与失败边界；分类不追数量，只留真正测过、真的能用的。",
         "低门槛，买断不订阅：单套只需几元，一次买断即可永久解锁全站；不按月订阅，也不为生成次数焦虑。",
       ],
@@ -5132,7 +5102,7 @@ const ABOUT_PAGE = {
       h: "二、我们的故事",
       ps: [
         "LunaSol 从一个很具体的场景开始：身边太多做电商的人——店主、运营、刚入行的设计师——每天被主图、详情页、活动海报追着跑。他们不缺想法，也不缺工具，缺的是一套「拿来就能改、改完就能上架」的完整方案。",
-        "Luna 做了近 5 年产品设计，习惯把「好看」拆成能复用的结构；Solyoung 做了近 5 年新媒体运营，知道用户为什么会停下来、为什么会下单。我们把各自的经验合在一起：先选场景，再自己跑图，换一个产品重新复测，最后把提示词、参数、使用技巧和踩过的坑一起写清楚。",
+        "Luna 做了近 5 年产品设计，习惯把「好看」拆成能复用的结构；Solyoung 做了近 5 年新媒体运营，知道用户为什么会停下来、为什么会下单。我们把各自的经验合在一起：先选场景，再自己跑图，换一个产品重新复测，最后把提示词、使用技巧和踩过的坑一起写清楚。",
         "名字里的 Luna 与 Sol 也藏着我们两个人：夜里想清楚方向，白天把图做出来——这也是我们想交给你的东西：少一点试错，多一点确定。",
       ],
     },
@@ -6739,8 +6709,6 @@ function crDraft() {
       image: (el.querySelector(".cr-i-image")?.value || "").trim(),
       promptZh: el.querySelector(".cr-i-zh")?.value || "",
       promptEn: el.querySelector(".cr-i-en")?.value || "",
-      params: el.querySelector(".cr-i-params")?.value || "",
-      tips: el.querySelector(".cr-i-tips")?.value || "",
     })),
   };
 }
@@ -6794,8 +6762,6 @@ function crItemHtml(it, i) {
         <label class="field"><span>小标题（可选）</span><input class="cr-i-title" maxlength="60" placeholder="如：封面屏 / 卖点图" value="${esc(it.title || "")}"></label>
         <label class="field"><span>中文提示词 <em>*</em></span><textarea class="cr-i-zh" maxlength="20000" rows="4" placeholder="这张图对应的中文提示词">${esc(it.promptZh || "")}</textarea></label>
         <label class="field"><span>英文提示词（可选）</span><textarea class="cr-i-en" maxlength="20000" rows="2" placeholder="这张图对应的英文提示词">${esc(it.promptEn || "")}</textarea></label>
-        <label class="field"><span>参数建议（可选）</span><textarea class="cr-i-params" maxlength="5000" rows="2" placeholder="如：比例 1:1 / 写实摄影 / 柔和光影">${esc(it.params || "")}</textarea></label>
-        <label class="field"><span>使用技巧（可选）</span><textarea class="cr-i-tips" maxlength="5000" rows="2" placeholder="如：主体留白、替换品牌位后再生成">${esc(it.tips || "")}</textarea></label>
       </div>
     </div>
   </div>`;
@@ -7044,7 +7010,7 @@ function creatorPage(keepDraft = false) {
           <div id="cr-items" style="margin-top:16px"></div>
           <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-top:4px">
             <button type="button" class="btn btn-ghost btn-sm" onclick="crAddItem()">${ico("plus")} 添加一个条目</button>
-            <span class="rp-head-hint">每条 = 1 张图 + 对应的中英文提示词与参数/技巧</span>
+            <span class="rp-head-hint">每条 = 1 张图 + 对应的中英文提示词</span>
           </div>
           <label class="cr-consent"><input type="checkbox" id="cr-agree"><span>我已阅读并同意 <a href="/contribution" target="_blank" rel="noopener">《投稿与授权协议》</a>，保证投稿为本人原创或已获授权，并授权 LunaSol 展示、整理与打包销售。</span></label>
           <div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin-top:14px">
