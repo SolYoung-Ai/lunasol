@@ -116,13 +116,19 @@ async function api(path, opts = {}) {
   if (opts.body !== undefined && !isForm) headers["Content-Type"] = "application/json";
   if (state.token) headers.Authorization = "Bearer " + state.token;
   let res;
+  let timer = null;
+  const ctrl = typeof AbortController !== "undefined" && opts.timeoutMs ? new AbortController() : null;
+  if (ctrl) timer = setTimeout(() => ctrl.abort(), opts.timeoutMs);
   try {
     res = await fetch(API + path, {
       method: opts.method || "GET",
       headers,
       body: opts.body === undefined ? undefined : isForm ? opts.body : JSON.stringify(opts.body),
+      signal: ctrl ? ctrl.signal : undefined,
     });
-  } catch {
+  } catch (e) {
+    if (timer) clearTimeout(timer);
+    if (e && e.name === "AbortError") throw new Error("请求超时，请检查网络后重试");
     throw new Error("网络异常，请稍后重试");
   }
   let data = null;
@@ -131,6 +137,7 @@ async function api(path, opts = {}) {
   } catch {
     /* 非 JSON 响应 */
   }
+  if (timer) clearTimeout(timer);
   if (res.status === 401 && state.token) clearAuth();
   if (!res.ok) {
     const err = new Error((data && data.error) || `请求失败（${res.status}）`);
@@ -5838,6 +5845,33 @@ async function refreshCatalogInBackground() {
   }
 }
 
+function bootSkeleton() {
+  const ratios = ["3/4", "1/1", "3/4", "4/3", "1/1", "3/4", "1/1", "3/4"];
+  const cards = ratios
+    .map(
+      (r) =>
+        `<div class="card sk-card"><div class="sk sk-cover" style="aspect-ratio:${r};border-radius:0"></div><div class="card-body"><span class="sk sk-line w60"></span><span class="sk sk-line w80"></span><span class="sk sk-line" style="width:45%;margin-bottom:0"></span></div></div>`,
+    )
+    .join("");
+  return `<div class="page-head center boot-skel-head"><span class="sk sk-line" style="width:120px;height:22px;margin:0 auto 18px"></span><span class="sk sk-line title" style="margin:0 auto 16px"></span><span class="sk sk-line w60" style="margin:0 auto"></span></div>
+    <div class="grid boot-skel-grid">${cards}</div>
+    <p class="boot-slow" id="boot-slow-tip" hidden>当前网络加载较慢，正在自动重试；如长时间无响应，请检查网络后刷新页面。</p>`;
+}
+
+// 目录接口：国内网络访问海外接口偶发很慢，这里单次 12 秒超时并自动重试一次
+async function fetchCatalogBoot() {
+  let lastErr = null;
+  for (let i = 0; i < 2; i++) {
+    try {
+      return await api("/api/catalog", { timeoutMs: 12000 });
+    } catch (e) {
+      lastErr = e;
+      if (i === 0) await new Promise((r) => setTimeout(r, 700));
+    }
+  }
+  throw lastErr;
+}
+
 async function boot() {
   // 兼容路径式入口（如 /templates/12/ 预渲染页跳回或直接访问），统一转成 hash 路由
   const pathHit = location.pathname.match(/^\/templates\/(\d+)\/?$/);
@@ -5854,7 +5888,6 @@ async function boot() {
     kickMe();
     return;
   }
-  $("#app").innerHTML = `<div class="boot-loading"><span class="spinner"></span><p>正在加载 LunaSol…</p></div>`;
   // 2) 需要登录态的页面（个人中心/后台/上传/付款）：先拿到登录用户再渲染，避免误跳登录页；与目录并行
   if (needsUser && state.token) kickMe();
   if (cache) {
@@ -5865,9 +5898,16 @@ async function boot() {
     refreshCatalogInBackground();
     return;
   }
-  // 3) 首次访问没有缓存：等目录接口即可首屏，登录态不阻塞首屏；登录类页面等登录态一起
+  // 3) 首次访问没有缓存：先渲染骨架屏（不再整页转圈干等），同时等目录接口；登录类页面仍先等登录态
+  if (needsUser) $("#app").innerHTML = `<div class="boot-loading"><span class="spinner"></span><p>正在加载 LunaSol…</p></div>`;
+  else $("#app").innerHTML = bootSkeleton();
+  const slowTimer = setTimeout(() => {
+    const tip = $("#boot-slow-tip");
+    if (tip) tip.hidden = false;
+  }, 4500);
   try {
-    const catalog = await api("/api/catalog");
+    const catalog = await fetchCatalogBoot();
+    clearTimeout(slowTimer);
     state.catalog = catalog;
     saveCatalogCache(catalog);
     state.ready = true;
@@ -5875,13 +5915,18 @@ async function boot() {
     route();
     if (!needsUser) kickMe();
   } catch (e) {
+    clearTimeout(slowTimer);
     // 协议页不依赖接口数据，接口异常时仍可阅读
     if (["about", "terms", "privacy", "refund", "disclaimer", "contribution", "ip"].includes(head)) {
       state.ready = true;
       route();
       return;
     }
-    $("#app").innerHTML = errorCard("暂时无法连接服务", e.message, '<button class="btn btn-primary" onclick="boot()">重新加载</button>');
+    $("#app").innerHTML = errorCard(
+      "暂时无法连接服务",
+      `${e.message || "请稍后重试"}。海外接口在部分国内网络下会较慢，请检查网络后重试。`,
+      '<button class="btn btn-primary" onclick="boot()">重新加载</button>',
+    );
   }
 }
 
