@@ -3008,7 +3008,7 @@ function redeemAdminHtml() {
       ${
         list.length
           ? `<div class="card-table"><div class="table-wrap"><table class="redeem-table">
-        <thead><tr><th>兑换码</th><th>权益</th><th>状态</th><th>创建时间</th><th>使用人</th><th>使用时间</th><th>备注</th><th>操作</th></tr></thead>
+        <thead><tr><th>兑换码</th><th>权益</th><th>状态</th><th>创建时间</th><th>使用人</th><th>使用时间</th><th>备注</th><th class="ops-col">操作</th></tr></thead>
         <tbody>${list.map(redeemRowHtml).join("")}</tbody></table></div></div>`
           : `<div class="cr-empty">还没有兑换码，在上方选择类型与面额后点击「生成兑换码」</div>`
       }
@@ -3155,7 +3155,7 @@ function advSettleHtml() {
     })
     .join("");
   return `<div class="card-table"><div class="table-wrap"><table class="adv-settle-table">
-    <thead><tr><th>推广者</th><th>支付宝收款</th><th>${esc(s.month)} 佣金</th><th>订单数</th><th>状态</th><th>操作</th></tr></thead>
+    <thead><tr><th>推广者</th><th>支付宝收款</th><th>${esc(s.month)} 佣金</th><th>订单数</th><th>状态</th><th class="ops-col">操作</th></tr></thead>
     <tbody>${rows}</tbody>
   </table></div></div>
   <p class="rp-head-hint" style="margin-top:8px">待生成 ${advMoney(s.totals.pendingCents)} · 已生成待打款 ${advMoney(s.totals.unpaidCents)} · 已打款 ${advMoney(s.totals.paidCents)}</p>`;
