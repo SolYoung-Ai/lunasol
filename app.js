@@ -1080,13 +1080,22 @@ function platformPrompt(text, p) {
   lines.push("（以上平台要求优先于下方原模板；原提示词中的尺寸、比例、文字语言与合规描述若与上文冲突，一律按上文执行。）");
   return `${lines.join("\n")}\n\n${body}`;
 }
+function platformIconSrc(u) {
+  const s = String(u || "").trim();
+  if (!s) return "";
+  return s.startsWith("/api/media/") ? mediaUrl(s) : s;
+}
 function platformBarHtml() {
   const list = platformList();
   if (!list.length) return "";
   const pid = String(state.platformId || "") && list.some((p) => String(p.id) === String(state.platformId)) ? String(state.platformId) : "";
   const cur = pid ? list.find((p) => String(p.id) === pid) : null;
-  const chip = (val, label) =>
-    `<button type="button" class="pbar-chip${pid === val ? " on" : ""}" aria-pressed="${pid === val ? "true" : "false"}" onclick="setDetailPlatform('${esc(val)}')">${esc(label)}</button>`;
+  const chip = (val, label, iconHtml = "") =>
+    `<button type="button" class="pbar-chip${pid === val ? " on" : ""}" aria-pressed="${pid === val ? "true" : "false"}" onclick="setDetailPlatform('${esc(val)}')">${iconHtml}<span>${esc(label)}</span></button>`;
+  const pfIcon = (u) => {
+    const src = platformIconSrc(u);
+    return src ? `<img class="pbar-ico" src="${esc(src)}" alt="" loading="lazy" draggable="false">` : "";
+  };
   const spec = cur
     ? [cur.ratio ? `比例 ${cur.ratio}` : "", cur.size ? `尺寸 ${cur.size}` : "", cur.language ? `文字 ${cur.language}` : ""]
         .filter(Boolean)
@@ -1095,7 +1104,7 @@ function platformBarHtml() {
   return `<div class="platform-bar-head"><span class="platform-bar-title">${ico("target")}目标平台</span><span class="platform-bar-note">${
     cur ? `已按 ${esc(cur.name)} 要求改写下方提示词` : "默认原版，复制原提示词"
   }</span></div>
-    <div class="platform-chips" role="group" aria-label="选择目标平台">${chip("", "原版")}${list.map((p) => chip(String(p.id), p.name)).join("")}</div>
+    <div class="platform-chips" role="group" aria-label="选择目标平台">${chip("", "原版", ico("image"))}${list.map((p) => chip(String(p.id), p.name, pfIcon(p.icon))).join("")}</div>
     ${spec ? `<p class="platform-spec">${esc(spec)} · 平台合规要求已写入提示词</p>` : ""}`;
 }
 function setDetailPlatform(id) {
@@ -3087,7 +3096,11 @@ function platformAdminListHtml() {
   return platforms
     .map(
       (p) => `<div class="cat-item${editingPlatform === p.id ? " on" : ""}">
-        <span class="cat-badge" style="background:${p.enabled ? "#0f766e" : "#9aa1ad"}">${esc((p.name || "?").slice(0, 1))}</span>
+        ${
+          platformIconSrc(p.icon)
+            ? `<span class="cat-badge plat-badge-img-wrap"><img class="plat-badge-img" src="${esc(platformIconSrc(p.icon))}" alt="" draggable="false"></span>`
+            : `<span class="cat-badge" style="background:${p.enabled ? "#0f766e" : "#9aa1ad"}">${esc((p.name || "?").slice(0, 1))}</span>`
+        }
         <span class="cat-meta"><strong>${esc(p.name)}${p.enabled ? "" : ' <em class="plat-off">已停用</em>'}</strong><small>${esc(p.ratio)} · ${esc(p.size)} · ${esc(p.language)} · 排序 ${p.sortOrder}</small></span>
         <button type="button" class="icon-btn" onclick="editPlatform(${p.id})" title="编辑平台预设" aria-label="编辑平台预设">${ico("edit")}</button>
         <button type="button" class="icon-btn danger" onclick="delPlatform(${p.id})" title="删除平台预设" aria-label="删除平台预设">${ico("trash")}</button>
@@ -3106,6 +3119,7 @@ function platformEditorHtml() {
     </div>
     <div class="form-grid">
       <label class="field"><span>平台名称 <em>*</em></span><input id="pf-name" required maxlength="30" placeholder="如：Amazon" value="${esc(p.name || "")}"></label>
+      <label class="field"><span>图标地址 <small class="field-hint">可选 · 站内路径或 https 链接，留空只显示文字</small></span><input id="pf-icon" maxlength="300" list="pf-icon-list" placeholder="/assets/platforms/amazon.svg" value="${esc(p.icon || "")}" oninput="platformIconPreview(this.value)"><datalist id="pf-icon-list"><option value="/assets/platforms/amazon.svg">Amazon</option><option value="/assets/platforms/shopee.svg">Shopee</option><option value="/assets/platforms/taobao.svg">淘宝·天猫</option><option value="/assets/platforms/xiaohongshu.svg">小红书</option><option value="/assets/platforms/douyin.svg">抖音</option></datalist></label>
       <label class="field"><span>画幅比例 <em>*</em></span><input id="pf-ratio" required maxlength="8" placeholder="如：1:1、3:4" value="${esc(p.ratio || "")}"></label>
       <label class="field"><span>输出尺寸 <em>*</em></span><input id="pf-size" required maxlength="40" placeholder="如：2000×2000" value="${esc(p.size || "")}"></label>
       <label class="field"><span>图片文字语言 <em>*</em></span><input id="pf-lang" required maxlength="60" placeholder="如：英文（English）" value="${esc(p.language || "")}"></label>
@@ -3113,6 +3127,7 @@ function platformEditorHtml() {
       <label class="field"><span>排序（可留空）</span><input id="pf-sort" type="number" min="0" max="9999" placeholder="数字越小越靠前" value="${p.sortOrder == null ? "" : esc(p.sortOrder)}"></label>
       <label class="field"><span>启用状态</span><span class="check-line"><input id="pf-enabled" type="checkbox" ${p.enabled === false ? "" : "checked"}><span>在详情页显示该平台</span></span></label>
     </div>
+    <div class="platform-icon-preview" id="pf-icon-preview">${platformIconPreviewHtml(p.icon)}</div>
     <div class="editor-actions">
       <button class="btn btn-primary" type="submit">${ico("check")} 保存平台预设</button>
       <button type="button" class="btn btn-ghost" onclick="resetPlatformForm()">${editing ? "取消编辑" : "清空"}</button>
@@ -3139,6 +3154,16 @@ function editPlatform(id) {
   const editor = $("#plat-editor");
   if (editor && window.innerWidth <= 980) editor.scrollIntoView({ behavior: "smooth", block: "start" });
 }
+function platformIconPreviewHtml(u) {
+  const src = platformIconSrc(u);
+  return src
+    ? `<span class="platform-icon-preview-label">图标预览</span><img class="pbar-ico" src="${esc(src)}" alt="" draggable="false"><span class="platform-icon-preview-path">${esc(src)}</span>`
+    : `<span class="platform-icon-preview-label">图标预览</span><span class="platform-icon-preview-path">未设置图标，详情页只显示平台名称</span>`;
+}
+function platformIconPreview(v) {
+  const box = $("#pf-icon-preview");
+  if (box) box.innerHTML = platformIconPreviewHtml(v);
+}
 async function savePlatform(e) {
   e.preventDefault();
   const a = state.admin;
@@ -3146,6 +3171,7 @@ async function savePlatform(e) {
   const editing = a.editingPlatform;
   const body = {
     name: $("#pf-name").value.trim(),
+    icon: $("#pf-icon").value.trim(),
     ratio: $("#pf-ratio").value.trim(),
     size: $("#pf-size").value.trim(),
     language: $("#pf-lang").value.trim(),

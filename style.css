@@ -467,9 +467,16 @@ html body.page-about .doc-page{padding-top:22px}
 .platform-bar-title .ico{width:15px;height:15px;color:var(--brand-dark)}
 .platform-bar-note{font-size:12px;color:var(--muted)}
 .platform-chips{display:flex;gap:7px;flex-wrap:wrap}
-.pbar-chip{appearance:none;border:1px solid var(--line);background:#fff;color:var(--ink-2);font-size:12.5px;font-weight:600;padding:6px 12px;border-radius:999px;cursor:pointer;line-height:1.3;transition:border-color .16s,background .16s,color .16s}
+.pbar-chip{display:inline-flex;align-items:center;gap:6px;appearance:none;border:1px solid var(--line);background:#fff;color:var(--ink-2);font-size:12.5px;font-weight:600;padding:6px 12px;border-radius:999px;cursor:pointer;line-height:1.3;transition:border-color .16s,background .16s,color .16s}
 .pbar-chip:hover{border-color:#cfd3db;color:var(--ink)}
 .pbar-chip.on{background:var(--ink);border-color:var(--ink);color:#fff}
+.pbar-chip .ico{width:15px;height:15px;flex:0 0 auto}
+.pbar-ico{height:18px;width:18px;max-width:56px;object-fit:contain;display:block;flex:0 0 auto}
+.plat-badge-img-wrap{background:#fff;border:1px solid var(--line);padding:0;overflow:hidden}
+.plat-badge-img{width:24px;height:24px;object-fit:contain;display:block}
+.platform-icon-preview{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin:2px 0 14px;padding:9px 12px;border:1px dashed var(--line);border-radius:12px;background:#fbfbfc}
+.platform-icon-preview-label{font-size:12px;font-weight:700;color:var(--ink-2)}
+.platform-icon-preview-path{font-size:11.5px;color:var(--muted);word-break:break-all}
 .platform-spec{margin:8px 0 0;font-size:12px;color:var(--muted);line-height:1.6}
 .platform-badge{display:inline-flex;align-items:center;margin-left:6px;padding:1px 8px;border-radius:999px;background:var(--brand-soft);color:var(--brand-dark);font-size:11px;font-weight:700;vertical-align:middle}
 /* 后台：平台预设表单 */
