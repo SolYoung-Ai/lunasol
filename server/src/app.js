@@ -954,6 +954,12 @@ function creatorSubmissionView(row) {
     ratio: row.ratio || "",
     tags: Array.isArray(tags) ? tags : [],
     note: row.note || "",
+    cover: row.cover || "",
+    points: Number(row.points) || 0,
+    contactName: row.contact_name || "",
+    contactEmail: row.contact_email || "",
+    contactPhone: row.contact_phone || "",
+    contactWechat: row.contact_wechat || "",
     items: Array.isArray(items) ? items : [],
     status: row.status || "pending",
     rejectReason: row.reject_reason || "",
@@ -1022,6 +1028,25 @@ async function creatorListSubmissions(request, env) {
   return { submissions: (res.results || []).map(creatorSubmissionView) };
 }
 
+// 投稿人联系方式：姓名、邮箱必填；电话/微信至少填一个，方便审核与后续沟通（仅管理员可见）
+function creatorContactFromBody(body) {
+  const contactName = field(body, "contactName", 30, { required: true, label: "联系人姓名" });
+  const contactEmail = field(body, "contactEmail", 100, { required: true, label: "联系邮箱" });
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(contactEmail)) throw new HttpError(400, "联系邮箱格式不正确");
+  const contactPhone = field(body, "contactPhone", 20, { label: "联系电话" });
+  if (contactPhone && !/^[0-9+\-\s()]{5,20}$/.test(contactPhone)) throw new HttpError(400, "联系电话格式不正确");
+  const contactWechat = field(body, "contactWechat", 40, { label: "微信号" });
+  if (!contactPhone && !contactWechat) throw new HttpError(400, "请至少填写联系电话或微信号，方便审核时联系你");
+  return { contactName, contactEmail, contactPhone, contactWechat };
+}
+
+function creatorPointsFromBody(body) {
+  if (body.points === undefined || body.points === null || body.points === "") return 0;
+  const points = Number(body.points);
+  if (!Number.isInteger(points) || points < 1 || points > 99999) throw new HttpError(400, "积分价格需为 1–99999 的整数");
+  return points;
+}
+
 async function creatorCreateSubmission(request, env) {
   const { user } = await requireAuth(request, env);
   const body = await readJson(request);
@@ -1041,6 +1066,10 @@ async function creatorCreateSubmission(request, env) {
     throw new HttpError(400, e.message);
   }
   const note = field(body, "note", 1000, { label: "补充说明" });
+  const coverRaw = field(body, "cover", 500, { label: "封面图" });
+  const cover = coverRaw ? validateImageUrl(coverRaw, "封面图") : "";
+  const points = creatorPointsFromBody(body);
+  const contact = creatorContactFromBody(body);
   const items = creatorItemsFromBody(body.items);
   const now = Date.now();
   // 限制待审核数量，防止批量灌水
@@ -1058,10 +1087,26 @@ async function creatorCreateSubmission(request, env) {
     throw new HttpError(429, `每天最多提交 ${CREATOR_DAILY_LIMIT} 份，明天再来`);
   }
   const res = await env.DB.prepare(
-    `INSERT INTO creator_submissions (user_id, title, cat, ratio, tags, note, items, status, created_at, updated_at)
-     VALUES (?, ?, ?, ?, ?, ?, ?, 'pending', ?, ?)`,
+    `INSERT INTO creator_submissions (user_id, title, cat, ratio, tags, note, cover, points, contact_name, contact_email, contact_phone, contact_wechat, items, status, created_at, updated_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'pending', ?, ?)`,
   )
-    .bind(user.id, title, cat, ratio, JSON.stringify(tags), note, JSON.stringify(items), now, now)
+    .bind(
+      user.id,
+      title,
+      cat,
+      ratio,
+      JSON.stringify(tags),
+      note,
+      cover,
+      points,
+      contact.contactName,
+      contact.contactEmail,
+      contact.contactPhone,
+      contact.contactWechat,
+      JSON.stringify(items),
+      now,
+      now,
+    )
     .run();
   const id = res.meta && res.meta.last_row_id;
   const row = await env.DB.prepare(
@@ -2717,4 +2762,4 @@ async function uploadAvatar(request, env) {
   return { avatar: url, url, size: bytes.byteLength, type: kind.mime, user: await loadMe(env, user.id) };
 }
 
-export const __test = { PLANS, allowedOrigin, adminUploadMedia, creatorItemsFromBody, creatorSubmissionView, CREATOR_POINTS_MIN, CREATOR_POINTS_MAX, validateTemplateBody, validatePlatformFields, platformPresetView };
+export const __test = { PLANS, allowedOrigin, adminUploadMedia, creatorItemsFromBody, creatorSubmissionView, creatorContactFromBody, creatorPointsFromBody, CREATOR_POINTS_MIN, CREATOR_POINTS_MAX, validateTemplateBody, validatePlatformFields, platformPresetView };

@@ -172,7 +172,7 @@ function updateNav() {
   else if (seg[0] === "admin") key = "admin";
   else if (seg[0] === "about") key = "about";
   else if (seg[0] === "replace") key = "replace";
-  else if (seg[0] === "create") key = "me"; // 上传模板页归在个人中心入口下
+  else if (seg[0] === "create") key = "templates"; // 上传模板页从模板库进入，归在模板库下
   document.querySelectorAll(".nav a[data-nav]").forEach((a) => {
     a.classList.toggle("active", a.dataset.nav === key);
   });
@@ -626,12 +626,15 @@ function category(id, q, sort, tagParam) {
       <h1>${esc(title)}</h1>
       <p>共 ${ts.length} 个模板${kw ? `，搜索「${esc(q)}」` : ""}${tagSummary}</p>
     </div>
-    <form class="inline-search" onsubmit="return categorySearch(event,'${esc(id)}')">
-      ${ico("search")}
-      <input id="cat-q" value="${esc(q || "")}" placeholder="搜索模板或标签" autocomplete="off">
-      <input type="hidden" id="cat-tag" value="${esc(tagQ)}">
-      <button class="btn btn-dark btn-sm" type="submit">搜索</button>
-    </form>
+    <div class="cat-head-tools">
+      <form class="inline-search" onsubmit="return categorySearch(event,'${esc(id)}')">
+        ${ico("search")}
+        <input id="cat-q" value="${esc(q || "")}" placeholder="搜索模板或标签" autocomplete="off">
+        <input type="hidden" id="cat-tag" value="${esc(tagQ)}">
+        <button class="btn btn-dark btn-sm" type="submit">搜索</button>
+      </form>
+      <a class="btn btn-primary btn-sm cat-upload-entry" href="#/create" title="上传整组模板，审核通过可得 50–100 积分">${ico("upload")} 上传模板</a>
+    </div>
   </div>
   ${cats(id)}
   ${
@@ -2111,7 +2114,6 @@ async function me(orderId) {
     </div>
     <div class="profile-actions">
       <a class="btn btn-primary" href="#/pricing">${u.forever ? "查看方案" : "充值 / 订阅"}</a>
-      <a class="btn btn-ghost" href="#/create" title="上传整组模板，审核通过可得 50–100 积分">${ico("upload")} 上传模板</a>
       <a class="btn btn-ghost" href="#/account">${ico("user")} 账户信息</a>
       <button class="btn btn-ghost" onclick="logout()">${ico("logout")} 退出登录</button>
     </div>
@@ -3443,7 +3445,17 @@ function subTabHtml() {
           <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap"><strong>${esc(x.title)}</strong>${crStatusBadge(x.status)}</div>
           <span class="rp-head-hint">${esc(x.userEmail || "")}${x.userName ? `（${esc(x.userName)}）` : ""} · ${esc(fmtDateTime(x.createdAt))}</span>
         </div>
-        <p class="cr-sub-meta">${esc(x.catName || x.cat || "未分类")} · ${x.items.length} 张图${x.ratio ? ` · ${esc(x.ratio)}` : ""}${x.tags && x.tags.length ? ` · #${x.tags.map(esc).join(" #")}` : ""}</p>
+        ${
+          x.contactName || x.contactEmail || x.contactPhone || x.contactWechat
+            ? `<p class="cr-sub-meta cr-sub-contact"><b>投稿人：</b>${esc(x.contactName || "-")}${
+                x.contactEmail ? ` · 邮箱 <a href="mailto:${esc(x.contactEmail)}">${esc(x.contactEmail)}</a>` : ""
+              }${x.contactPhone ? ` · 电话 <a href="tel:${esc(x.contactPhone)}">${esc(x.contactPhone)}</a>` : ""}${
+                x.contactWechat ? ` · 微信 <b>${esc(x.contactWechat)}</b>` : ""
+              }${x.userEmail && x.userEmail !== x.contactEmail ? ` · 账号 ${esc(x.userEmail)}` : ""}</p>`
+            : ""
+        }
+        <p class="cr-sub-meta">${x.points ? `期望积分 <b>${x.points}</b> · ` : ""}${esc(x.catName || x.cat || "未分类")} · ${x.items.length} 张图${x.ratio ? ` · ${esc(x.ratio)}` : ""}${x.tags && x.tags.length ? ` · #${x.tags.map(esc).join(" #")}` : ""}</p>
+        ${x.cover ? `<div class="cr-sub-cover"><a href="${esc(mediaUrl(x.cover))}" target="_blank" rel="noopener"><img src="${esc(mediaUrl(x.cover))}" alt="封面图" loading="lazy"></a><span>封面图</span></div>` : ""}
         ${x.note ? `<p class="cr-sub-meta">补充说明：${esc(x.note)}</p>` : ""}
         ${x.status === "rejected" && x.rejectReason ? `<p class="cr-reject">驳回理由：${esc(x.rejectReason)}</p>` : ""}
         ${x.status === "approved" ? `<p class="cr-sub-meta">已发放 <b>${x.pointsAwarded}</b> 积分 · 审核人 ${esc(x.reviewedBy || "")}</p>` : ""}
@@ -5317,7 +5329,7 @@ async function replacePage(q) {
 
 function crS() {
   if (!state.creator) {
-    state.creator = { subs: null, loadingSubs: false, items: [crBlankItem()], cat: "", ratio: "", tags: "", note: "", submitting: false, uploading: 0 };
+    state.creator = { subs: null, loadingSubs: false, items: [crBlankItem()], cat: "", ratio: "", tags: "", note: "", cover: "", points: "", contact: null, submitting: false, uploading: 0 };
   }
   return state.creator;
 }
@@ -5331,6 +5343,12 @@ function crDraft() {
     ratio: $("#cr-ratio")?.value || "",
     tags: $("#cr-tags")?.value || "",
     note: $("#cr-note")?.value || "",
+    points: ($("#cr-points")?.value || "").trim(),
+    cover: ($("#cr-cover")?.value || "").trim(),
+    contactName: ($("#cr-contact-name")?.value || "").trim(),
+    contactEmail: ($("#cr-contact-email")?.value || "").trim(),
+    contactPhone: ($("#cr-contact-phone")?.value || "").trim(),
+    contactWechat: ($("#cr-contact-wechat")?.value || "").trim(),
     items: [...document.querySelectorAll("#cr-items .cr-item")].map((el) => ({
       title: (el.querySelector(".cr-i-title")?.value || "").trim(),
       image: (el.querySelector(".cr-i-image")?.value || "").trim(),
@@ -5391,8 +5409,8 @@ function crItemHtml(it, i) {
         <label class="field"><span>小标题（可选）</span><input class="cr-i-title" maxlength="60" placeholder="如：封面屏 / 卖点图" value="${esc(it.title || "")}"></label>
         <label class="field"><span>中文提示词 <em>*</em></span><textarea class="cr-i-zh" maxlength="20000" rows="4" placeholder="这张图对应的中文提示词">${esc(it.promptZh || "")}</textarea></label>
         <label class="field"><span>英文提示词（可选）</span><textarea class="cr-i-en" maxlength="20000" rows="2" placeholder="这张图对应的英文提示词">${esc(it.promptEn || "")}</textarea></label>
-        <label class="field"><span>参数建议（可选）</span><input class="cr-i-params" maxlength="5000" placeholder="如：比例 1:1 / 写实摄影 / 柔和光影" value="${esc(it.params || "")}"></label>
-        <label class="field"><span>使用技巧（可选）</span><input class="cr-i-tips" maxlength="5000" placeholder="如：主体留白、替换品牌位后再生成" value="${esc(it.tips || "")}"></label>
+        <label class="field"><span>参数建议（可选）</span><textarea class="cr-i-params" maxlength="5000" rows="2" placeholder="如：比例 1:1 / 写实摄影 / 柔和光影">${esc(it.params || "")}</textarea></label>
+        <label class="field"><span>使用技巧（可选）</span><textarea class="cr-i-tips" maxlength="5000" rows="2" placeholder="如：主体留白、替换品牌位后再生成">${esc(it.tips || "")}</textarea></label>
       </div>
     </div>
   </div>`;
@@ -5403,6 +5421,51 @@ function crWriteItems() {
   if (!box) return;
   const list = c.items.length ? c.items : [crBlankItem()];
   box.innerHTML = list.map(crItemHtml).join("");
+}
+function crPickCover() {
+  const f = $("#cr-cover-file");
+  if (f) f.click();
+}
+function crSyncCover(inp) {
+  const box = $("#cr-cover-box");
+  if (!box) return;
+  const v = String((inp && inp.value) || "").trim();
+  box.innerHTML = v ? `<img src="${esc(mediaUrl(v))}" alt="封面预览">` : `<span>${ico("image")} 点击上传封面</span>`;
+}
+function crClearCover() {
+  const inp = $("#cr-cover");
+  if (inp) inp.value = "";
+  const box = $("#cr-cover-box");
+  if (box) box.innerHTML = `<span>${ico("image")} 点击上传封面</span>`;
+  crS().cover = "";
+}
+async function crUploadCover(input) {
+  const file = input && input.files && input.files[0];
+  if (input) input.value = "";
+  if (!file) return;
+  if (!COVER_TYPES.includes(file.type)) return toast("仅支持 JPG / PNG / WebP / GIF / AVIF 图片", "err");
+  if (file.size > COVER_MAX_BYTES) return toast("图片不能超过 5MB", "err");
+  if (!state.user) {
+    toast("请先登录再上传图片", "warn");
+    goLogin("#/create");
+    return;
+  }
+  const fd = new FormData();
+  fd.append("file", file);
+  const box = $("#cr-cover-box");
+  if (box) box.classList.add("uploading");
+  try {
+    const res = await api("/api/creator/upload", { method: "POST", body: fd });
+    const inp = $("#cr-cover");
+    if (inp) inp.value = res.url;
+    crSyncCover({ value: res.url });
+    toast("封面上传成功", "ok");
+  } catch (e) {
+    if (e.status === 401) return goLogin("#/create");
+    toast(e.message, "err");
+  } finally {
+    if (box) box.classList.remove("uploading");
+  }
 }
 function crSyncImage(inp) {
   const cell = inp.closest(".cr-item").querySelector(".cr-img");
@@ -5470,6 +5533,12 @@ async function crSubmit() {
   const d = crDraft();
   if (!d.title) return toast("请填写模板标题", "err");
   if (!d.cat) return toast("请选择分类", "err");
+  const pts = Number(d.points);
+  if (!d.points || !Number.isInteger(pts) || pts < 1 || pts > 99999) return toast("请填写 1–99999 的整数积分价格", "err");
+  if (!d.contactName) return toast("请填写联系人姓名", "err");
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(d.contactEmail)) return toast("请填写正确的联系邮箱", "err");
+  if (!d.contactPhone && !d.contactWechat) return toast("请至少填写联系电话或微信号，方便审核时联系你", "err");
+  if (d.contactPhone && !/^[0-9+\-\s()]{5,20}$/.test(d.contactPhone)) return toast("联系电话格式不正确", "err");
   const items = d.items.filter((it) => it.image || it.promptZh.trim() || it.title || it.promptEn || it.params || it.tips);
   if (!items.length) return toast("至少填写 1 条带图片和中文提示词的条目", "err");
   for (let i = 0; i < items.length; i++) {
@@ -5482,10 +5551,26 @@ async function crSubmit() {
   try {
     await api("/api/creator/submissions", {
       method: "POST",
-      body: { title: d.title, cat: d.cat, ratio: d.ratio, tags: d.tags, note: d.note, items },
+      body: {
+        title: d.title,
+        cat: d.cat,
+        ratio: d.ratio,
+        tags: d.tags,
+        note: d.note,
+        cover: d.cover,
+        points: pts,
+        contactName: d.contactName,
+        contactEmail: d.contactEmail,
+        contactPhone: d.contactPhone,
+        contactWechat: d.contactWechat,
+        items,
+      },
     });
     toast("已提交，等待审核", "ok");
     c.items = [crBlankItem()];
+    c.cover = "";
+    c.points = "";
+    c.contact = null;
     c.subs = null;
     creatorPage(true);
     crLoadSubs();
@@ -5525,6 +5610,8 @@ function creatorPage(keepDraft = false) {
   const c = crS();
   const cats = (state.catalog && state.catalog.categories) || [];
   const ratios = RATIO_PRESETS.map(([v, label]) => `<option value="${esc(v)}" ${c.ratio === v ? "selected" : ""}>${esc(label)}</option>`).join("");
+  const ct = c.contact || { name: (state.user && state.user.nickname) || "", email: (state.user && state.user.email) || "", phone: "", wechat: "" };
+  const coverVal = c.cover || "";
   $("#app").innerHTML = `<section class="cr-page">
     <div class="page-head cr-head">
       <div>
@@ -5546,8 +5633,28 @@ function creatorPage(keepDraft = false) {
             <label class="field span-2"><span>模板标题 <em>*</em></span><input id="cr-title" maxlength="100" placeholder="如：新中式长图风详情页·9屏模板组" value="${esc(keepDraft ? c.title || "" : "")}"></label>
             <label class="field"><span>分类 <em>*</em></span><select id="cr-cat" onchange="crOnCatChange(this.value)"><option value="">请选择分类</option>${cats.map((x) => `<option value="${esc(x.id)}" ${c.cat === x.id ? "selected" : ""}>${esc((x.icon ? x.icon + " " : "") + x.name)}</option>`).join("")}</select></label>
             <label class="field"><span>展示比例</span><select id="cr-ratio"><option value="">按原图比例</option>${ratios}</select></label>
-            <label class="field span-2"><span>标签 <small class="field-hint">可选 · 逗号或空格分隔，最多 10 个</small></span><input id="cr-tags" maxlength="200" placeholder="如：详情页, 新中式, 食品饮料" value="${esc(keepDraft ? c.tags || "" : "")}"></label>
+            <label class="field"><span>积分价格 <em>*</em> <small class="field-hint">整组解锁价，审核时平台可按内容调整</small></span><input id="cr-points" type="number" min="1" max="99999" step="1" required placeholder="如：60" value="${esc(c.points || "")}"></label>
+            <label class="field"><span>标签 <small class="field-hint">可选 · 逗号或空格分隔，最多 10 个</small></span><input id="cr-tags" maxlength="200" placeholder="如：详情页, 新中式, 食品饮料" value="${esc(keepDraft ? c.tags || "" : "")}"></label>
             <label class="field span-2"><span>补充说明 <small class="field-hint">可选</small></span><textarea id="cr-note" rows="2" maxlength="1000" placeholder="如：测试用的模型、参数、适合什么产品、注意事项">${esc(keepDraft ? c.note || "" : "")}</textarea></label>
+            <div class="span-2 cr-form-sep">联系方式 <small>仅管理员审核时可见，不会公开展示；用于审核结果与上架沟通</small></div>
+            <label class="field"><span>姓名 <em>*</em></span><input id="cr-contact-name" maxlength="30" placeholder="怎么称呼你" value="${esc(ct.name || "")}"></label>
+            <label class="field"><span>邮箱 <em>*</em></span><input id="cr-contact-email" type="email" maxlength="100" placeholder="name@example.com" value="${esc(ct.email || "")}"></label>
+            <label class="field"><span>电话 <small class="field-hint">电话 / 微信至少填一个</small></span><input id="cr-contact-phone" maxlength="20" placeholder="手机或座机" value="${esc(ct.phone || "")}"></label>
+            <label class="field"><span>微信号</span><input id="cr-contact-wechat" maxlength="40" placeholder="微信号" value="${esc(ct.wechat || "")}"></label>
+          </div>
+          <div class="cr-cover-field">
+            <div class="cr-cover-box" id="cr-cover-box" role="button" tabindex="0" onclick="crPickCover()" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();crPickCover();}">${
+              coverVal ? `<img src="${esc(mediaUrl(coverVal))}" alt="封面预览">` : `<span>${ico("image")} 点击上传封面</span>`
+            }</div>
+            <input type="file" id="cr-cover-file" accept="image/jpeg,image/png,image/webp,image/gif,image/avif" hidden onchange="crUploadCover(this)">
+            <div class="cr-cover-side">
+              <div class="cr-img-ops">
+                <button type="button" class="btn btn-ghost btn-sm" onclick="crPickCover()">${ico("upload")} 选择封面图</button>
+                <button type="button" class="btn btn-ghost btn-sm" onclick="crClearCover()">移除</button>
+              </div>
+              <input id="cr-cover" maxlength="500" placeholder="或粘贴图片链接 https://…" value="${esc(coverVal)}" oninput="crSyncCover(this)" aria-label="封面图地址">
+              <p class="rp-head-hint">可选：和后台一致，封面留空时自动取本组前 4 张条目图拼成 2×2 封面；支持 JPG / PNG / WebP / GIF / AVIF，单张 ≤ 5MB。</p>
+            </div>
           </div>
           <div id="cr-items" style="margin-top:16px"></div>
           <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-top:4px">
@@ -5574,6 +5681,7 @@ function creatorPage(keepDraft = false) {
               <li>必须原创或有权使用：不能有品牌 logo、明星肖像、他人作品或水印。</li>
               <li>审核通过后获得 <b>50–100 积分</b>，按整组质量与完整度评定，积分不可提现。</li>
               <li>投稿即视为同意 <a href="#/contribution" style="color:var(--brand-dark);font-weight:600">《投稿与授权协议》</a>，授权 LunaSol 展示、整理、打包销售，平台会注明作者昵称。</li>
+              <li>提交时请填写真实姓名、邮箱以及电话或微信（仅管理员可见），方便审核与上架沟通。</li>
               <li>待审核最多同时 5 份，每天最多提交 3 份；审核结果会显示在「我的投稿」。</li>
             </ol>
           </div>
