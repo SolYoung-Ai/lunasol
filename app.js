@@ -2530,13 +2530,12 @@ async function admin() {
   const prev = state.admin || {};
   if (!state.admin) $("#app").innerHTML = loadingBlock("加载后台数据…");
   try {
-    const [tplRes, catRes, ordRes, userRes, subRes, platRes, catalog] = await Promise.all([
+    const [tplRes, catRes, ordRes, userRes, subRes, catalog] = await Promise.all([
       api("/api/admin/templates"),
       api("/api/admin/categories"),
       api("/api/admin/orders"),
       api("/api/admin/users"),
       api("/api/admin/submissions"),
-      api("/api/admin/platforms"),
       api("/api/catalog"),
     ]);
     if (seq !== state.routeSeq) return;
@@ -2548,13 +2547,10 @@ async function admin() {
       users: userRes.users || [],
       userSummary: userRes.summary || null,
       submissions: (subRes && subRes.submissions) || [],
-      platforms: (platRes && platRes.platforms) || [],
-      editingPlatform: null,
       subFilter: prev.subFilter || "pending",
       tab: prev.tab || "templates",
       editingTpl: null,
       editingCat: null,
-      editingPlatform: null,
       tplDraft: null,
       draftNote: "",
       tplQuery: prev.tplQuery || "",
@@ -2586,7 +2582,6 @@ function setAdminTab(tab) {
 }
 function renderAdmin() {
   const { templates, categories, orders, users, userSummary, tab } = state.admin;
-  const platforms = state.admin.platforms || [];
   const paidCount = orders.filter((o) => o.status === "paid").length;
   const totalUnlocks = templates.reduce((s, t) => s + (t.unlocks || 0), 0);
   const totalFavs = templates.reduce((s, t) => s + (t.favs || 0), 0);
@@ -2597,7 +2592,7 @@ function renderAdmin() {
   <div class="page-head admin-head">
     <div><span class="eyebrow small"><span class="dot"></span>Admin Console</span><h1>管理后台</h1><p>管理员 ${esc(
       state.user.email,
-    )} · 模板发布、注册用户、分类、订单与平台预设管理</p></div>
+    )} · 模板发布、注册用户、分类与订单管理</p></div>
     <div class="admin-head-actions">
       <button class="btn btn-ghost btn-sm" type="button" onclick="admin()">${ico("refresh")} 刷新</button>
       <a class="btn btn-ghost btn-sm" href="#/category/all">${ico("eye")} 查看前台</a>
@@ -2613,7 +2608,6 @@ function renderAdmin() {
     <button type="button" role="tab" class="${tab === "templates" ? "on" : ""}" onclick="setAdminTab('templates')">${ico("box")} 模板管理<span class="tab-count">${templates.length}</span></button>
     <button type="button" role="tab" class="${tab === "categories" ? "on" : ""}" onclick="setAdminTab('categories')">${ico("sparkle")} 分类管理<span class="tab-count">${categories.length}</span></button>
     <button type="button" role="tab" class="${tab === "submissions" ? "on" : ""}" onclick="setAdminTab('submissions')">${ico("upload")} 共创审核<span class="tab-count">${(state.admin.submissions || []).filter((x) => x.status === "pending").length}</span></button>
-    <button type="button" role="tab" class="${tab === "platforms" ? "on" : ""}" onclick="setAdminTab('platforms')">${ico("target")} 平台预设<span class="tab-count">${platforms.length}</span></button>
     <button type="button" role="tab" class="${tab === "users" ? "on" : ""}" onclick="setAdminTab('users')">${ico("user")} 用户管理<span class="tab-count">${userCount}</span></button>
     <button type="button" role="tab" class="${tab === "orders" ? "on" : ""}" onclick="setAdminTab('orders')">${ico("clock")} 订单管理<span class="tab-count">${orders.length}</span></button>
   </div>
@@ -2651,17 +2645,7 @@ function renderAdmin() {
   </div>`
           : tab === "submissions"
             ? subTabHtml()
-            : tab === "platforms"
-              ? `<div class="cat-layout">
-    <section class="admin-panel">
-      <div class="panel-head"><div><h3>平台预设</h3><p>详情页「目标平台」选项与复制改写规格 · 共 ${platforms.length} 个</p></div><button class="btn btn-dark btn-sm" type="button" onclick="resetPlatformForm()">${ico(
-        "plus",
-      )} 新增平台</button></div>
-      <div class="cat-list" id="plat-list">${platformAdminListHtml()}</div>
-    </section>
-    <section class="admin-panel" id="plat-editor">${platformEditorHtml()}</section>
-  </div>`
-              : orderTabHtml()
+            : orderTabHtml()
   }`;
 }
 
@@ -3405,126 +3389,6 @@ function catEditorHtml() {
     </div>
   </form>`;
 }
-/* ---- 目标平台预设（详情页复制提示词时按平台改写） ---- */
-
-function platformAdminListHtml() {
-  const { platforms = [], editingPlatform } = state.admin;
-  if (!platforms.length) return `<div class="tpl-empty">${ico("target")}<p>暂无平台预设，点击右上角新增</p></div>`;
-  return platforms
-    .map(
-      (p) => `<div class="cat-item${editingPlatform === p.id ? " on" : ""}">
-        ${
-          platformIconSrc(p.icon)
-            ? `<span class="cat-badge plat-badge-img-wrap"><img class="plat-badge-img" src="${esc(platformIconSrc(p.icon))}" alt="" draggable="false"></span>`
-            : `<span class="cat-badge" style="background:${safeColor(p.color || (p.enabled ? "#0f766e" : "#9aa1ad"))}">${esc((p.name || "?").slice(0, 1))}</span>`
-        }
-        <span class="cat-meta"><strong>${esc(p.name)}${p.enabled ? "" : ' <em class="plat-off">已停用</em>'}</strong><small>${esc(p.ratio)} · ${esc(p.size)} · ${esc(p.language)}${p.color ? " · " + esc(p.color) : ""} · 排序 ${p.sortOrder}</small></span>
-        <button type="button" class="icon-btn" onclick="editPlatform(${p.id})" title="编辑平台预设" aria-label="编辑平台预设">${ico("edit")}</button>
-        <button type="button" class="icon-btn danger" onclick="delPlatform(${p.id})" title="删除平台预设" aria-label="删除平台预设">${ico("trash")}</button>
-      </div>`,
-    )
-    .join("");
-}
-function platformEditorHtml() {
-  const a = state.admin;
-  const editing = a && a.editingPlatform ? (a.platforms || []).find((p) => p.id === a.editingPlatform) : null;
-  const p = editing || {};
-  return `<form onsubmit="return savePlatform(event)" novalidate>
-    <div class="editor-head">
-      <div><h3>${editing ? `编辑平台预设 #${editing.id}` : "新增平台预设"}</h3><p>详情页选中后，复制的提示词会按这里的比例、尺寸、语言与合规要求改写；只影响复制结果，不改原模板与积分解锁</p></div>
-      ${editing ? `<button type="button" class="btn btn-ghost btn-sm" onclick="resetPlatformForm()">${ico("plus")} 新增平台</button>` : ""}
-    </div>
-    <div class="form-grid">
-      <label class="field"><span>平台名称 <em>*</em></span><input id="pf-name" required maxlength="30" placeholder="如：Amazon" value="${esc(p.name || "")}"></label>
-      <label class="field"><span>图标地址 <small class="field-hint">可选 · 站内路径或 https 链接，留空只显示文字</small></span><input id="pf-icon" maxlength="300" list="pf-icon-list" placeholder="/assets/platforms/amazon.svg" value="${esc(p.icon || "")}" oninput="platformIconPreview(this.value)"><datalist id="pf-icon-list"><option value="/assets/platforms/amazon.svg">Amazon</option><option value="/assets/platforms/shopee.svg">Shopee</option><option value="/assets/platforms/taobao.svg">淘宝</option><option value="/assets/platforms/tmall.svg">天猫</option><option value="/assets/platforms/xiaohongshu.svg">小红书</option><option value="/assets/platforms/douyin.svg">抖音</option></datalist></label>
-      <label class="field"><span>主题色 <small class="field-hint">详情页平台按钮底色</small></span><div class="color-field"><input id="pf-color" maxlength="16" placeholder="#FF9900" value="${esc(p.color || "")}" oninput="syncPlatformColor(this.value)"><input id="pf-color-pick" type="color" aria-label="选择主题色" value="${safeColor(p.color || "#FF9900")}" oninput="document.getElementById('pf-color').value=this.value.toUpperCase()"></div></label>
-      <label class="field"><span>画幅比例 <em>*</em></span><input id="pf-ratio" required maxlength="8" placeholder="如：1:1、3:4" value="${esc(p.ratio || "")}"></label>
-      <label class="field"><span>输出尺寸 <em>*</em></span><input id="pf-size" required maxlength="40" placeholder="如：2000×2000" value="${esc(p.size || "")}"></label>
-      <label class="field"><span>图片文字语言 <em>*</em></span><input id="pf-lang" required maxlength="60" placeholder="如：英文（English）" value="${esc(p.language || "")}"></label>
-      <label class="field span-2"><span>合规要求 <em>*</em> <small class="field-hint">每行一条，复制时按序号写入提示词开头；最多 2000 字</small></span><textarea id="pf-req" rows="8" maxlength="2000" required placeholder="如：主图纯白背景，无文字、Logo、水印与边框…">${esc(p.requirements || "")}</textarea></label>
-      <label class="field"><span>排序（可留空）</span><input id="pf-sort" type="number" min="0" max="9999" placeholder="数字越小越靠前" value="${p.sortOrder == null ? "" : esc(p.sortOrder)}"></label>
-      <label class="field"><span>启用状态</span><span class="check-line"><input id="pf-enabled" type="checkbox" ${p.enabled === false ? "" : "checked"}><span>在详情页显示该平台</span></span></label>
-    </div>
-    <div class="platform-icon-preview" id="pf-icon-preview">${platformIconPreviewHtml(p.icon)}</div>
-    <div class="editor-actions">
-      <button class="btn btn-primary" type="submit">${ico("check")} 保存平台预设</button>
-      <button type="button" class="btn btn-ghost" onclick="resetPlatformForm()">${editing ? "取消编辑" : "清空"}</button>
-    </div>
-  </form>`;
-}
-function refreshPlatformViews() {
-  const list = $("#plat-list");
-  if (list) list.innerHTML = platformAdminListHtml();
-  const editor = $("#plat-editor");
-  if (editor) editor.innerHTML = platformEditorHtml();
-}
-function resetPlatformForm() {
-  if (!state.admin) return;
-  state.admin.editingPlatform = null;
-  refreshPlatformViews();
-}
-function editPlatform(id) {
-  if (!state.admin) return;
-  const p = (state.admin.platforms || []).find((x) => x.id === id);
-  if (!p) return;
-  state.admin.editingPlatform = id;
-  refreshPlatformViews();
-  const editor = $("#plat-editor");
-  if (editor && window.innerWidth <= 980) editor.scrollIntoView({ behavior: "smooth", block: "start" });
-}
-function syncPlatformColor(v) {
-  const pick = $("#pf-color-pick");
-  if (pick && /^#[0-9a-fA-F]{6}$/.test(v)) pick.value = v;
-}
-function platformIconPreviewHtml(u) {
-  const src = platformIconSrc(u);
-  return src
-    ? `<span class="platform-icon-preview-label">图标预览</span><img class="pbar-ico" src="${esc(src)}" alt="" draggable="false"><span class="platform-icon-preview-path">${esc(src)}</span>`
-    : `<span class="platform-icon-preview-label">图标预览</span><span class="platform-icon-preview-path">未设置图标，详情页只显示平台名称</span>`;
-}
-function platformIconPreview(v) {
-  const box = $("#pf-icon-preview");
-  if (box) box.innerHTML = platformIconPreviewHtml(v);
-}
-async function savePlatform(e) {
-  e.preventDefault();
-  const a = state.admin;
-  if (!a) return false;
-  const editing = a.editingPlatform;
-  const body = {
-    name: $("#pf-name").value.trim(),
-    icon: $("#pf-icon").value.trim(),
-    color: $("#pf-color").value.trim(),
-    ratio: $("#pf-ratio").value.trim(),
-    size: $("#pf-size").value.trim(),
-    language: $("#pf-lang").value.trim(),
-    requirements: $("#pf-req").value.trim(),
-    enabled: $("#pf-enabled").checked,
-    sortOrder: $("#pf-sort").value === "" ? undefined : Number($("#pf-sort").value),
-  };
-  try {
-    if (editing) await api("/api/admin/platforms/" + encodeURIComponent(editing), { method: "PUT", body });
-    else await api("/api/admin/platforms", { method: "POST", body });
-    toast("平台预设已保存", "ok");
-    await admin();
-  } catch (err) {
-    if (err.status === 401) return goLogin("#/admin"), false;
-    toast(err.message, "err");
-  }
-  return false;
-}
-async function delPlatform(id) {
-  if (!confirm("确认删除该平台预设？详情页将不再显示该平台选项。")) return;
-  try {
-    await api("/api/admin/platforms/" + encodeURIComponent(id), { method: "DELETE" });
-    toast("平台预设已删除", "ok");
-    admin();
-  } catch (err) {
-    if (err.status === 401) return goLogin("#/admin");
-    toast(err.message, "err");
-  }
-}
-
 function syncCatColor(v) {
   const pick = $("#c-color-pick");
   if (pick && /^#[0-9a-fA-F]{6}$/.test(v)) pick.value = v;
