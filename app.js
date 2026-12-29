@@ -3975,8 +3975,6 @@ function usersTabHtml() {
     ["", "全部"],
     ["forever", "永久会员"],
     ["paid", "已付费"],
-    ["password", "已设密码"],
-    ["nopassword", "未设密码"],
   ];
   return `<section class="admin-panel">
     <div class="panel-head"><div><h3>注册用户</h3><p>共 ${total} 位注册用户${total > a.users.length ? ` · 当前显示最近 ${a.users.length} 位` : ""} · 邮箱注册并验证后即可登录，支持密码与验证码两种方式</p></div></div>
@@ -4006,8 +4004,6 @@ function userTableHtml() {
   const list = a.users.filter((u) => {
     if (a.userFilter === "forever" && !u.forever) return false;
     if (a.userFilter === "paid" && !(u.paidOrders > 0)) return false;
-    if (a.userFilter === "password" && !u.hasPassword) return false;
-    if (a.userFilter === "nopassword" && u.hasPassword) return false;
     if (!q) return true;
     return `${u.email} ${u.id}`.toLowerCase().includes(q);
   });
