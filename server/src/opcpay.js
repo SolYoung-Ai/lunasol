@@ -35,9 +35,11 @@ export async function opcpayRequest(env, key, path, body, opts = {}) {
   const timer = setTimeout(() => ctrl.abort(), timeoutMs);
   let res;
   try {
+    // Workers 不支持 redirect:"error"（需兼容开关），改用 manual 并自行拒绝 3xx：
+    // 宁可报错也不跟随重定向，避免把 Authorization 头带到其他地址
     res = await fetch(opcpayBase(env) + path, {
       method,
-      redirect: "error",
+      redirect: "manual",
       headers: { Authorization: "Bearer " + key, "Content-Type": "application/json" },
       body: body === undefined ? undefined : JSON.stringify(body),
       signal: ctrl.signal,
@@ -54,6 +56,9 @@ export async function opcpayRequest(env, key, path, body, opts = {}) {
     );
   }
   clearTimeout(timer);
+  if (!res.status || (res.status >= 300 && res.status < 400)) {
+    throw new OpcpayError("一人付接口返回重定向，已拒绝", res.status || 0, "redirect_not_allowed", "", false, null);
+  }
   let data = null;
   try {
     data = await res.json();
