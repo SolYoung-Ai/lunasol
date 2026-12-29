@@ -2817,11 +2817,6 @@ function setAdminTab(tab) {
 }
 function renderAdmin() {
   const { templates, categories, orders, users, userSummary, tab } = state.admin;
-  const paidCount = orders.filter((o) => o.status === "paid").length;
-  const totalUnlocks = templates.reduce((s, t) => s + (t.unlocks || 0), 0);
-  const totalFavs = templates.reduce((s, t) => s + (t.favs || 0), 0);
-  const withCover = templates.filter((t) => t.cover).length;
-  const autoCover = templates.filter((t) => !t.cover && collageImagesFromItems(t.items).length).length;
   const userCount = (userSummary && userSummary.total) || users.length;
   $("#app").innerHTML = `
   <div class="page-head admin-head">
@@ -2832,12 +2827,6 @@ function renderAdmin() {
       <button class="btn btn-ghost btn-sm" type="button" onclick="admin()">${ico("refresh")} 刷新</button>
       <a class="btn btn-ghost btn-sm" href="/category?id=all">${ico("eye")} 查看前台</a>
     </div>
-  </div>
-  <div class="stat-grid admin-stats">
-    <div class="stat-card"><div class="stat-top"><span>模板总数</span><i class="stat-ico">${ico("box")}</i></div><strong>${templates.length}</strong><small>${withCover} 个自定义封面${autoCover ? ` · ${autoCover} 个自动拼图` : ""}</small></div>
-    <div class="stat-card"><div class="stat-top"><span>注册用户</span><i class="stat-ico">${ico("user")}</i></div><strong>${userCount}</strong><small>已设密码 ${(userSummary && userSummary.hasPassword) || 0} · 永久会员 ${(userSummary && userSummary.forever) || 0}</small></div>
-    <div class="stat-card"><div class="stat-top"><span>订单总数</span><i class="stat-ico">${ico("coin")}</i></div><strong>${orders.length}</strong><small>已支付 ${paidCount} 笔</small></div>
-    <div class="stat-card"><div class="stat-top"><span>累计解锁</span><i class="stat-ico">${ico("unlock")}</i></div><strong>${totalUnlocks}</strong><small>累计收藏 ${totalFavs}</small></div>
   </div>
   <div class="admin-tabs" role="tablist">
     <button type="button" role="tab" class="${tab === "templates" ? "on" : ""}" onclick="setAdminTab('templates')">${ico("box")} 模板管理<span class="tab-count">${templates.length}</span></button>
