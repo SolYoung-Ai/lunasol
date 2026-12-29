@@ -315,7 +315,9 @@ function coverHtml(t, extra = "") {
   } else {
     inner = esc(t.icon || "");
   }
-  return `<div class="${cls}" style="${coverBg(t)}${css ? `;--ratio:${css}` : ""}">${inner}</div>`;
+  // 有图时统一白底：透明底 PNG/WebP 的插画不会被分类主题色染成彩色底；仅无图占位才用分类主题色
+  const bg = src || imgs.length ? "background:#fff" : coverBg(t);
+  return `<div class="${cls}" style="${bg}${css ? `;--ratio:${css}` : ""}">${inner}</div>`;
 }
 // 长图轮播：量出封面图完整高度，算出需要滑动的距离与匀速下滑时长（写入 CSS 变量，悬停时由 CSS transition 播放）
 function coverLongInit(img) {
@@ -2691,7 +2693,7 @@ function tplListHtml() {
           : esc(t.icon || "");
       return `<div class="tpl-item${a.editingTpl === t.id ? " on" : ""}">
         <button type="button" class="tpl-item-main" onclick="editTpl(${t.id})">
-          <span class="tpl-thumb" style="${coverBg(t)}">${thumbInner}</span>
+          <span class="tpl-thumb" style="${src || autoImgs.length ? "background:#fff" : coverBg(t)}">${thumbInner}</span>
           <span class="tpl-info">
             <strong>${esc(t.title)}</strong>
             <small>${esc(t.catName)} · ${esc(ratioLabel(t.ratio))} · ${t.points} 积分</small>
