@@ -2608,7 +2608,7 @@ function renderAdmin() {
   <div class="admin-tabs" role="tablist">
     <button type="button" role="tab" class="${tab === "templates" ? "on" : ""}" onclick="setAdminTab('templates')">${ico("box")} 模板管理<span class="tab-count">${templates.length}</span></button>
     <button type="button" role="tab" class="${tab === "categories" ? "on" : ""}" onclick="setAdminTab('categories')">${ico("sparkle")} 分类管理<span class="tab-count">${categories.length}</span></button>
-    <button type="button" role="tab" class="${tab === "submissions" ? "on" : ""}" onclick="setAdminTab('submissions')">${ico("upload")} 共创审核<span class="tab-count">${(state.admin.submissions || []).filter((x) => x.status === "pending").length}</span></button>
+    <button type="button" role="tab" class="${tab === "submissions" ? "on" : ""}" onclick="setAdminTab('submissions')">${ico("upload")} 投稿审核<span class="tab-count">${(state.admin.submissions || []).filter((x) => x.status === "pending").length}</span></button>
     <button type="button" role="tab" class="${tab === "users" ? "on" : ""}" onclick="setAdminTab('users')">${ico("user")} 用户管理<span class="tab-count">${userCount}</span></button>
     <button type="button" role="tab" class="${tab === "orders" ? "on" : ""}" onclick="setAdminTab('orders')">${ico("clock")} 订单管理<span class="tab-count">${orders.length}</span></button>
   </div>
@@ -3422,7 +3422,7 @@ function subTabHtml() {
   ];
   return `<div class="admin-panel">
     <div class="panel-head">
-      <div><h3>共创审核</h3><p>用户在模板库「上传模板」页提交的模板 · 通过后按 50–100 积分发放，积分立即到账</p></div>
+      <div><h3>投稿审核</h3><p>用户在模板库「上传模板」页提交的模板 · 通过后按 50–100 积分发放，积分立即到账</p></div>
       <div style="display:flex;gap:6px;flex-wrap:wrap">
         ${filters
           .map(
@@ -3881,9 +3881,9 @@ const LEGAL_PAGES = {
       {
         h: "一、服务说明",
         ps: [
-          "LunaSol（域名 lunasol.work，以下简称“本平台”或“我们”）为设计师及创意工作者提供 AI 设计提示词模板的浏览、搜索、积分解锁、永久订阅、替换器与共创投稿等服务。本平台由独立开发者 Luna 与 SolYoung 以个人身份共同创建并运营。",
+          "LunaSol（域名 lunasol.work，以下简称“本平台”或“我们”）为设计师及创意工作者提供 AI 设计提示词模板的浏览、搜索、积分解锁、永久订阅、替换器与模板投稿等服务。本平台由独立开发者 Luna 与 SolYoung 以个人身份共同创建并运营。",
           "本平台提供的是提示词文本、参数建议与使用技巧，不提供 AI 图像或视频生成服务；你需自行在适配的第三方 AI 工具中使用提示词。",
-          "你注册、登录本平台，或购买积分包、开通永久订阅、解锁模板、提交共创投稿，即表示已阅读并同意本协议及《隐私政策》《退款说明》《免责声明与第三方说明》等规则。",
+          "你注册、登录本平台，或购买积分包、开通永久订阅、解锁模板、提交模板投稿，即表示已阅读并同意本协议及《隐私政策》《退款说明》《免责声明与第三方说明》等规则。",
         ],
       },
       {
@@ -3969,7 +3969,7 @@ const LEGAL_PAGES = {
           "验证码与登录安全信息：验证码哈希值、发送与校验时间、请求 IP 地址，以及登录密码的加盐哈希值（不可逆，不保存明文密码），用于身份验证、密码校验、频率限制与防刷风控。",
           "使用与交易信息：积分余额、解锁记录、收藏记录、订单号、商品名称、金额、支付状态、支付时间及支付宝交易号。",
           "替换器产品档案：你在「替换器」中填写的产品名称、品牌、规格、核心卖点等产品信息。未登录状态下这些信息仅保存在你本机浏览器、不会上传；登录后保存到你的账号用于跨设备同步。替换在你的浏览器本地完成，所粘贴的提示词不会上传到服务器。",
-          "共创投稿信息：你在「设计师共创」提交的模板标题、分类、比例、标签、补充说明、图片、中英文提示词、参数与技巧，审核状态及积分发放记录。",
+          "投稿信息：你在「上传模板」页提交的模板标题、分类、比例、标签、补充说明、图片、中英文提示词、参数与技巧，联系方式，审核状态及积分发放记录。",
           "本地存储：登录会话令牌（ls_token）、模板目录缓存、平台偏好、待支付订单信息保存在你浏览器的 localStorage 中，用于保持登录状态与加快页面加载；我们不使用第三方广告 Cookie 或跨站追踪脚本。",
           "我们不会收集你的支付宝账号、银行卡号、支付密码等支付敏感信息，支付过程由支付宝及一人付按其隐私政策处理。",
         ],
@@ -3977,7 +3977,7 @@ const LEGAL_PAGES = {
       {
         h: "二、信息的使用目的",
         ps: [
-          "提供账号登录、积分结算、模板解锁、收藏与订单查询等核心功能；进行验证码发送频率限制、异常登录与交易风控；审核共创投稿并发放积分；处理侵权投诉、售后、争议；在法律法规允许范围内改进产品体验。",
+          "提供账号登录、积分结算、模板解锁、收藏与订单查询等核心功能；进行验证码发送频率限制、异常登录与交易风控；审核模板投稿并发放积分；处理侵权投诉、售后、争议；在法律法规允许范围内改进产品体验。",
           "我们不会出售你的个人信息，也不会将其用于本政策未载明的其他用途。",
         ],
       },
@@ -4126,8 +4126,8 @@ const LEGAL_PAGES = {
   },
   contribution: {
     title: "投稿与授权协议",
-    eyebrow: "共创投稿规则",
-    intro: "你在「设计师共创」页面提交模板投稿，即表示你已阅读并同意本协议全部内容。",
+    eyebrow: "投稿规则",
+    intro: "你在「上传模板」页面提交模板投稿，即表示你已阅读并同意本协议全部内容。",
     sections: [
       {
         h: "一、原创与权利保证",
@@ -4916,7 +4916,7 @@ function rpRender() {
         <h1>提示词替换器</h1>
         <p>把你的产品信息存一次，任何来源的提示词粘贴进来，自动找出产品信息换成你的。</p>
       </div>
-      <a class="btn btn-ghost btn-sm rp-create-link" href="#/create">有模板？投稿到共创换积分 →</a>
+      <a class="btn btn-ghost btn-sm rp-create-link" href="#/create">有模板？投稿得积分 →</a>
     </div>
     <div class="rp-layout">
       <aside class="rp-side">
@@ -5324,7 +5324,7 @@ async function replacePage(q) {
   if (state.user && state.token) rpCloudSync();
 }
 
-/* ---------------- 共创：提交模板，审核通过得积分 ---------------- */
+/* ---------------- 投稿：提交模板，审核通过得积分 ---------------- */
 
 function crS() {
   if (!state.creator) {
@@ -5605,7 +5605,7 @@ async function crLoadSubs() {
 }
 function creatorPage(keepDraft = false) {
   const seq = ++state.routeSeq;
-  setTitle("设计师共创 · 投稿得积分");
+  setTitle("投稿得积分");
   const c = crS();
   const cats = (state.catalog && state.catalog.categories) || [];
   const ratios = RATIO_PRESETS.map(([v, label]) => `<option value="${esc(v)}" ${c.ratio === v ? "selected" : ""}>${esc(label)}</option>`).join("");
@@ -5615,7 +5615,7 @@ function creatorPage(keepDraft = false) {
     <div class="page-head cr-head">
       <div>
         <span class="eyebrow small"><span class="dot"></span>上传模板</span>
-        <h1>设计师共创 · 投稿得积分</h1>
+        <h1>投稿得积分</h1>
         <p>把你验证过的整组模板提交上来，审核通过即可获得 50–100 积分，积分可直接用来解锁站内模板。</p>
       </div>
     </div>

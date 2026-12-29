@@ -149,7 +149,7 @@ export async function handleRequest(request, env) {
     if (path === "/api/products" && method === "PUT") return json(await handlePutProducts(request, env));
     if (path === "/api/replacer/ai" && method === "POST") return json(await handleReplacerAi(request, env));
 
-    // ---- 共创：设计师提交模板、审核通过发积分 ----
+    // ---- 投稿：设计师提交模板、审核通过发积分 ----
     if (path === "/api/creator/upload" && method === "POST") return json(await creatorUploadMedia(request, env), 201);
     if (path === "/api/creator/submissions" && method === "GET") return json(await creatorListSubmissions(request, env));
     if (path === "/api/creator/submissions" && method === "POST") return json(await creatorCreateSubmission(request, env), 201);
@@ -441,7 +441,7 @@ async function unlockTemplate(request, env, idParam) {
   if (!fresh) throw new HttpError(401, "请先登录");
   if (fresh.forever) return { ok: true, already: true, user: await loadMe(env, user.id) };
 
-  // 站内积分（共创奖励 / 历史积分）足够时走原有扣减路径，保持不变
+  // 站内积分（投稿奖励 / 历史积分）足够时走原有扣减路径，保持不变
   if (fresh.points >= price) {
     const now = Date.now();
     const results = await env.DB.batch([
@@ -920,7 +920,7 @@ async function handlePutProducts(request, env) {
   return { products: (fresh.results || []).map(productView) };
 }
 
-/* ---------------- 共创：设计师提交模板，审核通过获得积分 ---------------- */
+/* ---------------- 投稿：设计师提交模板，审核通过获得积分 ---------------- */
 
 const CREATOR_MAX_ITEMS = 30;
 const CREATOR_POINTS_MIN = 50;
