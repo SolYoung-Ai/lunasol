@@ -282,7 +282,7 @@ async function getCatalog(env) {
       "SELECT template_id, image FROM template_items WHERE image IS NOT NULL AND image != '' ORDER BY template_id ASC, sort_order ASC, id ASC",
     ).all(),
     env.DB.prepare(
-      "SELECT id, name, icon, ratio, size, language, requirements FROM platform_presets WHERE enabled = 1 ORDER BY sort_order ASC, id ASC",
+      "SELECT id, name, icon, color, ratio, size, language, requirements FROM platform_presets WHERE enabled = 1 ORDER BY sort_order ASC, id ASC",
     ).all(),
   ]);
   // 未设置封面时，前台用前 4 张条目图片自动拼成 2×2 封面
@@ -1891,6 +1891,7 @@ function platformPresetView(r, admin = false) {
     id: r.id,
     name: r.name || "",
     icon: r.icon || "",
+    color: r.color || "",
     ratio: r.ratio || "",
     size: r.size || "",
     language: r.language || "",
@@ -1905,7 +1906,7 @@ function platformPresetView(r, admin = false) {
 
 async function adminListPlatforms(env) {
   const rows = await env.DB.prepare(
-    "SELECT id, name, icon, ratio, size, language, requirements, enabled, sort_order FROM platform_presets ORDER BY sort_order ASC, id ASC",
+    "SELECT id, name, icon, color, ratio, size, language, requirements, enabled, sort_order FROM platform_presets ORDER BY sort_order ASC, id ASC",
   ).all();
   return (rows.results || []).map((r) => platformPresetView(r, true));
 }
@@ -1924,6 +1925,11 @@ function validatePlatformFields(body) {
     if (!/^(https?:\/\/|\/)/i.test(icon)) {
       throw new HttpError(400, "图标地址需为站内路径（如 /assets/platforms/amazon.svg）或 https 链接");
     }
+  }
+  let color = String(body.color == null ? "" : body.color).trim();
+  if (color) {
+    if (!/^#[0-9a-fA-F]{6}$/.test(color)) throw new HttpError(400, "主题色格式不正确，示例 #FF9900（16 进制 6 位）");
+    color = color.toUpperCase();
   }
   const ratio = String(body.ratio == null ? "" : body.ratio)
     .trim()
@@ -1946,7 +1952,7 @@ function validatePlatformFields(body) {
       throw new HttpError(400, "排序需为 0–9999 的整数");
     }
   }
-  return { name, icon, ratio, size, language, requirements, enabled, sortOrder };
+  return { name, icon, color, ratio, size, language, requirements, enabled, sortOrder };
 }
 
 async function adminCreatePlatform(request, env) {
@@ -1956,9 +1962,9 @@ async function adminCreatePlatform(request, env) {
   const sortOrder = v.sortOrder == null ? await nextPlatformOrder(env) : v.sortOrder;
   const now = Date.now();
   const res = await env.DB.prepare(
-    "INSERT INTO platform_presets (name, icon, ratio, size, language, requirements, enabled, sort_order, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+    "INSERT INTO platform_presets (name, icon, color, ratio, size, language, requirements, enabled, sort_order, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
   )
-    .bind(v.name, v.icon, v.ratio, v.size, v.language, v.requirements, v.enabled, sortOrder, now, now)
+    .bind(v.name, v.icon, v.color, v.ratio, v.size, v.language, v.requirements, v.enabled, sortOrder, now, now)
     .run();
   const id = res && res.meta ? res.meta.last_row_id : null;
   return platformPresetView({ id, ...v, sort_order: sortOrder }, true);
@@ -1974,9 +1980,9 @@ async function adminUpdatePlatform(request, env, idParam) {
   if (dup) throw new HttpError(409, "平台名称已存在");
   const sortOrder = v.sortOrder == null ? existing.sort_order : v.sortOrder;
   await env.DB.prepare(
-    "UPDATE platform_presets SET name = ?, icon = ?, ratio = ?, size = ?, language = ?, requirements = ?, enabled = ?, sort_order = ?, updated_at = ? WHERE id = ?",
+    "UPDATE platform_presets SET name = ?, icon = ?, color = ?, ratio = ?, size = ?, language = ?, requirements = ?, enabled = ?, sort_order = ?, updated_at = ? WHERE id = ?",
   )
-    .bind(v.name, v.icon, v.ratio, v.size, v.language, v.requirements, v.enabled, sortOrder, Date.now(), id)
+    .bind(v.name, v.icon, v.color, v.ratio, v.size, v.language, v.requirements, v.enabled, sortOrder, Date.now(), id)
     .run();
   return platformPresetView({ id, ...v, sort_order: sortOrder }, true);
 }

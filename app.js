@@ -1090,11 +1090,15 @@ function platformBarHtml() {
   if (!list.length) return "";
   const pid = String(state.platformId || "") && list.some((p) => String(p.id) === String(state.platformId)) ? String(state.platformId) : "";
   const cur = pid ? list.find((p) => String(p.id) === pid) : null;
-  const chip = (val, label, iconHtml = "") =>
-    `<button type="button" class="pbar-chip${pid === val ? " on" : ""}" aria-pressed="${pid === val ? "true" : "false"}" onclick="setDetailPlatform('${esc(val)}')">${iconHtml}<span>${esc(label)}</span></button>`;
-  const pfIcon = (u) => {
-    const src = platformIconSrc(u);
-    return src ? `<img class="pbar-ico" src="${esc(src)}" alt="" loading="lazy" draggable="false">` : "";
+  const chip = (val, label, iconHtml = "", color = "") => {
+    const pf = /^#[0-9a-fA-F]{6}$/.test(String(color || "")) ? String(color) : "";
+    return `<button type="button" class="pbar-chip${pid === val ? " on" : ""}${pf ? " has-pf" : ""}"${pf ? ` style="--pf:${esc(pf)}"` : ""} aria-pressed="${pid === val ? "true" : "false"}" onclick="setDetailPlatform('${esc(val)}')">${iconHtml}<span>${esc(label)}</span></button>`;
+  };
+  // 平台图标统一放在白色小圆角底托里：选中态是深色品牌底，图标依然清晰可辨
+  const pfIcon = (p) => {
+    const src = platformIconSrc(p.icon);
+    if (src) return `<span class="pbar-ico-tile"><img class="pbar-ico" src="${esc(src)}" alt="" loading="lazy" draggable="false"></span>`;
+    return `<span class="pbar-ico-tile pbar-ico-letter">${esc((p.name || "?").slice(0, 1))}</span>`;
   };
   const spec = cur
     ? [cur.ratio ? `比例 ${cur.ratio}` : "", cur.size ? `尺寸 ${cur.size}` : "", cur.language ? `文字 ${cur.language}` : ""]
@@ -1104,7 +1108,7 @@ function platformBarHtml() {
   return `<div class="platform-bar-head"><span class="platform-bar-title">${ico("target")}目标平台</span><span class="platform-bar-note">${
     cur ? `已按 ${esc(cur.name)} 要求改写下方提示词` : "默认原版，复制原提示词"
   }</span></div>
-    <div class="platform-chips" role="group" aria-label="选择目标平台">${chip("", "原版", ico("image"))}${list.map((p) => chip(String(p.id), p.name, pfIcon(p.icon))).join("")}</div>
+    <div class="platform-chips" role="group" aria-label="选择目标平台">${chip("", "原版", ico("image"))}${list.map((p) => chip(String(p.id), p.name, pfIcon(p), p.color)).join("")}</div>
     ${spec ? `<p class="platform-spec">${esc(spec)} · 平台合规要求已写入提示词</p>` : ""}`;
 }
 function setDetailPlatform(id) {
@@ -3099,9 +3103,9 @@ function platformAdminListHtml() {
         ${
           platformIconSrc(p.icon)
             ? `<span class="cat-badge plat-badge-img-wrap"><img class="plat-badge-img" src="${esc(platformIconSrc(p.icon))}" alt="" draggable="false"></span>`
-            : `<span class="cat-badge" style="background:${p.enabled ? "#0f766e" : "#9aa1ad"}">${esc((p.name || "?").slice(0, 1))}</span>`
+            : `<span class="cat-badge" style="background:${safeColor(p.color || (p.enabled ? "#0f766e" : "#9aa1ad"))}">${esc((p.name || "?").slice(0, 1))}</span>`
         }
-        <span class="cat-meta"><strong>${esc(p.name)}${p.enabled ? "" : ' <em class="plat-off">已停用</em>'}</strong><small>${esc(p.ratio)} · ${esc(p.size)} · ${esc(p.language)} · 排序 ${p.sortOrder}</small></span>
+        <span class="cat-meta"><strong>${esc(p.name)}${p.enabled ? "" : ' <em class="plat-off">已停用</em>'}</strong><small>${esc(p.ratio)} · ${esc(p.size)} · ${esc(p.language)}${p.color ? " · " + esc(p.color) : ""} · 排序 ${p.sortOrder}</small></span>
         <button type="button" class="icon-btn" onclick="editPlatform(${p.id})" title="编辑平台预设" aria-label="编辑平台预设">${ico("edit")}</button>
         <button type="button" class="icon-btn danger" onclick="delPlatform(${p.id})" title="删除平台预设" aria-label="删除平台预设">${ico("trash")}</button>
       </div>`,
@@ -3120,6 +3124,7 @@ function platformEditorHtml() {
     <div class="form-grid">
       <label class="field"><span>平台名称 <em>*</em></span><input id="pf-name" required maxlength="30" placeholder="如：Amazon" value="${esc(p.name || "")}"></label>
       <label class="field"><span>图标地址 <small class="field-hint">可选 · 站内路径或 https 链接，留空只显示文字</small></span><input id="pf-icon" maxlength="300" list="pf-icon-list" placeholder="/assets/platforms/amazon.svg" value="${esc(p.icon || "")}" oninput="platformIconPreview(this.value)"><datalist id="pf-icon-list"><option value="/assets/platforms/amazon.svg">Amazon</option><option value="/assets/platforms/shopee.svg">Shopee</option><option value="/assets/platforms/taobao.svg">淘宝</option><option value="/assets/platforms/tmall.svg">天猫</option><option value="/assets/platforms/xiaohongshu.svg">小红书</option><option value="/assets/platforms/douyin.svg">抖音</option></datalist></label>
+      <label class="field"><span>主题色 <small class="field-hint">详情页平台按钮底色</small></span><div class="color-field"><input id="pf-color" maxlength="16" placeholder="#FF9900" value="${esc(p.color || "")}" oninput="syncPlatformColor(this.value)"><input id="pf-color-pick" type="color" aria-label="选择主题色" value="${safeColor(p.color || "#FF9900")}" oninput="document.getElementById('pf-color').value=this.value.toUpperCase()"></div></label>
       <label class="field"><span>画幅比例 <em>*</em></span><input id="pf-ratio" required maxlength="8" placeholder="如：1:1、3:4" value="${esc(p.ratio || "")}"></label>
       <label class="field"><span>输出尺寸 <em>*</em></span><input id="pf-size" required maxlength="40" placeholder="如：2000×2000" value="${esc(p.size || "")}"></label>
       <label class="field"><span>图片文字语言 <em>*</em></span><input id="pf-lang" required maxlength="60" placeholder="如：英文（English）" value="${esc(p.language || "")}"></label>
@@ -3154,6 +3159,10 @@ function editPlatform(id) {
   const editor = $("#plat-editor");
   if (editor && window.innerWidth <= 980) editor.scrollIntoView({ behavior: "smooth", block: "start" });
 }
+function syncPlatformColor(v) {
+  const pick = $("#pf-color-pick");
+  if (pick && /^#[0-9a-fA-F]{6}$/.test(v)) pick.value = v;
+}
 function platformIconPreviewHtml(u) {
   const src = platformIconSrc(u);
   return src
@@ -3172,6 +3181,7 @@ async function savePlatform(e) {
   const body = {
     name: $("#pf-name").value.trim(),
     icon: $("#pf-icon").value.trim(),
+    color: $("#pf-color").value.trim(),
     ratio: $("#pf-ratio").value.trim(),
     size: $("#pf-size").value.trim(),
     language: $("#pf-lang").value.trim(),

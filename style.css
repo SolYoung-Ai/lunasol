@@ -467,11 +467,18 @@ html body.page-about .doc-page{padding-top:22px}
 .platform-bar-title .ico{width:15px;height:15px;color:var(--brand-dark)}
 .platform-bar-note{font-size:12px;color:var(--muted)}
 .platform-chips{display:flex;gap:5px;flex-wrap:wrap}
-.pbar-chip{display:inline-flex;align-items:center;gap:5px;appearance:none;border:1px solid var(--line);background:#fff;color:var(--ink-2);font-size:12px;font-weight:600;padding:5px 9px;border-radius:999px;cursor:pointer;line-height:1.3;transition:border-color .16s,background .16s,color .16s}
+.pbar-chip{display:inline-flex;align-items:center;gap:5px;appearance:none;border:1px solid var(--line);background:#fff;color:var(--ink-2);font-size:12px;font-weight:600;padding:4px 9px 4px 5px;border-radius:999px;cursor:pointer;line-height:1.3;transition:border-color .16s,background .16s,color .16s}
 .pbar-chip:hover{border-color:#cfd3db;color:var(--ink)}
 .pbar-chip.on{background:var(--ink);border-color:var(--ink);color:#fff}
-.pbar-chip .ico{width:15px;height:15px;flex:0 0 auto}
-.pbar-ico{height:16px;width:16px;max-width:56px;object-fit:contain;display:block;flex:0 0 auto}
+.pbar-chip .ico{width:15px;height:15px;flex:0 0 auto;margin:0 2px}
+/* 每个平台用自己的品牌色做底色：未选浅底，选中为加深品牌色底 */
+.pbar-chip.has-pf{background:color-mix(in srgb,var(--pf) 9%,#fff);border-color:color-mix(in srgb,var(--pf) 28%,#fff);color:var(--ink)}
+.pbar-chip.has-pf:hover{background:color-mix(in srgb,var(--pf) 15%,#fff);border-color:color-mix(in srgb,var(--pf) 55%,#fff);color:var(--ink)}
+.pbar-chip.has-pf.on{background:color-mix(in srgb,var(--pf) 66%,#000);border-color:color-mix(in srgb,var(--pf) 66%,#000);color:#fff}
+.pbar-ico-tile{display:inline-flex;align-items:center;justify-content:center;width:20px;height:20px;border-radius:7px;background:#fff;box-shadow:0 0 0 1px rgba(11,13,18,.07);flex:0 0 auto;overflow:hidden}
+.pbar-chip.on .pbar-ico-tile{box-shadow:0 0 0 1px rgba(255,255,255,.24)}
+.pbar-ico{height:15px;width:15px;max-width:48px;object-fit:contain;display:block;flex:0 0 auto}
+.pbar-ico-letter{font-size:11px;font-weight:800;color:var(--pf,#555);line-height:1}
 .plat-badge-img-wrap{background:#fff;border:1px solid var(--line);padding:0;overflow:hidden}
 .plat-badge-img{width:24px;height:24px;object-fit:contain;display:block}
 .platform-icon-preview{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin:2px 0 14px;padding:9px 12px;border:1px dashed var(--line);border-radius:12px;background:#fbfbfc}
