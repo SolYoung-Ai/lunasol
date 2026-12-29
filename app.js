@@ -641,10 +641,10 @@ function faqHtml() {
 /* ---------------- 兑换码：定价页兑换 ---------------- */
 function redeemBoxHtml() {
   return `<section class="redeem-row" aria-label="兑换码兑换">
-    <label class="redeem-label" for="redeem-code">兑换码</label>
     <form class="redeem-form" onsubmit="return redeemSubmit(event)" novalidate>
+      <label class="redeem-label" for="redeem-code">兑换码</label>
       <input id="redeem-code" autocomplete="off" spellcheck="false" maxlength="24" placeholder="输入兑换码" aria-label="兑换码" oninput="formatRedeemInput(this)">
-      <button id="redeem-btn" class="btn btn-ghost btn-sm" type="submit">立即兑换</button>
+      <button id="redeem-btn" class="redeem-submit" type="submit">立即兑换</button>
     </form>
   </section>`;
 }
@@ -720,7 +720,7 @@ function pricingPage() {
   </div>
   ${pricingHtml()}
   ${redeemBoxHtml()}
-  <p class="pricing-legal">虚拟商品即时交付，购买前请阅读 <a href="/terms">《用户协议》</a> 与 <a href="/refund">《退款说明》</a>；完成支付即表示已确认积分、模板解锁与永久订阅一经到账不支持无理由退款。</p>
+  <p class="pricing-legal">虚拟商品即时交付，购买前请阅读<a href="/terms">《用户协议》</a>与<a href="/refund">《退款说明》</a>；完成支付即视为已确认积分、模板解锁与永久订阅一经到账不支持无理由退款。</p>
   <section class="faq">${faqHtml()}</section>`;
 }
 function category(id, q, sort, tagParam) {
