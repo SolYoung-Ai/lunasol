@@ -1045,6 +1045,7 @@ function creatorItemsFromBody(rawItems) {
 }
 
 const CREATOR_UPLOAD_DAILY = 60;
+const AVATAR_UPLOAD_DAILY = 20;
 
 async function creatorUploadMedia(request, env) {
   const { user } = await requireAuth(request, env);
@@ -1132,7 +1133,8 @@ async function creatorCreateSubmission(request, env) {
   if (pending && Number(pending.c) >= CREATOR_PENDING_LIMIT) {
     throw new HttpError(429, `同时待审核的提交最多 ${CREATOR_PENDING_LIMIT} 份，请等审核完成后再提交`);
   }
-  const dayStart = new Date(now).setHours(0, 0, 0, 0);
+  // 按北京时间自然日统计（Worker 运行在 UTC，直接 setHours(0) 会偏移 8 小时）
+  const dayStart = Math.floor((now + 8 * 3600 * 1000) / 86400000) * 86400000 - 8 * 3600 * 1000;
   const today = await env.DB.prepare("SELECT COUNT(*) AS c FROM creator_submissions WHERE user_id = ? AND created_at >= ?")
     .bind(user.id, dayStart)
     .first();
@@ -1568,7 +1570,6 @@ export async function handleReplacerAi(request, env) {
 
   let mode = "unlimited";
   let freeReserved = false;
-  let paidSeq = 0;
   if (!unlimited) {
     // 1) 尝试占用一次免费额度（原子条件更新，避免并发超用）
     const now = Date.now();
@@ -1588,8 +1589,6 @@ export async function handleReplacerAi(request, env) {
       freeReserved = true;
     } else {
       // 2) 免费额度已用完：需要登录并有 1 积分
-      const used = await replacerAiUsageRow(env, day, userId, ip);
-      paidSeq = used.paidUsed + 1;
       if (!user) {
         throw new HttpError(
           402,
@@ -1650,9 +1649,27 @@ export async function handleReplacerAi(request, env) {
   let charged = 0;
   let channel = mode;
   if (mode === "points") {
+    // 原子取号：并发付费请求各自拿到唯一序号，避免共用同一幂等键只扣一次
+    const seqRow = await env.DB.prepare(
+      "UPDATE replacer_ai_usage SET paid_used = paid_used + 1, updated_at = ? WHERE day = ? AND user_id = ? AND ip = ? RETURNING paid_used",
+    )
+      .bind(Date.now(), day, userId, ip)
+      .first();
+    const paidSeq = Number(seqRow && seqRow.paid_used) || 0;
+    if (!paidSeq) throw new HttpError(502, "AI 计费暂时不可用，请稍后重试");
     const pay = await chargeReplacerAiPoint(env, user.id, day, paidSeq);
     if (!pay.ok) {
       if (pay.code === "INSUFFICIENT") {
+        // 明确未扣减：仅当本次仍是最新序号时退回；已有更新请求取过号则保留空洞，避免幂等键被复用
+        try {
+          await env.DB.prepare(
+            "UPDATE replacer_ai_usage SET paid_used = CASE WHEN paid_used = ? THEN paid_used - 1 ELSE paid_used END, updated_at = ? WHERE day = ? AND user_id = ? AND ip = ?",
+          )
+            .bind(paidSeq, Date.now(), day, userId, ip)
+            .run();
+        } catch {
+          /* 回滚失败只影响当天已用次数展示 */
+        }
         throw new HttpError(402, "积分不足，无法完成 AI 替换，请先充值或使用兑换码", {
           code: "AI_NEED_POINTS",
           need: REPLACER_AI_PRICE_POINTS,
@@ -1664,15 +1681,6 @@ export async function handleReplacerAi(request, env) {
     }
     charged = 1;
     channel = pay.channel === "opcpay" ? "opcpay" : "points";
-    try {
-      await env.DB.prepare(
-        "INSERT INTO replacer_ai_usage (day, user_id, ip, free_used, paid_used, updated_at) VALUES (?, ?, ?, 0, 1, ?) ON CONFLICT(day, user_id, ip) DO UPDATE SET paid_used = paid_used + 1, updated_at = excluded.updated_at",
-      )
-        .bind(day, userId, ip, Date.now())
-        .run();
-    } catch {
-      /* 计次失败不影响已完成的扣费与结果 */
-    }
   }
   return {
     prompt: ai.prompt,
@@ -3061,7 +3069,7 @@ function defaultSettlementMonth(now = Date.now()) {
 
 async function adminAdvocateSettlements(env, url) {
   const month = url.searchParams.get("month") || defaultSettlementMonth();
-  const [start, end] = advocateMonthRangeMs(month);
+  const [, end] = advocateMonthRangeMs(month);
   const [profilesRes, pendingRes, settleRes] = await Promise.all([
     env.DB.prepare(
       `SELECT p.*, u.email AS user_email, u.nickname AS user_nickname
@@ -3070,10 +3078,10 @@ async function adminAdvocateSettlements(env, url) {
     env.DB.prepare(
       `SELECT inviter_id, COALESCE(SUM(amount), 0) AS amount,
          COALESCE(SUM(CASE WHEN kind = 'order' THEN 1 ELSE 0 END), 0) AS order_count
-       FROM advocate_commissions WHERE status = 'pending' AND created_at >= ? AND created_at < ?
+       FROM advocate_commissions WHERE status = 'pending' AND created_at < ?
        GROUP BY inviter_id`,
     )
-      .bind(start, end)
+      .bind(end)
       .all(),
     env.DB.prepare("SELECT * FROM advocate_settlements WHERE month = ?").bind(month).all(),
   ]);
@@ -3125,7 +3133,7 @@ async function adminAdvocateSettlements(env, url) {
 async function adminCreateAdvocateSettlements(request, env) {
   const body = await readJson(request);
   const month = String(body.month || "");
-  const [start, end] = advocateMonthRangeMs(month);
+  const [, end] = advocateMonthRangeMs(month);
   let profiles;
   if (body.advocateId) {
     profiles = (await env.DB.prepare("SELECT * FROM advocate_profiles WHERE id = ?").bind(Number(body.advocateId) || 0).all()).results || [];
@@ -3146,12 +3154,14 @@ async function adminCreateAdvocateSettlements(request, env) {
       skipped++;
       continue;
     }
+    // 聚合截至该月月底的全部未结算佣金：跨月遗留（含退款负向扣回）选任意月份结算都会一并结清；
+    // 若净额为负则保留滚入下期，不会被月份窗口漏掉
     const agg = await env.DB.prepare(
       `SELECT COALESCE(SUM(amount), 0) AS amount,
          COALESCE(SUM(CASE WHEN kind = 'order' THEN 1 ELSE 0 END), 0) AS order_count
-       FROM advocate_commissions WHERE inviter_id = ? AND status = 'pending' AND created_at >= ? AND created_at < ?`,
+       FROM advocate_commissions WHERE inviter_id = ? AND status = 'pending' AND created_at < ?`,
     )
-      .bind(p.id, start, end)
+      .bind(p.id, end)
       .first();
     const amount = Number((agg && agg.amount) || 0);
     const count = Number((agg && agg.order_count) || 0);
@@ -3170,8 +3180,8 @@ async function adminCreateAdvocateSettlements(request, env) {
       env.DB.prepare(
         `UPDATE advocate_commissions SET status = 'settled', settled_at = ?, updated_at = ?,
            settlement_id = (SELECT id FROM advocate_settlements WHERE inviter_id = ? AND month = ?)
-         WHERE inviter_id = ? AND status = 'pending' AND created_at >= ? AND created_at < ?`,
-      ).bind(now, now, p.id, month, p.id, start, end),
+         WHERE inviter_id = ? AND status = 'pending' AND created_at < ?`,
+      ).bind(now, now, p.id, month, p.id, end),
     ]);
     created++;
   }
@@ -3832,6 +3842,18 @@ async function updateProfile(request, env) {
 /** 上传并设置当前用户的头像（走同一图床，key 前缀 avatars/） */
 async function uploadAvatar(request, env) {
   const { user } = await requireAuth(request, env);
+  // 登录用户每天最多更换 20 次头像，避免接口被用来无限写入图片存储
+  if (env.MEDIA && typeof env.MEDIA.get === "function") {
+    const day = new Date(Date.now() + 8 * 3600 * 1000).toISOString().slice(0, 10);
+    const key = "av_up:" + day + ":" + user.id;
+    const used = Number((await env.MEDIA.get(key)) || 0);
+    if (used >= AVATAR_UPLOAD_DAILY) throw new HttpError(429, "今天更换头像次数过多，请明天再试");
+    try {
+      await env.MEDIA.put(key, String(used + 1), { expirationTtl: 60 * 60 * 30 });
+    } catch {
+      /* 计数失败不阻塞 */
+    }
+  }
   const { bytes, kind } = await readUploadedImage(request, env);
   const key = buildAvatarKey(kind.ext);
   await putMedia(env, key, bytes, kind);

@@ -612,3 +612,52 @@ test("后台调整：等级/状态/备注可改，非法值拒绝；等级徽章
   assert.equal(r.status, 200);
   assert.equal(db.prepare("SELECT status FROM advocate_profiles WHERE id = ?").get(pid).status, "frozen");
 });
+
+test("跨月遗留的退款负向扣回：选后续月份结算时一并冲抵，不再永久挂账", async () => {
+  const { env, db } = makeEnv();
+  const adminToken = seedUser(env, { email: "admin@test.local" }).token;
+  const ua = seedUser(env, { email: "a@test.local" });
+  const pa = seedProfile(env, ua.id, { code: "DD2345" });
+  const buyer = seedUser(env, { email: "buyer@test.local" });
+  db.prepare("INSERT INTO advocate_referrals (inviter_id, invited_user_id, code, created_at) VALUES (?, ?, 'DD2345', ?)").run(
+    pa,
+    buyer.id,
+    Date.now() - 100 * 86400000,
+  );
+
+  // 历史遗留：较早月份一笔已结算佣金退款后产生的负向扣回 -300，一直 pending 未冲抵
+  const oldTs = Date.now() - 60 * 86400000;
+  db.prepare(
+    `INSERT INTO advocate_commissions (inviter_id, buyer_id, order_id, kind, order_name, order_amount, rate, amount, status, note, created_at, updated_at)
+     VALUES (?, ?, NULL, 'clawback', '退款扣回 · 入门积分包', 1000, 30, -300, 'pending', 'clawback:OLD1', ?, ?)`,
+  ).run(pa, buyer.id, oldTs, oldTs);
+
+  // 2026-12 两笔订单佣金：+300 与 +8970；净额 = -300 + 300 + 8970 = 8970
+  const [start12] = __test.advocateMonthRangeMs("2026-12");
+  const decMid = start12 + 10 * 86400000;
+  const o1 = seedPaidOrder(env, buyer.id, { id: "D1", priceCents: 1000, paidAt: decMid });
+  await __test.recordAdvocateCommission(env, o1);
+  // 仅 +300 与 -300 相抵为 0：不生成结算单，负项继续保留等待后续冲抵
+  let r = await call(env, "POST", "/api/admin/advocate/settlements", { token: adminToken, body: { month: "2026-12" } });
+  assert.equal(r.status, 200);
+  assert.equal(r.data.created, 0);
+  assert.equal(db.prepare("SELECT COUNT(*) AS n FROM advocate_settlements").get().n, 0);
+  assert.equal(db.prepare("SELECT status FROM advocate_commissions WHERE kind = 'clawback' AND inviter_id = ?").get(pa).status, "pending");
+
+  const o2 = seedPaidOrder(env, buyer.id, { id: "D2", priceCents: 29900, paidAt: decMid + 1000 });
+  await __test.recordAdvocateCommission(env, o2);
+  // 预览：跨月负项计入待结净额
+  r = await call(env, "GET", "/api/admin/advocate/settlements?month=2026-12", { token: adminToken });
+  const item = r.data.items.find((x) => x.advocateId === pa);
+  assert.equal(item.pendingCents, 8970);
+
+  // 生成 2026-12 结算单：跨月负项与两笔订单佣金一起结清
+  r = await call(env, "POST", "/api/admin/advocate/settlements", { token: adminToken, body: { month: "2026-12" } });
+  assert.equal(r.data.created, 1);
+  const st = db.prepare("SELECT * FROM advocate_settlements WHERE inviter_id = ? AND month = '2026-12'").get(pa);
+  assert.equal(st.amount, 8970);
+  assert.equal(st.order_count, 2);
+  const cl = db.prepare("SELECT * FROM advocate_commissions WHERE kind = 'clawback' AND inviter_id = ?").get(pa);
+  assert.equal(cl.status, "settled");
+  assert.equal(cl.settlement_id, st.id);
+});
