@@ -1368,7 +1368,7 @@ function designerContactHtml() {
   return `<div class="designer-cta">
       <p class="designer-cta-line">${ico("user")}<span>需要源文件、提示词技术问题或定制设计？<button type="button" class="designer-cta-btn" aria-expanded="false" onclick="toggleDesignerQr(this)">联系设计师 Luna</button></span></p>
       <div class="designer-qr" hidden>
-        <img src="/assets/designer-wechat.jpg" alt="设计师 Luna 的微信二维码" width="565" height="720" loading="lazy" decoding="async">
+        <img src="/assets/designer-wechat.jpg" alt="设计师 Luna 的微信二维码" width="461" height="461" loading="lazy" decoding="async">
         <p><strong>微信扫码添加设计师 Luna</strong><br>备注「模板」优先通过，可咨询源文件、提示词问题与定制需求。</p>
       </div>
     </div>`;
