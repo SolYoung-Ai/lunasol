@@ -1317,16 +1317,16 @@ function setDetailPlatform(id) {
 }
 
 // 所有模板统一的默认使用技巧（不再由每条模板单独维护）
-const DEFAULT_USAGE_TIPS = [
-  ["先上传自己的参考图", "商品主图、详情页、海报、包装等模板，请先把自己的产品图（白底图、实物图或场景图）上传给 AI 作为参考图，再粘贴提示词生成；只发文字，产品外观、包装文字和比例容易跑偏。"],
-  ["换成你的产品与品牌", "把提示词里的【产品】、品牌名、规格和卖点换成自己的内容；商标、字体、肖像需有授权，不要直接沿用示例里的品牌或包装文字。"],
-  ["选对平台与比例", "先在页面上方选择「目标平台」，对应比例、尺寸与合规要求会自动写入提示词；主图、详情页、竖版海报比例不同，不要混用。"],
-  ["生成后逐项核对", "检查产品结构、包装文字、品牌名、价格与功效表述是否准确；出现错字、变形或夸大描述时调整提示词重新生成，确认无误再上架使用。"],
-];
-function defaultUsageTipsHtml() {
+function defaultUsageTipsHtml(t, idx) {
+  const tips = [
+    ["先上传自己的参考图", esc("先把你的产品图（白底图或实物图）上传给 AI 作为参考图，再粘贴提示词；只发文字，产品外观和包装文字容易跑偏。")],
+    ["换成你的产品与品牌", `复制前用<a class="prompt-tip-link" href="/replace?tpl=${t.id}&i=${idx}">替换器</a>一键把提示词里的【产品】、品牌名、规格和卖点换成自己的，再粘贴到 AI 工具；商标、字体、肖像需有授权，不要沿用示例里的品牌或包装文字。`],
+    ["选对平台与比例", esc("先在页面上方选择「目标平台」，比例、尺寸与合规要求会自动写入提示词，不同平台不要混用比例。")],
+    ["生成后逐项核对", esc("检查产品结构、包装文字、品牌名、价格和功效表述；有错字、变形或夸大时调整提示词重新生成，确认无误再上架。")],
+  ];
   return `<div class="info-card usage-card">
       <h4>使用技巧</h4>
-      <ol class="usage-list">${DEFAULT_USAGE_TIPS.map(([h, p]) => `<li><strong>${esc(h)}</strong>：${esc(p)}</li>`).join("")}</ol>
+      <ol class="usage-list">${tips.map(([h, p]) => `<li><strong>${esc(h)}</strong>：${p}</li>`).join("")}</ol>
     </div>`;
 }
 
@@ -1369,8 +1369,7 @@ function promptStageHtml(t, idx) {
       <div class="prompt-head"><h3>英文提示词${pf && cur.promptEn ? pfBadge : ""}</h3><button class="btn btn-ghost btn-sm" onclick="copyText('en', this)">${ico("copy")} 复制英文</button></div>
       <div class="prompt">${cur.promptEn ? esc(enText) : '<span class="muted">暂无英文提示词</span>'}</div>
     </section>
-    ${defaultUsageTipsHtml()}
-    <p class="prompt-tip">${ico("info")}<span><strong>使用提示</strong>：品牌与产品信息可以在复制前用<a class="prompt-tip-link" href="/replace?tpl=${t.id}&i=${idx}">替换器一键替换</a>改好，再粘贴到你的 AI 工具；生成时请附上自己的产品图作为参考图。</span></p>
+    ${defaultUsageTipsHtml(t, idx)}
     ${designerContactHtml()}`;
 }
 

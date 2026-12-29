@@ -294,9 +294,6 @@ body.nav-open .menu-btn span:nth-child(3){transform:translateY(-5.8px) rotate(-4
 .usage-list{margin:0;padding:0 0 0 18px;display:flex;flex-direction:column;gap:6px;font-size:13.5px;line-height:1.7;color:var(--ink-2);word-break:break-word}
 .usage-list li{padding-left:2px}
 .usage-list strong{font-weight:700;color:var(--ink)}
-.prompt-tip{display:flex;align-items:flex-start;gap:7px;margin:14px 0 0;padding:10px 12px;border-radius:12px;background:var(--brand-soft);border:1px solid #ffe0c4;font-size:12px;line-height:1.7;color:#9a4a16;text-wrap:pretty}
-.prompt-tip .ico{flex:0 0 auto;width:14px;height:14px;margin-top:2.5px;color:var(--brand-dark)}
-.prompt-tip strong{font-weight:700;color:var(--brand-dark)}
 /* 模板详情页底部：联系设计师（二维码点击才展开） */
 .designer-cta{margin:12px 0 0;padding:10px 12px;border:1px solid var(--line);border-radius:12px;background:#fcfcfd}
 .designer-cta-line{display:flex;align-items:flex-start;gap:7px;margin:0;font-size:12px;line-height:1.7;color:var(--muted);text-wrap:pretty}
@@ -853,8 +850,6 @@ tbody tr:hover td{background:#fcfcfd}
   .info-card h4{font-size:12px;margin-bottom:4px}
   .info-card p{font-size:12.5px;line-height:1.65}
   .usage-list{font-size:12.5px;line-height:1.65;gap:5px;padding-left:16px}
-  .prompt-tip{gap:6px;margin-top:10px;padding:8px 10px;border-radius:11px;font-size:11.5px;line-height:1.65}
-  .prompt-tip .ico{width:13px;height:13px;margin-top:2px}
   .lock-panel{display:grid;grid-template-columns:auto minmax(0,1fr) auto;align-items:center;gap:8px 10px;padding:13px 14px;border-radius:16px;margin-bottom:10px}
   .lock-icon{width:36px;height:36px;border-radius:11px}
   .lock-icon .ico{width:18px;height:18px}
