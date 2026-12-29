@@ -1559,7 +1559,7 @@ async function detail(id) {
       }
       <p class="detail-sub">${
         un
-          ? `共 ${items.length} 个提示词：点击左侧缩略图或左右切换查看每张图，提示词会同步切换。`
+          ? `共 ${items.length} 个提示词：点击缩略图或左右切换查看每张图，提示词会同步切换。`
           : `共 ${items.length} 张图，点击缩略图或左右切换逐张预览；提示词需解锁查看。`
       }</p>
       ${un ? `<div class="platform-bar" id="platform-bar">${platformBarHtml()}</div>` : ""}
@@ -2400,9 +2400,9 @@ async function me(orderId) {
   const orderRows = orders
     .map(
       (o) =>
-        `<tr><td class="mono">${esc(o.id)}</td><td>${esc(o.name)}</td><td>¥${esc(o.price)}</td><td>${statusBadge(
+        `<tr><td class="mono" data-label="订单号">${esc(o.id)}</td><td data-label="商品">${esc(o.name)}</td><td data-label="金额">¥${esc(o.price)}</td><td data-label="状态">${statusBadge(
           o.status,
-        )}</td><td class="muted">${esc(o.time)}</td></tr>`,
+        )}</td><td class="muted" data-label="时间">${esc(o.time)}</td></tr>`,
     )
     .join("");
   $("#app").innerHTML = `
@@ -2988,14 +2988,14 @@ function redeemRowHtml(r) {
         ? `<button class="btn btn-ghost btn-xs" type="button" onclick="adminRedeemSetStatus(${r.id}, 'active')">恢复</button>`
         : "");
   return `<tr>
-    <td class="redeem-code-cell"><span class="mono">${esc(r.displayCode)}</span></td>
-    <td>${benefit}</td>
-    <td>${st}</td>
-    <td class="muted">${esc(fmtDateTime(r.createdAt))}</td>
-    <td>${usedBy}${usedBySub}</td>
-    <td class="muted">${r.usedAt ? esc(fmtDateTime(r.usedAt)) : "—"}</td>
-    <td class="muted">${esc(r.note || "—")}</td>
-    <td class="adv-admin-ops">${ops}</td>
+    <td class="redeem-code-cell" data-label="兑换码"><span class="mono">${esc(r.displayCode)}</span></td>
+    <td data-label="权益">${benefit}</td>
+    <td data-label="状态">${st}</td>
+    <td class="muted" data-label="创建时间">${esc(fmtDateTime(r.createdAt))}</td>
+    <td data-label="使用人">${usedBy}${usedBySub}</td>
+    <td class="muted" data-label="使用时间">${r.usedAt ? esc(fmtDateTime(r.usedAt)) : "—"}</td>
+    <td class="muted" data-label="备注">${esc(r.note || "—")}</td>
+    <td class="adv-admin-ops" data-label="操作">${ops}</td>
   </tr>`;
 }
 function redeemAdminHtml() {
@@ -3183,12 +3183,12 @@ function advSettleHtml() {
         it.levelName,
       )} ${it.rate}%</div>`;
       return `<tr>
-      <td>${who}</td>
-      <td>${pay}</td>
-      <td class="adv-amt">${st ? advMoney(st.amountCents) : advMoney(it.pendingCents)}</td>
-      <td>${st ? esc(st.orderCount) : esc(it.pendingCount)} 单</td>
-      <td>${statusCell}${st && st.note ? `<div class="rp-head-hint">${esc(st.note)}</div>` : ""}</td>
-      <td class="adv-admin-ops">${actions}</td>
+      <td data-label="推广者">${who}</td>
+      <td data-label="支付宝收款">${pay}</td>
+      <td class="adv-amt" data-label="佣金">${st ? advMoney(st.amountCents) : advMoney(it.pendingCents)}</td>
+      <td data-label="订单数">${st ? esc(st.orderCount) : esc(it.pendingCount)} 单</td>
+      <td data-label="状态">${statusCell}${st && st.note ? `<div class="rp-head-hint">${esc(st.note)}</div>` : ""}</td>
+      <td class="adv-admin-ops" data-label="操作">${actions}</td>
     </tr>`;
     })
     .join("");
@@ -3252,14 +3252,14 @@ function advAdminHtml() {
   const commRows = comms
     .map(
       (c) => `<tr>
-      <td class="muted">${esc(fmtDateTime(c.time))}</td>
-      <td>${esc(c.inviterName || c.inviterNickname || c.inviterEmail)} <span class="muted">${esc(c.inviterCode)}</span></td>
-      <td>${esc(c.buyer)}</td>
-      <td>${esc(c.orderName || "—")}${c.orderId ? `<span class="rp-head-hint"> ${esc(c.orderId)}</span>` : ""}</td>
-      <td>${c.kind === "clawback" ? "—" : advMoney(c.orderAmountCents)}</td>
-      <td>${c.kind === "clawback" ? "—" : `${esc(c.rate)}%`}</td>
-      <td class="adv-amt${c.amountCents < 0 ? " adv-neg" : ""}">${advMoney(c.amountCents)}</td>
-      <td>${
+      <td class="muted" data-label="时间">${esc(fmtDateTime(c.time))}</td>
+      <td data-label="推广者">${esc(c.inviterName || c.inviterNickname || c.inviterEmail)} <span class="muted">${esc(c.inviterCode)}</span></td>
+      <td data-label="被邀请用户">${esc(c.buyer)}</td>
+      <td data-label="订单">${esc(c.orderName || "—")}${c.orderId ? `<span class="rp-head-hint"> ${esc(c.orderId)}</span>` : ""}</td>
+      <td data-label="实付">${c.kind === "clawback" ? "—" : advMoney(c.orderAmountCents)}</td>
+      <td data-label="比例">${c.kind === "clawback" ? "—" : `${esc(c.rate)}%`}</td>
+      <td class="adv-amt${c.amountCents < 0 ? " adv-neg" : ""}" data-label="佣金">${advMoney(c.amountCents)}</td>
+      <td data-label="状态">${
         c.kind === "clawback"
           ? `<span class="adv-st adv-st-warn">退款扣回</span>`
           : c.status === "void"
@@ -4211,11 +4211,11 @@ function subTabHtml() {
         </details>
         ${
           x.status === "pending"
-            ? `<div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-top:12px;padding-top:12px;border-top:1px dashed var(--line)">
-          <label class="field" style="margin:0;max-width:128px"><span>奖励积分（50–100）</span><input id="sub-points-${x.id}" type="number" min="50" max="100" step="5" value="80"></label>
+            ? `<div class="sub-review-actions">
+          <label class="field sub-points-field"><span>奖励积分（50–100）</span><input id="sub-points-${x.id}" type="number" min="50" max="100" step="5" value="80"></label>
           <button type="button" class="btn btn-primary btn-sm" onclick="adminApproveSub(${x.id})">通过并发积分</button>
-          <input id="sub-reason-${x.id}" class="cr-reason-input" maxlength="300" placeholder="不通过理由（驳回时填）" style="flex:1 1 200px;min-width:160px;height:36px;border:1px solid var(--line-strong);border-radius:10px;padding:0 10px;font:inherit;font-size:13px">
-          <button type="button" class="btn btn-ghost btn-sm" style="color:#b42318" onclick="adminRejectSub(${x.id})">驳回</button>
+          <input id="sub-reason-${x.id}" class="cr-reason-input" maxlength="300" placeholder="不通过理由（驳回时填）">
+          <button type="button" class="btn btn-ghost btn-sm sub-reject-btn" onclick="adminRejectSub(${x.id})">驳回</button>
         </div>`
             : ""
         }
@@ -4306,12 +4306,12 @@ function orderTableHtml() {
     <tbody>${list
       .map(
         (o) => `<tr>
-          <td class="mono">${esc(o.id)}</td>
-          <td>${esc(o.email)}</td>
-          <td>${esc(o.name)}</td>
-          <td>¥${esc(o.price)}</td>
-          <td>${statusBadge(o.status)}</td>
-          <td class="muted">${esc(o.time)}</td>
+          <td class="mono" data-label="订单号">${esc(o.id)}</td>
+          <td data-label="用户">${esc(o.email)}</td>
+          <td data-label="商品">${esc(o.name)}</td>
+          <td data-label="金额">¥${esc(o.price)}</td>
+          <td data-label="状态">${statusBadge(o.status)}</td>
+          <td class="muted" data-label="时间">${esc(o.time)}</td>
         </tr>`,
       )
       .join("")}</tbody>
@@ -4382,16 +4382,16 @@ function userTableHtml() {
       .map((u) => {
         const initial = (u.email || "?").slice(0, 1).toUpperCase();
         return `<tr>
-          <td><div class="user-cell"><span class="user-ava">${esc(initial)}</span><div><strong>${esc(u.email)}${
+          <td data-label="用户"><div class="user-cell"><span class="user-ava">${esc(initial)}</span><div><strong>${esc(u.email)}${
             u.isAdmin ? ' <span class="tag tag-success">管理员</span>' : ""
           }</strong><small>ID #${u.id} · 最近更新 ${esc(u.updated || "—")}</small></div></div></td>
-          <td class="muted">${esc(u.created || "—")}</td>
-          <td class="user-points">${u.points}</td>
-          <td>${u.forever ? '<span class="tag tag-dark">永久会员</span>' : '<span class="muted">普通用户</span>'}</td>
-          <td>${u.hasPassword ? '<span class="status status-paid">已设置</span>' : '<span class="status status-pending">未设置</span>'}</td>
-          <td>${u.unlocks} / ${u.favs}</td>
-          <td class="muted">${u.sessions} 个会话</td>
-          <td>${
+          <td class="muted" data-label="注册时间">${esc(u.created || "—")}</td>
+          <td class="user-points" data-label="积分余额">${u.points}</td>
+          <td data-label="会员">${u.forever ? '<span class="tag tag-dark">永久会员</span>' : '<span class="muted">普通用户</span>'}</td>
+          <td data-label="密码">${u.hasPassword ? '<span class="status status-paid">已设置</span>' : '<span class="status status-pending">未设置</span>'}</td>
+          <td data-label="解锁 / 收藏">${u.unlocks} / ${u.favs}</td>
+          <td class="muted" data-label="有效登录">${u.sessions} 个会话</td>
+          <td data-label="累计付费">${
             u.paidOrders > 0 ? `<strong>¥${Number(u.paidAmount).toFixed(2)}</strong><small class="muted"> · ${u.paidOrders} 笔</small>` : '<span class="muted">—</span>'
           }</td>
         </tr>`;
@@ -6337,7 +6337,7 @@ function advProfileFormHtml(p) {
   return `<div class="cr-form adv-form">
     <label class="field"><span>姓名 <em>*</em></span><input id="adv-name" maxlength="30" autocomplete="name" placeholder="怎么称呼你" value="${esc(p.realName || "")}"></label>
     <label class="field"><span>联系邮箱 <em>*</em></span><input id="adv-email" type="email" maxlength="100" autocomplete="email" placeholder="name@example.com" value="${esc(p.contactEmail || "")}"></label>
-    <label class="field"><span>手机号 <small class="field-hint">手机号 / 微信号至少填一项</small></span><input id="adv-phone" type="tel" maxlength="20" autocomplete="tel" placeholder="用于结算与审核联系" value="${esc(p.contactPhone || "")}"></label>
+    <label class="field"><span>手机号 <small class="field-hint">或微信号至少填一项</small></span><input id="adv-phone" type="tel" maxlength="20" autocomplete="tel" placeholder="用于结算与审核联系" value="${esc(p.contactPhone || "")}"></label>
     <label class="field"><span>微信号</span><input id="adv-wechat" maxlength="40" placeholder="微信号" value="${esc(p.contactWechat || "")}"></label>
     <label class="field span-2"><span>推广渠道 <small class="field-hint">选填 · 如小红书、抖音、微信社群</small></span><input id="adv-channel" maxlength="200" placeholder="你主要在哪里推广？" value="${esc(p.channel || "")}"></label>
     <div class="span-2 cr-form-sep">收款信息 <small>每月月底结算上月佣金，通过支付宝打款到以下账号</small></div>
@@ -6513,34 +6513,34 @@ function renderAdvDash(data) {
   const commRows = (data.commissions || [])
     .map(
       (c) => `<tr>
-      <td class="muted">${esc(fmtDateTime(c.time))}</td>
-      <td>${esc(c.buyer || "—")}</td>
-      <td>${esc(c.orderName || "—")}</td>
-      <td>${c.kind === "clawback" ? "—" : advMoney(c.orderAmountCents)}</td>
-      <td>${c.kind === "clawback" ? "—" : `${esc(c.rate)}%`}</td>
-      <td class="adv-amt${c.amountCents < 0 ? " adv-neg" : ""}">${advMoney(c.amountCents)}</td>
-      <td>${advCommStatusHtml(c)}</td>
+      <td class="muted" data-label="时间">${esc(fmtDateTime(c.time))}</td>
+      <td data-label="被邀请用户">${esc(c.buyer || "—")}</td>
+      <td data-label="订单">${esc(c.orderName || "—")}</td>
+      <td data-label="实付金额">${c.kind === "clawback" ? "—" : advMoney(c.orderAmountCents)}</td>
+      <td data-label="比例">${c.kind === "clawback" ? "—" : `${esc(c.rate)}%`}</td>
+      <td class="adv-amt${c.amountCents < 0 ? " adv-neg" : ""}" data-label="佣金">${advMoney(c.amountCents)}</td>
+      <td data-label="状态">${advCommStatusHtml(c)}</td>
     </tr>`,
     )
     .join("");
   const settleRows = (data.settlements || [])
     .map(
       (s) => `<tr>
-      <td><strong>${esc(s.month)}</strong></td>
-      <td>${esc(s.orderCount)} 单</td>
-      <td class="adv-amt">${advMoney(s.amountCents)}</td>
-      <td>${s.status === "paid" ? '<span class="adv-st adv-st-ok">已打款</span>' : '<span class="adv-st adv-st-warn">待打款</span>'}</td>
-      <td class="muted">${s.paidAt ? esc(fmtDateTime(s.paidAt)) : "—"}</td>
-      <td class="muted">${esc(s.note || "—")}</td>
+      <td data-label="结算月份"><strong>${esc(s.month)}</strong></td>
+      <td data-label="订单数">${esc(s.orderCount)} 单</td>
+      <td class="adv-amt" data-label="结算金额">${advMoney(s.amountCents)}</td>
+      <td data-label="状态">${s.status === "paid" ? '<span class="adv-st adv-st-ok">已打款</span>' : '<span class="adv-st adv-st-warn">待打款</span>'}</td>
+      <td class="muted" data-label="打款时间">${s.paidAt ? esc(fmtDateTime(s.paidAt)) : "—"}</td>
+      <td class="muted" data-label="备注">${esc(s.note || "—")}</td>
     </tr>`,
     )
     .join("");
   const refRows = (data.referrals || [])
     .map(
       (r) => `<tr>
-      <td>${esc(r.user || "—")}</td>
-      <td class="muted">${esc(fmtDateTime(r.joinedAt))}</td>
-      <td>${r.effective ? '<span class="adv-st adv-st-ok">有效成交</span>' : '<span class="adv-st adv-st-muted">已注册 · 未成交</span>'}</td>
+      <td data-label="用户">${esc(r.user || "—")}</td>
+      <td class="muted" data-label="注册时间">${esc(fmtDateTime(r.joinedAt))}</td>
+      <td data-label="状态">${r.effective ? '<span class="adv-st adv-st-ok">有效成交</span>' : '<span class="adv-st adv-st-muted">已注册 · 未成交</span>'}</td>
     </tr>`,
     )
     .join("");
@@ -6989,7 +6989,7 @@ function creatorPage(keepDraft = false) {
             <div class="span-2 cr-form-sep">联系方式 <small>仅管理员审核时可见，不会公开展示；用于审核结果与上架沟通</small></div>
             <label class="field"><span>姓名 <em>*</em></span><input id="cr-contact-name" maxlength="30" placeholder="怎么称呼你" value="${esc(ct.name || "")}"></label>
             <label class="field"><span>邮箱 <em>*</em></span><input id="cr-contact-email" type="email" maxlength="100" placeholder="name@example.com" value="${esc(ct.email || "")}"></label>
-            <label class="field"><span>电话 <small class="field-hint">电话 / 微信至少填一个</small></span><input id="cr-contact-phone" maxlength="20" placeholder="手机或座机" value="${esc(ct.phone || "")}"></label>
+            <label class="field"><span>电话 <small class="field-hint">或微信至少填一个</small></span><input id="cr-contact-phone" maxlength="20" placeholder="手机或座机" value="${esc(ct.phone || "")}"></label>
             <label class="field"><span>微信号</span><input id="cr-contact-wechat" maxlength="40" placeholder="微信号" value="${esc(ct.wechat || "")}"></label>
           </div>
           <div class="cr-cover-field">
