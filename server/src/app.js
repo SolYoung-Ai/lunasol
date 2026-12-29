@@ -787,6 +787,19 @@ async function loadMe(env, userId) {
     env.DB.prepare("SELECT template_id FROM favorites WHERE user_id = ? ORDER BY created_at DESC").bind(userId).all(),
     env.DB.prepare("SELECT * FROM orders WHERE user_id = ? ORDER BY created_at DESC LIMIT 100").bind(userId).all(),
   ]);
+  let orderRows = orders.results || [];
+  // 个人中心/回跳也会来拉 /api/me：顺带刷新最近一笔待支付的一人付订单（沿用 ≥15 秒节流），
+  // 即使用户付完款就离开付款页，下次打开页面订单状态也会自动更新为已支付
+  const pend = orderRows.find((o) => o.provider === "opcpay" && o.status === "pending");
+  if (pend && Date.now() - Number(pend.tx_fetched_at || 0) >= OPCPAY_TX_MIN_MS) {
+    try {
+      await refreshOpcpayOrder(env, pend);
+      const again = await env.DB.prepare("SELECT * FROM orders WHERE user_id = ? ORDER BY created_at DESC LIMIT 100").bind(userId).all();
+      orderRows = again.results || orderRows;
+    } catch {
+      /* 刷新失败不影响个人中心加载 */
+    }
+  }
   const me = {
     email: u.email,
     nickname: u.nickname || "",
@@ -797,7 +810,7 @@ async function loadMe(env, userId) {
     hasPassword: !!u.password_hash,
     unlocked: (unlocks.results || []).map((r) => r.template_id),
     favs: (favs.results || []).map((r) => r.template_id),
-    orders: (orders.results || []).map(orderView),
+    orders: orderRows.map(orderView),
   };
   return attachOpcpayState(env, userId, me);
 }

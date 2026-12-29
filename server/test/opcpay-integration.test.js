@@ -605,7 +605,17 @@ test("积分包支付到账：付款页订单信息 → 验签 PAID 才标记已
   assert.equal(consumeCall.body.user_id, "lsu" + u.id);
   assert.equal(consumeCall.body.amount, 30);
 
-  // 6) 重复点解锁：已解锁不再扣减
+  // 6) 不打开付款页、只访问 /api/me：最近一笔待支付的一人付订单也会被刷新为已支付
+  const u3 = seedUser(env, { email: "u3@test.local", points: 0 });
+  const c3 = await call(env, "POST", "/api/orders", { token: u3.token, body: { planId: "oc_sku_100" } });
+  assert.equal(c3.status, 200);
+  mock.state.tx = async (body) => ({ project_id: "proj", user_id: body.user_id, idempotency_key: body.idempotency_key, status: "PAID", trade_no: "2026122900002", checked_at: "2026-12-29T07:20:00Z", status_source: "ALIPAY_PURCHASE_QUERY_V3", created_at: "x", fetched_at: "y" });
+  const me3 = await call(env, "GET", "/api/me", { token: u3.token });
+  assert.equal(me3.data.user.orders[0].id, c3.data.orderId);
+  assert.equal(me3.data.user.orders[0].status, "paid");
+  assert.equal(db.prepare("SELECT status FROM orders WHERE id = ?").get(c3.data.orderId).status, "paid");
+
+  // 7) 重复点解锁：已解锁不再扣减
   const un2 = await call(env, "POST", `/api/templates/${tplId}/unlock`, { token: u.token });
   assert.equal(un2.status, 200);
   assert.equal(un2.data.already, true);
