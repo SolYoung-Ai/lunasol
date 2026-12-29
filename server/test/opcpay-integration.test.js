@@ -288,7 +288,7 @@ test("购买：服务端落库后再调用 /purchase；忽略客户端伪造用�
   assert.equal(buyCall.body.user_id, "lsu" + u.id);
   assert.equal(buyCall.body.idempotency_key, r1.data.orderId);
   assert.equal(buyCall.body.sku_id, "sku_100");
-  assert.match(buyCall.body.callback_url, /^https:\/\/lunasol\.work\/#\/me\?order=LS/);
+  assert.match(buyCall.body.callback_url, /^https:\/\/lunasol\.work\/me\?order=LS/);
 
   // 相同订单恢复：直接返回已保存的购买入口，不再重复调用 /purchase
   const before = mock.state.calls.filter((c) => c.path === "/purchase").length;

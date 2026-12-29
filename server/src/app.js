@@ -1952,7 +1952,7 @@ async function createOpcpayOrder(request, env, user, plan, body) {
     if (!order) throw new HttpError(500, "创建订单失败，请稍后重试");
   }
 
-  const callbackURL = /^https:\/\//i.test(site) ? `${site}/#/me?order=${encodeURIComponent(order.id)}` : "";
+  const callbackURL = /^https:\/\//i.test(site) ? `${site}/me?order=${encodeURIComponent(order.id)}` : "";
   // 同一订单重试时参数完全一致：同一个 user_id / idempotency_key / sku_id / callback_url
   let result;
   try {
@@ -2180,7 +2180,7 @@ function alipayReturnUrl(url, env) {
   const out = String(url.searchParams.get("out_trade_no") || "");
   const site = String(env.SITE_URL || "https://solyoung-ai.github.io/lunasol").replace(/\/+$/, "");
   const safe = /^[A-Za-z0-9_-]{1,64}$/.test(out) ? out : "";
-  return `${site}/#/me${safe ? `?order=${encodeURIComponent(safe)}` : ""}`;
+  return `${site}/me${safe ? `?order=${encodeURIComponent(safe)}` : ""}`;
 }
 
 /* ---------------- 共创计划（Advocate Program）：邀请返佣 ---------------- */

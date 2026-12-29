@@ -93,21 +93,95 @@ function clearAuth() {
   state.user = null;
   localStorage.removeItem("ls_token");
 }
-// 登录页地址：带上 next，登录成功后自动回到来源页（仅允许站内 hash 路由）
+/* ---------------- 前端路由（History API，无 # 路径） ---------------- */
+// 地址形态：/、/pricing、/category?id=all&q=…、/template?id=12、/pay?order=LS…、/me?order=LS…
+// 每个固定路径在仓库根目录都有对应的静态入口 html（GitHub Pages 直接返回 200），未知路径由 404.html 的 SPA 壳兜底
+const ROUTE_HEADS = new Set([
+  "", "pricing", "replace", "me", "account", "admin", "about", "login", "register", "reset-password",
+  "create", "advocate", "template", "category", "pay", "terms", "privacy", "refund", "disclaimer",
+  "contribution", "ip", "advocate-terms",
+]);
+function decodeRouteSeg(s) {
+  try {
+    return decodeURIComponent(String(s || ""));
+  } catch {
+    return String(s || "");
+  }
+}
+function currentRoute() {
+  let path = location.pathname || "/";
+  if (path.endsWith("/index.html")) path = path.slice(0, -10) || "/";
+  else if (path.endsWith(".html")) path = path.slice(0, -5) || "/";
+  path = path.replace(/\/+$/, "") || "/";
+  const seg = path.split("/").filter(Boolean);
+  const q = new URLSearchParams(location.search.replace(/^\?/, ""));
+  return { path, seg, q, head: seg[0] || "" };
+}
+function navigate(to, opts = {}) {
+  const url = String(to || "/");
+  const cur = location.pathname + location.search;
+  if (opts.replace) history.replaceState(null, "", url);
+  else if (url !== cur) history.pushState(null, "", url);
+  route();
+}
+// 旧版 #/ 链接兼容：把已分享出去的 hash 地址转成新路径（#/template/12 → /template?id=12）
+function legacyHashToPath(hash) {
+  const raw = String(hash || "").replace(/^#\/?/, "");
+  if (!raw) return "/";
+  const qi = raw.indexOf("?");
+  const pathPart = qi >= 0 ? raw.slice(0, qi) : raw;
+  const qs = qi >= 0 ? raw.slice(qi + 1) : "";
+  const seg = pathPart.split("/").filter(Boolean).map(decodeRouteSeg);
+  const head = seg[0] || "";
+  const sp = new URLSearchParams(qs);
+  if (head === "category") {
+    const id = seg[1] || sp.get("id") || "all";
+    sp.delete("id");
+    sp.set("id", id);
+    return "/category?" + sp.toString();
+  }
+  if (head === "template") {
+    const id = seg[1] || sp.get("id") || "";
+    sp.delete("id");
+    const extra = sp.toString();
+    return "/template?id=" + encodeURIComponent(id) + (extra ? "&" + extra : "");
+  }
+  if (head === "pay") {
+    const order = seg[1] || sp.get("order") || "";
+    sp.delete("order");
+    const extra = sp.toString();
+    const query = [order ? "order=" + encodeURIComponent(order) : "", extra].filter(Boolean).join("&");
+    return "/pay" + (query ? "?" + query : "");
+  }
+  if (head === "me" && seg[1]) {
+    sp.delete("order");
+    return "/me?order=" + encodeURIComponent(seg[1]) + (sp.toString() ? "&" + sp.toString() : "");
+  }
+  const rest = seg.map((x) => encodeURIComponent(x)).join("/");
+  return "/" + rest + (qs ? "?" + qs : "");
+}
+function normalizeLegacyHash() {
+  if (!location.hash || !location.hash.startsWith("#/")) return;
+  history.replaceState(null, "", legacyHashToPath(location.hash));
+}
+// 登录页地址：带上 next，登录成功后自动回到来源页（仅允许站内路径）
 function safeNext(raw) {
-  const s = String(raw || "");
+  let s = String(raw || "").trim();
+  if (s.startsWith("#/")) s = s.slice(1); // 兼容旧 #/xxx 形式
   if (!s || s.length > 300) return "";
-  if (!/^#\/[A-Za-z0-9/_\-.?=&%]*$/.test(s)) return "";
-  if (s.startsWith("#/login")) return "";
+  if (!/^\/[A-Za-z0-9/_\-.?=&%]*$/.test(s)) return "";
+  if (s.startsWith("//")) return "";
+  if (s === "/login" || s.startsWith("/login?") || s === "/register" || s.startsWith("/register?")) return "";
   return s;
 }
 function loginHref(next) {
-  const el = typeof location !== "undefined" ? location.hash : "";
-  const target = safeNext(next || (el && el !== "#/" ? el : ""));
-  return target ? `#/login?next=${encodeURIComponent(target)}` : "#/login";
+  const cur = typeof location !== "undefined" ? location.pathname + location.search : "";
+  const auto = cur && cur !== "/" && !cur.startsWith("/login") && !cur.startsWith("/register") && !cur.startsWith("/reset-password") ? cur : "";
+  const target = safeNext(next || auto);
+  return target ? `/login?next=${encodeURIComponent(target)}` : "/login";
 }
 function goLogin(next) {
-  location.hash = loginHref(next);
+  navigate(loginHref(next));
 }
 
 async function api(path, opts = {}) {
@@ -163,8 +237,7 @@ function avatarInner(u) {
   return esc(((u && u.email) || "?").slice(0, 1).toUpperCase());
 }
 function updateNav() {
-  const h = location.hash.slice(2) || "";
-  const seg = h.split("?")[0].split("/");
+  const seg = currentRoute().seg;
   let key = "home";
   if (seg[0] === "category" || seg[0] === "template") key = "templates";
   else if (seg[0] === "pricing" || seg[0] === "pay") key = "pricing";
@@ -186,7 +259,7 @@ function authbar() {
   const bar = $("#authbar");
   if (bar) {
     bar.innerHTML = u
-      ? `<a class="user-chip" href="#/me" title="${esc(u.email)}"><span class="avatar">${avatarInner(u)}</span><span class="user-meta"><span class="user-email">${esc(
+      ? `<a class="user-chip" href="/me" title="${esc(u.email)}"><span class="avatar">${avatarInner(u)}</span><span class="user-meta"><span class="user-email">${esc(
           displayName(u),
         )}</span><span class="user-sub">${u.forever ? "永久会员" : u.points + " 积分"}</span></span></a>`
       : `<a class="btn btn-dark btn-sm" href="${esc(loginHref())}">登录</a>`;
@@ -373,7 +446,7 @@ function parseTagParam(raw) {
 function card(t) {
   const isUn = unlocked(t);
   const tags = tagsOf(t);
-  return `<a class="card" href="#/template/${t.id}">
+  return `<a class="card" href="/template?id=${encodeURIComponent(t.id)}">
     <div class="card-media">${coverHtml(t)}<span class="card-badge">${
       isUn ? '<span class="badge-unlocked">已解锁</span>' : `<span class="badge-price">${t.points} 积分</span>`
     }</span></div>
@@ -394,10 +467,10 @@ function card(t) {
 }
 function cats(on) {
   const list = state.catalog.categories;
-  return `<div class="cats"><a class="${on === "all" ? "on" : ""}" href="#/category/all">全部</a>${list
+  return `<div class="cats"><a class="${on === "all" ? "on" : ""}" href="/category?id=all">全部</a>${list
     .map(
       (c) =>
-        `<a class="${on === c.id ? "on" : ""}" href="#/category/${encodeURIComponent(c.id)}">${
+        `<a class="${on === c.id ? "on" : ""}" href="/category?id=${encodeURIComponent(c.id)}">${
           c.icon ? `<span class="cat-ico">${esc(c.icon)}</span>` : ""
         }${esc(c.name)}</a>`,
     )
@@ -437,11 +510,11 @@ function pointsPlanSummary() {
 }
 function catHref(id, params = {}) {
   const sp = new URLSearchParams();
+  sp.set("id", id || "all");
   Object.keys(params).forEach((k) => {
     if (params[k]) sp.set(k, params[k]);
   });
-  const qs = sp.toString();
-  return `#/category/${encodeURIComponent(id)}${qs ? "?" + qs : ""}`;
+  return `/category?${sp.toString()}`;
 }
 
 /* ---------------- 首页 / 分类 / 定价 ---------------- */
@@ -449,14 +522,14 @@ function catHref(id, params = {}) {
 function heroSearch(e) {
   e.preventDefault();
   const q = ($("#q") && $("#q").value.trim()) || "";
-  location.hash = q ? `#/category/all?q=${encodeURIComponent(q)}` : "#/category/all";
+  navigate(q ? catHref("all", { q }) : "/category?id=all");
   return false;
 }
 function categorySearch(e, id) {
   e.preventDefault();
   const q = ($("#cat-q") && $("#cat-q").value.trim()) || "";
   const tag = ($("#cat-tag") && $("#cat-tag").value) || "";
-  location.hash = catHref(id, { q, tag });
+  navigate(catHref(id, { q, tag }));
   return false;
 }
 /* ---------------- 瀑布流布局 ---------------- */
@@ -521,7 +594,7 @@ function home() {
     ${cats("all")}
   </section>
   <section class="section">
-    <div class="section-head"><div><h2>热门模板</h2><p>设计师正在使用的提示词</p></div><a class="link-more" href="#/category/all">查看全部 ${ico("arrow")}</a></div>
+    <div class="section-head"><div><h2>热门模板</h2><p>设计师正在使用的提示词</p></div><a class="link-more" href="/category?id=all">查看全部 ${ico("arrow")}</a></div>
     <div class="grid">${ts.map(card).join("") || emptyState("image", "暂无模板", "模板正在准备中，请稍后再来")}</div>
   </section>
   <section class="section">
@@ -530,7 +603,7 @@ function home() {
   </section>
   <section class="cta-band">
     <div><h3>${foreverPriceLabel() || ""}永久解锁全站提示词</h3><p>一次开通，全站模板全部可用，并覆盖后续新增内容</p></div>
-    <a class="btn btn-light btn-lg" href="#/pricing">查看方案 ${ico("arrow")}</a>
+    <a class="btn btn-light btn-lg" href="/pricing">查看方案 ${ico("arrow")}</a>
   </section>
   <section class="faq">${faqHtml()}</section>`;
   initAiMarquee();
@@ -580,7 +653,7 @@ function pricingPage() {
     }
   </div>
   ${pricingHtml()}
-  <p class="pricing-legal">虚拟商品即时交付，购买前请阅读 <a href="#/terms">《用户协议》</a> 与 <a href="#/refund">《退款说明》</a>；完成支付即表示已确认积分、模板解锁与永久订阅一经到账不支持无理由退款。</p>
+  <p class="pricing-legal">虚拟商品即时交付，购买前请阅读 <a href="/terms">《用户协议》</a> 与 <a href="/refund">《退款说明》</a>；完成支付即表示已确认积分、模板解锁与永久订阅一经到账不支持无理由退款。</p>
   <section class="faq">${faqHtml()}</section>`;
 }
 function category(id, q, sort, tagParam) {
@@ -664,7 +737,7 @@ function category(id, q, sort, tagParam) {
       "没有找到相关模板",
       activeTags.length ? "当前标签组合下暂无模板，可减少标签或换个关键词" : "换个关键词试试，或查看全部模板",
       `<a class="btn btn-primary btn-sm" href="${
-        activeTags.length ? esc(catHref(id, { q })) : "#/category/all"
+        activeTags.length ? esc(catHref(id, { q })) : "/category?id=all"
       }">${activeTags.length ? "清除标签筛选" : "查看全部模板"}</a>`,
     )
   }</div>`;
@@ -1194,7 +1267,7 @@ function promptStageHtml(t, idx) {
     </div>
     <div class="lock-actions">
       <button class="btn btn-primary btn-lg" onclick="unlock(${t.id})">${u ? `${ico("unlock")} 用积分解锁` : `${ico("user")} 登录后解锁`}</button>
-      <a class="btn btn-ghost btn-lg" href="#/pricing">${foreverPriceLabel() ? `${esc(foreverPriceLabel())}永久订阅` : "永久订阅"}</a>
+      <a class="btn btn-ghost btn-lg" href="/pricing">${foreverPriceLabel() ? `${esc(foreverPriceLabel())}永久订阅` : "永久订阅"}</a>
     </div>
     <p class="muted small">${
       u ? `当前积分 ${u.points}${u.forever ? " · 永久会员" : ""}，解锁后永久可见` : "登录后即可用积分或开通永久订阅解锁"
@@ -1217,7 +1290,7 @@ function promptStageHtml(t, idx) {
       <div class="info-card"><h4>参数建议</h4><p>${cur.params ? esc(cur.params) : "—"}</p></div>
       <div class="info-card"><h4>使用技巧</h4><p>${cur.tips ? esc(cur.tips) : "—"}</p></div>
     </div>
-    <p class="prompt-tip">${ico("info")}<span><strong>使用提示</strong>：复制后请把提示词里的品牌名、产品信息与画面元素替换成你自己的内容再生成，不要直接照搬。<a class="prompt-tip-link" href="#/replace?tpl=${t.id}&i=${idx}">用替换器一键替换 →</a></span></p>`;
+    <p class="prompt-tip">${ico("info")}<span><strong>使用提示</strong>：复制后请把提示词里的品牌名、产品信息与画面元素替换成你自己的内容再生成，不要直接照搬。<a class="prompt-tip-link" href="/replace?tpl=${t.id}&i=${idx}">用替换器一键替换 →</a></span></p>`;
 }
 
 function markPromptScroll(root) {
@@ -1326,7 +1399,7 @@ async function detail(id) {
   } catch (e) {
     if (seq !== state.routeSeq) return;
     setTitle("模板不存在");
-    $("#app").innerHTML = errorCard("模板不存在", e.message, '<a class="btn btn-ghost" href="#/">返回首页</a>');
+    $("#app").innerHTML = errorCard("模板不存在", e.message, '<a class="btn btn-ghost" href="/">返回首页</a>');
     return;
   }
   if (seq !== state.routeSeq) return;
@@ -1335,7 +1408,7 @@ async function detail(id) {
   setTitle(t.title);
   const items = detailItems(t);
   const un = !t.locked;
-  const catLink = `#/category/${encodeURIComponent(t.cat)}`;
+  const catLink = catHref(t.cat);
   const tallGallery = isTallGallery(t);
   const statsHtml = `<div class="detail-media-meta">
       <div><strong>${items.length} 条</strong><span>整组提示词</span></div>
@@ -1344,8 +1417,8 @@ async function detail(id) {
     </div>`;
   $("#app").innerHTML = `
   <nav class="breadcrumb">
-    <a href="#/">首页</a>${ico("chev")}
-    <a href="#/category/all">模板</a>${ico("chev")}
+    <a href="/">首页</a>${ico("chev")}
+    <a href="/category?id=all">模板</a>${ico("chev")}
     <a href="${catLink}">${esc(t.catName)}</a>${ico("chev")}
     <span>${esc(t.title)}</span>
   </nav>
@@ -1496,7 +1569,7 @@ async function downloadRef(id, btn) {
   }
 }
 async function fav(id) {
-  if (!state.user) return goLogin("#/template/" + id);
+  if (!state.user) return goLogin("/template?id=" + encodeURIComponent(id));
   try {
     const r = await api("/api/templates/" + id + "/favorite", { method: "POST" });
     const u = state.user;
@@ -1513,14 +1586,14 @@ async function fav(id) {
       btn.innerHTML = `${ico("heart", r.favorited ? "ico-fill" : "")}<span>${r.favorited ? "已收藏" : "收藏"}</span>`;
     }
     toast(r.favorited ? "已收藏" : "已取消收藏", "ok");
-    if (!location.hash.startsWith("#/template/")) route();
+    if (currentRoute().head !== "template") route();
   } catch (e) {
-    if (e.status === 401) return goLogin("#/template/" + id);
+    if (e.status === 401) return goLogin("/template?id=" + encodeURIComponent(id));
     toast(e.message, "err");
   }
 }
 async function unlock(id) {
-  if (!state.user) return goLogin("#/template/" + id);
+  if (!state.user) return goLogin("/template?id=" + encodeURIComponent(id));
   try {
     const r = await api("/api/templates/" + id + "/unlock", { method: "POST" });
     state.user = r.user;
@@ -1530,11 +1603,11 @@ async function unlock(id) {
     toast(r.already ? "已解锁" : "解锁成功", "ok");
     detail(id);
   } catch (e) {
-    if (e.status === 401) return goLogin("#/template/" + id);
+    if (e.status === 401) return goLogin("/template?id=" + encodeURIComponent(id));
     if (e.status === 402) {
       const d = (e.data && e.data.code === "INSUFFICIENT_POINTS" && e.data) || null;
       toast(d && d.shortfall > 0 ? `积分不足，还差 ${d.shortfall} 积分，请先购买积分包` : "积分不足，请先购买积分包", "warn");
-      return (location.hash = "#/pricing");
+      return navigate("/pricing");
     }
     toast(e.message, "err");
   }
@@ -1559,7 +1632,7 @@ function savePendingBuy(planId, orderId) {
   }
 }
 async function buy(pid, btn) {
-  if (!state.user) return goLogin("#/pricing");
+  if (!state.user) return goLogin("/pricing");
   if (btn && btn.dataset.busy === "1") return;
   const channel = /Mobi|Android|iPhone|iPad/i.test(navigator.userAgent) ? "wap" : "page";
   const plan = (state.catalog.plans || []).find((p) => p.id === pid) || {};
@@ -1612,7 +1685,7 @@ async function buy(pid, btn) {
         };
         state.payPrefetch = r.orderId;
         restoreBtn();
-        return (location.hash = "#/pay/" + encodeURIComponent(r.orderId));
+        return navigate("/pay?order=" + encodeURIComponent(r.orderId));
       }
       restoreBtn();
       toast("订单已创建，请到个人中心查看", "info");
@@ -1623,7 +1696,7 @@ async function buy(pid, btn) {
     if (r.payUrl) location.href = r.payUrl;
   } catch (e) {
     restoreBtn();
-    if (e.status === 401) return goLogin("#/pricing");
+    if (e.status === 401) return goLogin("/pricing");
     // 一人付购买入口超时/未知：保留原订单号，下次点击用同一编号与参数重试（不重新开单）
     if (isOpcpay && e.data && e.data.orderId) savePendingBuy(pid, e.data.orderId);
     toast(e.message, "err");
@@ -1646,9 +1719,8 @@ function completeAuth(r, mode, next) {
   state.lastEmail = "";
   saveLoginMode(mode);
   authbar();
-  const target = safeNext(next) || "#/me";
-  if (location.hash === target) route();
-  else location.hash = target;
+  const target = safeNext(next) || "/me";
+  navigate(target);
 }
 function togglePw(inputId, btn) {
   const el = $("#" + inputId);
@@ -1673,14 +1745,14 @@ function login(next, mode) {
   state.codeTimer = null;
   state.routeSeq++;
   state.loginNext = safeNext(next);
-  const resetHref = `#/reset-password${state.loginNext ? `?next=${encodeURIComponent(state.loginNext)}` : ""}`;
-  const registerHref = `#/register${state.loginNext ? `?next=${encodeURIComponent(state.loginNext)}` : ""}`;
+  const resetHref = `/reset-password${state.loginNext ? `?next=${encodeURIComponent(state.loginNext)}` : ""}`;
+  const registerHref = `/register${state.loginNext ? `?next=${encodeURIComponent(state.loginNext)}` : ""}`;
   const emailVal = esc(state.lastEmail || "");
   $("#app").innerHTML = `
   <div class="auth-wrap">
     <div class="auth-card">
       <div class="auth-side">
-        <div class="auth-brand"><img class="logo-mark" src="logo.png?v=2" alt="" width="42" height="40"><span>Luna<b>Sol</b></span></div>
+        <div class="auth-brand"><img class="logo-mark" src="/logo.png?v=2" alt="" width="42" height="40"><span>Luna<b>Sol</b></span></div>
         <h2>设计师的 AI<br>提示词工作台</h2>
         <p>解锁即用的中英文提示词模板，覆盖电商主图、商品详情页、海报、包装、Logo 与品牌、社交媒体图等设计场景。</p>
         <ul class="auth-points">
@@ -1732,7 +1804,7 @@ function login(next, mode) {
         }
         <div class="auth-divider"><span>还没有账号？</span></div>
         <a id="to-register" class="btn btn-ghost btn-lg btn-block auth-register" href="${esc(registerHref)}">立即注册</a>
-        <p class="auth-consent">登录即表示你已阅读并同意 <a href="#/terms">《用户协议》</a>、<a href="#/privacy">《隐私政策》</a> 与 <a href="#/refund">《退款说明》</a></p>
+        <p class="auth-consent">登录即表示你已阅读并同意 <a href="/terms">《用户协议》</a>、<a href="/privacy">《隐私政策》</a> 与 <a href="/refund">《退款说明》</a></p>
       </div>
     </div>
   </div>`;
@@ -1786,7 +1858,7 @@ async function doLogin(e) {
   }
   try {
     const r = await api("/api/auth/verify", { method: "POST", body: { email, code } });
-    const next = state.loginNext || "#/me";
+    const next = state.loginNext || "/me";
     state.loginNext = "";
     completeAuth(r, "code", next);
     toast(r.user && !r.user.hasPassword ? "登录成功，可在个人中心设置登录密码" : "登录成功", "ok");
@@ -1818,7 +1890,7 @@ async function doPasswordLogin(e) {
   }
   try {
     const r = await api("/api/auth/login", { method: "POST", body: { email, password } });
-    const next = state.loginNext || "#/me";
+    const next = state.loginNext || "/me";
     state.loginNext = "";
     completeAuth(r, "password", next);
     toast("登录成功", "ok");
@@ -1842,16 +1914,16 @@ function resetPasswordPage(next) {
   const hasPw = !!(loggedIn && state.user.hasPassword);
   const email = loggedIn ? state.user.email : state.lastEmail || "";
   const backHref = loggedIn
-    ? "#/me"
+    ? "/me"
     : state.resetNext
-      ? `#/login?next=${encodeURIComponent(state.resetNext)}`
-      : "#/login";
-  const registerHref = `#/register${state.resetNext ? `?next=${encodeURIComponent(state.resetNext)}` : ""}`;
+      ? `/login?next=${encodeURIComponent(state.resetNext)}`
+      : "/login";
+  const registerHref = `/register${state.resetNext ? `?next=${encodeURIComponent(state.resetNext)}` : ""}`;
   $("#app").innerHTML = `
   <div class="auth-wrap">
     <div class="auth-card">
       <div class="auth-side">
-        <div class="auth-brand"><img class="logo-mark" src="logo.png?v=2" alt="" width="42" height="40"><span>Luna<b>Sol</b></span></div>
+        <div class="auth-brand"><img class="logo-mark" src="/logo.png?v=2" alt="" width="42" height="40"><span>Luna<b>Sol</b></span></div>
         <h2>${hasPw ? "重置登录密码" : "设置登录密码"}</h2>
         <p>${
           loggedIn
@@ -1929,7 +2001,7 @@ async function doResetPassword(e) {
   }
   try {
     const r = await api("/api/auth/password/reset", { method: "POST", body: { email, code, password: p1 } });
-    const next = state.resetNext || "#/me";
+    const next = state.resetNext || "/me";
     state.resetNext = "";
     completeAuth(r, "password", next);
     toast("密码已更新，已自动登录", "ok");
@@ -1948,14 +2020,14 @@ function registerPage(next) {
   state.codeTimer = null;
   state.routeSeq++;
   state.registerNext = safeNext(next);
-  const loginHref = `#/login${state.registerNext ? `?next=${encodeURIComponent(state.registerNext)}` : ""}`;
+  const toLoginHref = `/login${state.registerNext ? `?next=${encodeURIComponent(state.registerNext)}` : ""}`;
   const emailVal = esc(state.lastEmail || "");
   const refVal = esc(savedRefCode());
   $("#app").innerHTML = `
   <div class="auth-wrap">
     <div class="auth-card">
       <div class="auth-side">
-        <div class="auth-brand"><img class="logo-mark" src="logo.png?v=2" alt="" width="42" height="40"><span>Luna<b>Sol</b></span></div>
+        <div class="auth-brand"><img class="logo-mark" src="/logo.png?v=2" alt="" width="42" height="40"><span>Luna<b>Sol</b></span></div>
         <h2>创建 LunaSol 账号</h2>
         <p>注册时需要验证邮箱并设置登录密码，之后每次登录直接输入邮箱和密码即可，无需再等验证码。</p>
         <ul class="auth-points">
@@ -1989,11 +2061,11 @@ function registerPage(next) {
             <div class="input-wrap">${ico("share")}<input id="reg-ref" maxlength="12" autocomplete="off" placeholder="6 位邀请码，没有可留空" value="${refVal}" oninput="checkRegRef(this)"></div>
             <small class="field-hint reg-ref-tip" id="reg-ref-tip">${refVal ? "已从邀请链接自动填入，如非本人邀请可清空" : "填写邀请码后，每笔付费订单都会为邀请人带来返佣；没有邀请人可留空"}</small>
           </label>
-          <label class="auth-consent consent-check"><input id="reg-consent" type="checkbox"><span>我已阅读并同意 <a href="#/terms" target="_blank" rel="noopener">《用户协议》</a>、<a href="#/privacy" target="_blank" rel="noopener">《隐私政策》</a>、<a href="#/refund" target="_blank" rel="noopener">《退款说明》</a>，并单独同意《隐私政策》中关于个人信息跨境存储与处理的说明。</span></label>
+          <label class="auth-consent consent-check"><input id="reg-consent" type="checkbox"><span>我已阅读并同意 <a href="/terms" target="_blank" rel="noopener">《用户协议》</a>、<a href="/privacy" target="_blank" rel="noopener">《隐私政策》</a>、<a href="/refund" target="_blank" rel="noopener">《退款说明》</a>，并单独同意《隐私政策》中关于个人信息跨境存储与处理的说明。</span></label>
           <button id="reg-btn" class="btn btn-primary btn-lg btn-block" type="submit">注册并登录</button>
         </form>
         <p class="auth-note">${ico("shield")} 密码加密保存，注册后可使用邮箱密码登录</p>
-        <p class="auth-switch">已有账号？<a href="${loginHref}">返回登录</a></p>
+        <p class="auth-switch">已有账号？<a href="${toLoginHref}">返回登录</a></p>
       </div>
     </div>
   </div>`;
@@ -2042,7 +2114,7 @@ async function doRegister(e) {
   try {
     const r = await api("/api/auth/register", { method: "POST", body: { email, code, password: p1, ref: refRaw } });
     clearSavedRef();
-    const next = state.registerNext || "#/me";
+    const next = state.registerNext || "/me";
     state.registerNext = "";
     completeAuth(r, "password", next);
     toast("注册成功，已自动登录", "ok");
@@ -2058,15 +2130,10 @@ async function doRegister(e) {
 /* ---------------- 共创计划邀请码（注册时带入） ---------------- */
 const REF_KEY = "lunasol_ref_v1";
 const REF_TTL_MS = 60 * 86400000;
-// 从任意入口（?ref=CODE 或 #/register?ref=CODE）捕获邀请码，本地保留 60 天，注册时自动预填
+// 从任意入口（?ref=CODE 或 /register?ref=CODE）捕获邀请码，本地保留 60 天，注册时自动预填
 function captureRefFromUrl() {
   try {
     let ref = new URLSearchParams(location.search).get("ref") || "";
-    if (!ref) {
-      const h = location.hash.slice(2) || "";
-      const qi = h.indexOf("?");
-      if (qi >= 0) ref = new URLSearchParams(h.slice(qi + 1)).get("ref") || "";
-    }
     ref = String(ref).trim().toUpperCase().replace(/[^A-Z0-9]/g, "").slice(0, 12);
     if (ref.length >= 4) localStorage.setItem(REF_KEY, JSON.stringify({ code: ref, ts: Date.now() }));
   } catch {
@@ -2127,7 +2194,7 @@ async function logout() {
   clearAuth();
   authbar();
   toast("已退出", "ok");
-  location.hash = "#/";
+  navigate("/");
 }
 
 /* ---------------- 个人中心 ---------------- */
@@ -2136,7 +2203,7 @@ async function me(orderId) {
   const seq = ++state.routeSeq;
   setTitle("个人中心");
   stopOrderPoll();
-  if (!state.user) return goLogin("#/me");
+  if (!state.user) return goLogin("/me");
   // 启动流程刚刚拉过（且含待支付订单刷新）就直接渲染，避免个人中心再等一次相同请求
   const freshBoot = !!(!orderId && state.meAt && Date.now() - state.meAt < 4000);
   if (!freshBoot) {
@@ -2147,14 +2214,14 @@ async function me(orderId) {
       state.meAt = Date.now();
     } catch (e) {
       if (seq !== state.routeSeq) return;
-      if (e.status === 401 || !state.user) return goLogin("#/me");
+      if (e.status === 401 || !state.user) return goLogin("/me");
       toast(e.message, "err");
     }
   }
   if (seq !== state.routeSeq) return;
   authbar();
   const u = state.user;
-  if (!u) return goLogin("#/me");
+  if (!u) return goLogin("/me");
   const ts = state.catalog.templates;
   const unlockedTs = ts.filter((t) => unlocked(t));
   const favTs = ts.filter((t) => (u.favs || []).includes(t.id));
@@ -2187,9 +2254,9 @@ async function me(orderId) {
       }
     </div>
     <div class="profile-actions">
-      <a class="btn btn-primary" href="#/pricing">${u.forever ? "查看方案" : "充值 / 订阅"}</a>
-      <a class="btn btn-ghost" href="#/account">${ico("user")} 账户信息</a>
-      <a class="btn btn-ghost" href="#/advocate">${ico("share")} 共创计划</a>
+      <a class="btn btn-primary" href="/pricing">${u.forever ? "查看方案" : "充值 / 订阅"}</a>
+      <a class="btn btn-ghost" href="/account">${ico("user")} 账户信息</a>
+      <a class="btn btn-ghost" href="/advocate">${ico("share")} 共创计划</a>
       <button class="btn btn-ghost" onclick="logout()">${ico("logout")} 退出登录</button>
     </div>
   </div>
@@ -2199,7 +2266,7 @@ async function me(orderId) {
     ${
       unlockedTs.length
         ? `<div class="grid">${unlockedTs.map(card).join("")}</div>`
-        : emptyState("box", "还没有解锁模板", "浏览模板库，用积分解锁喜欢的提示词", '<a class="btn btn-primary btn-sm" href="#/category/all">去逛模板</a>')
+        : emptyState("box", "还没有解锁模板", "浏览模板库，用积分解锁喜欢的提示词", '<a class="btn btn-primary btn-sm" href="/category?id=all">去逛模板</a>')
     }
   </section>
   <section class="section">
@@ -2207,7 +2274,7 @@ async function me(orderId) {
     ${
       favTs.length
         ? `<div class="grid">${favTs.map(card).join("")}</div>`
-        : emptyState("heart", "还没有收藏", "在模板详情页点击收藏，方便下次快速找到", '<a class="btn btn-ghost btn-sm" href="#/category/all">发现模板</a>')
+        : emptyState("heart", "还没有收藏", "在模板详情页点击收藏，方便下次快速找到", '<a class="btn btn-ghost btn-sm" href="/category?id=all">发现模板</a>')
     }
   </section>
   <section class="section">
@@ -2238,20 +2305,20 @@ async function accountPage() {
   const seq = ++state.routeSeq;
   setTitle("账户信息");
   stopOrderPoll();
-  if (!state.user) return goLogin("#/account");
+  if (!state.user) return goLogin("/account");
   $("#app").innerHTML = loadingBlock("加载账户信息…");
   try {
     const r = await api("/api/me");
     state.user = r.user;
   } catch (e) {
     if (seq !== state.routeSeq) return;
-    if (e.status === 401 || !state.user) return goLogin("#/account");
+    if (e.status === 401 || !state.user) return goLogin("/account");
     toast(e.message, "err");
   }
   if (seq !== state.routeSeq) return;
   authbar();
   const u = state.user;
-  if (!u) return goLogin("#/account");
+  if (!u) return goLogin("/account");
   renderAccountPage(u);
 }
 
@@ -2261,7 +2328,7 @@ function renderAccountPage(u) {
   <section class="section account-section">
     <div class="section-head">
       <div><h2>账户信息</h2><p>头像、用户名与账号安全设置</p></div>
-      <a class="btn btn-ghost btn-sm" href="#/me">返回个人中心</a>
+      <a class="btn btn-ghost btn-sm" href="/me">返回个人中心</a>
     </div>
     <div class="account-card">
       <div class="account-row">
@@ -2304,7 +2371,7 @@ function renderAccountPage(u) {
           }</p>
         </div>
       </div>
-      <a class="btn ${u.hasPassword ? "btn-ghost" : "btn-primary"} btn-sm" href="#/reset-password?next=%23%2Faccount">${
+      <a class="btn ${u.hasPassword ? "btn-ghost" : "btn-primary"} btn-sm" href="/reset-password?next=%2Faccount">${
         u.hasPassword ? "修改密码" : "设置密码"
       }</a>
     </div>
@@ -2386,7 +2453,7 @@ async function saveAccountProfile(e) {
 /* ---------------- 支付宝付款页（一人付） ---------------- */
 
 function payPageHtml(o) {
-  const back = `<a class="btn btn-ghost" href="#/me">查看我的权益</a>`;
+  const back = `<a class="btn btn-ghost" href="/me">查看我的权益</a>`;
   if (o.status === "paid") {
     return `<section class="pay-card pay-done">
       <span class="eyebrow small"><span class="dot"></span>支付成功</span>
@@ -2401,7 +2468,7 @@ function payPageHtml(o) {
       <span class="eyebrow small"><span class="dot"></span>订单状态</span>
       <h1>${o.status === "refunded" ? "订单已退款" : "订单已关闭"}</h1>
       <p class="pay-sub">订单号 ${esc(o.id)}，如有疑问请联系客服。</p>
-      <div class="pay-actions"><a class="btn btn-primary" href="#/pricing">返回定价</a>${back}</div>
+      <div class="pay-actions"><a class="btn btn-primary" href="/pricing">返回定价</a>${back}</div>
     </section>`;
   }
   const qr = o.qr
@@ -2425,15 +2492,15 @@ function payPageHtml(o) {
       <button type="button" class="btn btn-ghost" onclick="payRefresh(this)">${ico("refresh")} 我已完成付款，刷新状态</button>
     </div>
     <p class="notice" id="order-status">${o.txStatus === "PENDING" ? "正在等待支付宝确认付款结果…" : "等待付款，支付完成后会自动刷新，请勿关闭页面…"}</p>
-    <p class="pay-meta">${o.expireTime ? `付款入口有效期至 ${esc(o.expireTime)} · ` : ""}订单号 ${esc(o.id)} · <a href="#/pricing">返回定价</a></p>
+    <p class="pay-meta">${o.expireTime ? `付款入口有效期至 ${esc(o.expireTime)} · ` : ""}订单号 ${esc(o.id)} · <a href="/pricing">返回定价</a></p>
   </section>`;
 }
 
 async function payPage(orderId) {
   setTitle("支付宝付款");
   const seq = ++state.routeSeq;
-  if (!state.user) return goLogin("#/pay/" + encodeURIComponent(orderId || ""));
-  if (!orderId) return (location.hash = "#/pricing");
+  if (!state.user) return goLogin(orderId ? "/pay?order=" + encodeURIComponent(orderId) : "/pay");
+  if (!orderId) return navigate("/pricing");
   // 刚从定价页下单：buy() 已拿到完整订单（含付款入口），立即渲染付款页，随后由轮询刷新状态
   if (state.payPrefetch === orderId && state.payOrder && state.payOrder.id === orderId) {
     const pre = state.payOrder;
@@ -2457,11 +2524,11 @@ async function payPage(orderId) {
     }
   } catch (e) {
     if (seq !== state.routeSeq) return;
-    if (e.status === 401) return goLogin("#/pay/" + encodeURIComponent(orderId));
+    if (e.status === 401) return goLogin("/pay?order=" + encodeURIComponent(orderId));
     $("#app").innerHTML = `<div class="pay-wrap">${errorCard(
       e.status === 404 ? "订单不存在" : "暂时无法读取订单",
       e.message,
-      '<a class="btn btn-primary" href="#/pricing">返回定价</a>',
+      '<a class="btn btn-primary" href="/pricing">返回定价</a>',
     )}</div>`;
   }
 }
@@ -2483,7 +2550,7 @@ async function payRefresh(btn) {
       savePendingBuy("", "");
       const credited = await refreshUserAfterPaid(before, 6);
       toast(credited ? "支付成功，已到账" : "支付成功，权益同步中，请稍后刷新查看", credited ? "ok" : "info");
-      return (location.hash = "#/me?order=" + encodeURIComponent(id));
+      return navigate("/me?order=" + encodeURIComponent(id));
     }
     const box = document.querySelector(".pay-wrap");
     if (box) box.innerHTML = payPageHtml(o);
@@ -2554,8 +2621,9 @@ function startOrderPoll(id) {
         // 支付已由服务端验签确认；再拉取最新权益（支付宝侧权益可能有秒级延迟），确认积分/会员到账
         const credited = await refreshUserAfterPaid(before);
         toast(credited ? "支付成功，已到账" : "支付成功，权益同步中，请稍后刷新查看", credited ? "ok" : "info");
-        if (location.hash.startsWith("#/me")) location.hash = "#/me";
-        else if (location.hash.startsWith("#/pay/")) location.hash = "#/me?order=" + encodeURIComponent(id);
+        const curHead = currentRoute().head;
+        if (curHead === "me") navigate("/me");
+        else if (curHead === "pay") navigate("/me?order=" + encodeURIComponent(id));
         else route();
         return;
       }
@@ -2597,7 +2665,7 @@ function adminNotice(msg) {
   state.routeSeq++;
   $("#app").innerHTML = `<div class="empty-card"><div class="empty-icon">${ico("shield")}</div><h2>管理后台</h2><p>${esc(
     msg,
-  )}</p><a class="btn btn-primary" href="${esc(loginHref("#/admin"))}">用管理员邮箱登录</a></div>`;
+  )}</p><a class="btn btn-primary" href="${esc(loginHref("/admin"))}">用管理员邮箱登录</a></div>`;
 }
 async function admin() {
   const seq = ++state.routeSeq;
@@ -2655,7 +2723,7 @@ async function admin() {
     renderAdmin();
   } catch (e) {
     if (seq !== state.routeSeq) return;
-    if (e.status === 401) return goLogin("#/admin");
+    if (e.status === 401) return goLogin("/admin");
     $("#app").innerHTML = errorCard("加载失败", e.message, '<button class="btn btn-ghost" onclick="admin()">重试</button>');
   }
 }
@@ -2679,7 +2747,7 @@ function renderAdmin() {
     )} · 模板发布、注册用户、分类与订单管理</p></div>
     <div class="admin-head-actions">
       <button class="btn btn-ghost btn-sm" type="button" onclick="admin()">${ico("refresh")} 刷新</button>
-      <a class="btn btn-ghost btn-sm" href="#/category/all">${ico("eye")} 查看前台</a>
+      <a class="btn btn-ghost btn-sm" href="/category?id=all">${ico("eye")} 查看前台</a>
     </div>
   </div>
   <div class="stat-grid admin-stats">
@@ -2923,7 +2991,7 @@ async function adminLoadAdvSettle() {
     const el = $("#adv-settle-box");
     if (el) el.innerHTML = advSettleHtml();
   } catch (e) {
-    if (e.status === 401) return goLogin("#/admin");
+    if (e.status === 401) return goLogin("/admin");
     const el = $("#adv-settle-box");
     if (el) el.innerHTML = `<p class="cr-empty">结算数据加载失败：${esc(e.message)}</p>`;
   }
@@ -2938,7 +3006,7 @@ async function adminReloadAdv() {
     state.admin.advSettle = null;
     if (state.admin.tab === "advocates") renderAdmin();
   } catch (e) {
-    if (e.status === 401) return goLogin("#/admin");
+    if (e.status === 401) return goLogin("/admin");
     toast(e.message, "err");
   }
 }
@@ -3059,7 +3127,7 @@ function tplListHtml() {
           </span>
         </button>
         <div class="tpl-item-actions">
-          <a class="icon-btn" href="#/template/${t.id}" target="_blank" rel="noopener" title="前台预览" aria-label="前台预览">${ico("eye")}</a>
+          <a class="icon-btn" href="/template?id=${encodeURIComponent(t.id)}" target="_blank" rel="noopener" title="前台预览" aria-label="前台预览">${ico("eye")}</a>
           <button type="button" class="icon-btn danger" onclick="delTpl(${t.id})" title="删除模板" aria-label="删除模板">${ico("trash")}</button>
         </div>
       </div>`;
@@ -3252,7 +3320,7 @@ async function uploadItemFile(input) {
     scheduleDraftSave();
     toast("图片上传成功", "ok");
   } catch (err) {
-    if (err.status === 401) return goLogin("#/admin");
+    if (err.status === 401) return goLogin("/admin");
     toast(err.message, "err");
   } finally {
     if (btn) btn.disabled = false;
@@ -3310,7 +3378,7 @@ function tplEditorHtml() {
       }</p>${!editing && a.draftNote ? `<p class="draft-note">${ico("check")} ${esc(a.draftNote)}</p>` : ""}</div>
       <div class="editor-head-actions">${
         editing
-          ? `<a class="btn btn-ghost btn-sm" href="#/template/${editing.id}" target="_blank" rel="noopener">${ico("eye")} 预览</a><button type="button" class="btn btn-ghost btn-sm" onclick="cloneTpl()">${ico("copy")} 复制为新模板</button>`
+          ? `<a class="btn btn-ghost btn-sm" href="/template?id=${encodeURIComponent(editing.id)}" target="_blank" rel="noopener">${ico("eye")} 预览</a><button type="button" class="btn btn-ghost btn-sm" onclick="cloneTpl()">${ico("copy")} 复制为新模板</button>`
           : ""
       }</div>
     </div>
@@ -3693,7 +3761,7 @@ async function uploadCoverFile(file) {
     toast("封面上传成功", "ok");
   } catch (err) {
     if (state.admin === a) setCoverPreview(prev);
-    if (err.status === 401) return goLogin("#/admin");
+    if (err.status === 401) return goLogin("/admin");
     toast(err.message, "err");
   } finally {
     URL.revokeObjectURL(blob);
@@ -4163,7 +4231,7 @@ async function saveTpl(e, continueNext) {
   } catch (err) {
     if (btn) btn.disabled = false;
     if (nextBtn) nextBtn.disabled = false;
-    if (err.status === 401) return goLogin("#/admin"), false;
+    if (err.status === 401) return goLogin("/admin"), false;
     toast(err.message, "err");
   }
   return false;
@@ -4177,7 +4245,7 @@ async function delTpl(id) {
     toast("模板已删除", "ok");
     admin();
   } catch (err) {
-    if (err.status === 401) return goLogin("#/admin");
+    if (err.status === 401) return goLogin("/admin");
     toast(err.message, "err");
   }
 }
@@ -4214,7 +4282,7 @@ async function saveCat(e) {
     toast("分类已保存", "ok");
     await admin();
   } catch (err) {
-    if (err.status === 401) return goLogin("#/admin"), false;
+    if (err.status === 401) return goLogin("/admin"), false;
     toast(err.message, "err");
   }
   return false;
@@ -4226,7 +4294,7 @@ async function delCat(id) {
     toast("分类已删除", "ok");
     admin();
   } catch (err) {
-    if (err.status === 401) return goLogin("#/admin");
+    if (err.status === 401) return goLogin("/admin");
     toast(err.message, "err");
   }
 }
@@ -4683,7 +4751,7 @@ function aboutPage() {
   setTitle(doc.title);
   state.routeSeq++;
   $("#app").innerHTML = `<article class="doc-page">
-    <a class="doc-back" href="#/">${ico("chev")} 返回首页</a>
+    <a class="doc-back" href="/">${ico("chev")} 返回首页</a>
     <header class="doc-head">
       <span class="eyebrow small"><span class="dot"></span>${esc(doc.eyebrow)}</span>
       <h1>${esc(doc.title)}</h1>
@@ -4738,7 +4806,7 @@ const ABOUT_PAGE = {
       h: "五、运营主体",
       ps: [
         "LunaSol 目前由 <b>Luna</b> 与 <b>SolYoung</b> 两名创始人以个人身份共同创建与运营，未以公司名义开展经营；没有第三方平台代管账号与订单，所有收费、售后、发票/收款凭证与投诉均由我们本人通过官方邮箱处理。",
-        '站内规则文档：<a href="#/terms">《用户协议》</a>、<a href="#/privacy">《隐私政策》</a>、<a href="#/refund">《退款说明》</a>、<a href="#/disclaimer">《免责声明与第三方说明》</a>、<a href="#/contribution">《投稿与授权协议》</a>、<a href="#/ip">《知识产权保护与侵权投诉指引》</a>。',
+        '站内规则文档：<a href="/terms">《用户协议》</a>、<a href="/privacy">《隐私政策》</a>、<a href="/refund">《退款说明》</a>、<a href="/disclaimer">《免责声明与第三方说明》</a>、<a href="/contribution">《投稿与授权协议》</a>、<a href="/ip">《知识产权保护与侵权投诉指引》</a>。',
       ],
     },
     {
@@ -4752,11 +4820,11 @@ const ABOUT_PAGE = {
 
 function legalPage(key) {
   const doc = LEGAL_PAGES[key];
-  if (!doc) return (location.hash = "#/");
+  if (!doc) return navigate("/");
   setTitle(doc.title);
   state.routeSeq++;
   $("#app").innerHTML = `<article class="doc-page">
-    <a class="doc-back" href="#/">${ico("chev")} 返回首页</a>
+    <a class="doc-back" href="/">${ico("chev")} 返回首页</a>
     <header class="doc-head">
       <span class="eyebrow small"><span class="dot"></span>${esc(doc.eyebrow)}</span>
       <h1>${esc(doc.title)}</h1>
@@ -5339,7 +5407,7 @@ function rpCloudHtml() {
   const r = rpS();
   const u = state.user;
   if (!u) {
-    return `<div class="rp-cloud-tip">${ico("cloud")}<span>产品保存在本机浏览器。<a href="${esc(loginHref("#/replace"))}">登录</a>后可保存到云端，换设备也能看到。</span></div>`;
+    return `<div class="rp-cloud-tip">${ico("cloud")}<span>产品保存在本机浏览器。<a href="${esc(loginHref("/replace"))}">登录</a>后可保存到云端，换设备也能看到。</span></div>`;
   }
   if (r.cloud === "syncing") return `<div class="rp-cloud-tip">${ico("cloud")}<span>正在同步云端…</span></div>`;
   if (r.cloud === "err") {
@@ -5360,7 +5428,7 @@ function rpRender() {
         <h1>提示词替换器</h1>
         <p>把你的产品信息存一次，任何来源的提示词粘贴进来，自动找出产品信息换成你的。</p>
       </div>
-      <a class="btn btn-ghost btn-sm rp-create-link" href="#/create">有模板？投稿得积分 →</a>
+      <a class="btn btn-ghost btn-sm rp-create-link" href="/create">有模板？投稿得积分 →</a>
     </div>
     <div class="rp-layout">
       <aside class="rp-side">
@@ -5725,7 +5793,7 @@ async function rpCloudSync() {
   } catch (e) {
     r.cloud = "err";
   }
-  if ((location.hash.slice(2) || "").split("/")[0].split("?")[0] === "replace") {
+  if (currentRoute().head === "replace") {
     rpPaintCloud();
     rpPaintProducts();
     if (r.autoRun && r.prompt) rpRun(true);
@@ -5877,7 +5945,7 @@ async function advUploadQr(input) {
     advSetQrPreview(res.url);
     toast("收款二维码已上传，记得保存资料", "ok");
   } catch (e) {
-    if (e.status === 401) return goLogin("#/advocate");
+    if (e.status === 401) return goLogin("/advocate");
     toast(e.message, "err");
   } finally {
     if (box) box.classList.remove("uploading");
@@ -5899,7 +5967,7 @@ async function advocatePage() {
   const seq = ++state.routeSeq;
   setTitle("共创计划");
   stopOrderPoll();
-  if (!state.user) return goLogin("#/advocate");
+  if (!state.user) return goLogin("/advocate");
   $("#app").innerHTML = loadingBlock("加载共创计划…");
   try {
     const data = await api("/api/advocate");
@@ -5908,7 +5976,7 @@ async function advocatePage() {
     renderAdvocatePage(data);
   } catch (e) {
     if (seq !== state.routeSeq) return;
-    if (e.status === 401 || !state.user) return goLogin("#/advocate");
+    if (e.status === 401 || !state.user) return goLogin("/advocate");
     $("#app").innerHTML = errorCard("加载失败", e.message, '<button class="btn btn-ghost" onclick="advocatePage()">重试</button>');
   }
 }
@@ -5933,7 +6001,7 @@ function renderAdvJoin(data) {
         <h2>${ico("share")} 加入共创计划</h2>
         <p class="rp-head-hint">提交资料后立即开通 L1 Explorer，获得专属邀请链接与邀请码；资料和收款信息之后可随时修改。</p>
         ${advProfileFormHtml({ realName: u.nickname || "", contactEmail: u.email || "" })}
-        <label class="cr-consent"><input type="checkbox" id="adv-agree"><span>我已阅读并同意 <a href="#/advocate-terms" target="_blank" rel="noopener">《共创计划推广协议》</a>，保证真实推广、不刷单。</span></label>
+        <label class="cr-consent"><input type="checkbox" id="adv-agree"><span>我已阅读并同意 <a href="/advocate-terms" target="_blank" rel="noopener">《共创计划推广协议》</a>，保证真实推广、不刷单。</span></label>
         <div class="adv-form-actions"><button id="adv-join-btn" class="btn btn-primary" type="button" onclick="advJoin()">${ico("check")} 提交并加入</button></div>
       </section>
       <aside class="cr-card adv-rules">
@@ -6107,7 +6175,7 @@ async function advJoin() {
     scrollTo(0, 0);
     toast("已加入共创计划，专属邀请码已生成", "ok");
   } catch (e) {
-    if (e.status === 401) return goLogin("#/advocate");
+    if (e.status === 401) return goLogin("/advocate");
     toast(e.message, "err");
     if (btn) {
       btn.disabled = false;
@@ -6132,7 +6200,7 @@ async function advSaveProfile() {
     scrollTo(0, y);
     toast("资料已保存", "ok");
   } catch (e) {
-    if (e.status === 401) return goLogin("#/advocate");
+    if (e.status === 401) return goLogin("/advocate");
     toast(e.message, "err");
     if (btn) {
       btn.disabled = false;
@@ -6263,7 +6331,7 @@ async function crUploadCover(input) {
   if (file.size > COVER_MAX_BYTES) return toast("图片不能超过 5MB", "err");
   if (!state.user) {
     toast("请先登录再上传图片", "warn");
-    goLogin("#/create");
+    goLogin("/create");
     return;
   }
   const fd = new FormData();
@@ -6277,7 +6345,7 @@ async function crUploadCover(input) {
     crSyncCover({ value: res.url });
     toast("封面上传成功", "ok");
   } catch (e) {
-    if (e.status === 401) return goLogin("#/create");
+    if (e.status === 401) return goLogin("/create");
     toast(e.message, "err");
   } finally {
     if (box) box.classList.remove("uploading");
@@ -6296,7 +6364,7 @@ async function crUploadItem(input) {
   if (file.size > COVER_MAX_BYTES) return toast("图片不能超过 5MB", "err");
   if (!state.user) {
     toast("请先登录再上传图片", "warn");
-    goLogin("#/create");
+    goLogin("/create");
     return;
   }
   const item = input.closest(".cr-item");
@@ -6311,7 +6379,7 @@ async function crUploadItem(input) {
     if (item) item.querySelector(".cr-img").innerHTML = `<img src="${esc(mediaUrl(res.url))}" alt="">`;
     toast("图片上传成功", "ok");
   } catch (e) {
-    if (e.status === 401) return goLogin("#/create");
+    if (e.status === 401) return goLogin("/create");
     toast(e.message, "err");
   } finally {
     if (btn) btn.disabled = false;
@@ -6342,7 +6410,7 @@ async function crSubmit() {
   if (c.submitting) return;
   if (!state.user || !state.token) {
     toast("请先登录后再提交模板", "warn");
-    return goLogin("#/create");
+    return goLogin("/create");
   }
   const agree = $("#cr-agree");
   if (!agree || !agree.checked) return toast("请先阅读并勾选同意《投稿与授权协议》", "warn");
@@ -6391,7 +6459,7 @@ async function crSubmit() {
     creatorPage(true);
     crLoadSubs();
   } catch (e) {
-    if (e.status === 401) return goLogin("#/create");
+    if (e.status === 401) return goLogin("/create");
     toast(e.message, "err");
   } finally {
     c.submitting = false;
@@ -6438,7 +6506,7 @@ function creatorPage(keepDraft = false) {
     </div>
     ${
       !state.user
-        ? `<div class="cr-card cr-login-tip"><p>提交和查看审核进度需要先登录，登录后积分会发到你的账号。</p><a class="btn btn-primary" href="${esc(loginHref("#/create"))}">登录后投稿</a></div>`
+        ? `<div class="cr-card cr-login-tip"><p>提交和查看审核进度需要先登录，登录后积分会发到你的账号。</p><a class="btn btn-primary" href="${esc(loginHref("/create"))}">登录后投稿</a></div>`
         : ""
     }
     <div class="cr-layout">
@@ -6477,7 +6545,7 @@ function creatorPage(keepDraft = false) {
             <button type="button" class="btn btn-ghost btn-sm" onclick="crAddItem()">${ico("plus")} 添加一个条目</button>
             <span class="rp-head-hint">每条 = 1 张图 + 对应的中英文提示词与参数/技巧</span>
           </div>
-          <label class="cr-consent"><input type="checkbox" id="cr-agree"><span>我已阅读并同意 <a href="#/contribution" target="_blank" rel="noopener">《投稿与授权协议》</a>，保证投稿为本人原创或已获授权，并授权 LunaSol 展示、整理与打包销售。</span></label>
+          <label class="cr-consent"><input type="checkbox" id="cr-agree"><span>我已阅读并同意 <a href="/contribution" target="_blank" rel="noopener">《投稿与授权协议》</a>，保证投稿为本人原创或已获授权，并授权 LunaSol 展示、整理与打包销售。</span></label>
           <div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin-top:14px">
             <button type="button" id="cr-submit" class="btn btn-primary" onclick="crSubmit()">${ico("check")} 提交审核</button>
             <span class="rp-head-hint">审核通过后积分自动到账；未通过会附上原因，可修改后重新提交</span>
@@ -6496,7 +6564,7 @@ function creatorPage(keepDraft = false) {
               <li>整组提交：至少 1 条，每条要有图片和中文提示词；建议一组 3 张以上。</li>
               <li>必须原创或有权使用：不能有品牌 logo、明星肖像、他人作品或水印。</li>
               <li>审核通过后获得 <b>50–100 积分</b>，按整组质量与完整度评定，积分不可提现。</li>
-              <li>投稿即视为同意 <a href="#/contribution" style="color:var(--brand-dark);font-weight:600">《投稿与授权协议》</a>，授权 LunaSol 展示、整理、打包销售，平台会注明作者昵称。</li>
+              <li>投稿即视为同意 <a href="/contribution" style="color:var(--brand-dark);font-weight:600">《投稿与授权协议》</a>，授权 LunaSol 展示、整理、打包销售，平台会注明作者昵称。</li>
               <li>提交时请填写真实姓名、邮箱以及电话或微信（仅管理员可见），方便审核与上架沟通。</li>
               <li>待审核最多同时 5 份，每天最多提交 3 份；审核结果会显示在「我的投稿」。</li>
             </ol>
@@ -6504,7 +6572,7 @@ function creatorPage(keepDraft = false) {
         </div>
         <div class="cr-card">
           <h3>不会写提示词？</h3>
-          <p class="cr-rule">可以先用<a href="#/replace" style="color:var(--brand-dark);font-weight:600">替换器</a>把你的产品信息存好，再套用模板里的写法整理成自己的提示词。</p>
+          <p class="cr-rule">可以先用<a href="/replace" style="color:var(--brand-dark);font-weight:600">替换器</a>把你的产品信息存好，再套用模板里的写法整理成自己的提示词。</p>
         </div>
       </aside>
     </div>
@@ -6520,40 +6588,34 @@ function crOnCatChange(v) {
 async function route() {
   if (!state.ready) return;
   stopOrderPoll();
-  if (
-    !location.hash.startsWith("#/login") &&
-    !location.hash.startsWith("#/register") &&
-    !location.hash.startsWith("#/reset-password")
-  ) {
+  const { seg, q, head } = currentRoute();
+  if (!["login", "register", "reset-password"].includes(head)) {
     clearInterval(state.codeTimer);
     state.codeTimer = null;
   }
   closeMenu();
   authbar();
-  const h = location.hash.slice(2) || "";
-  const [path, qs] = h.split("?");
-  const q = new URLSearchParams(qs || "");
-  const seg = path.split("/");
-  if (seg[0] !== "pay") state.payPrefetch = "";
-  if (seg[0] !== "login") state.loginNext = "";
-  if (seg[0] !== "reset-password") state.resetNext = "";
-  if (seg[0] !== "register") state.registerNext = "";
-  if (seg[0] === "category")
-    category(decodeURIComponent(seg[1] || "all"), q.get("q") || "", q.get("sort") || "hot", q.get("tag") || "");
-  else if (seg[0] === "template") detail(decodeURIComponent(seg[1] || ""));
-  else if (seg[0] === "pricing") pricingPage();
-  else if (seg[0] === "pay") payPage(decodeURIComponent(seg[1] || ""));
-  else if (seg[0] === "login") login(q.get("next") || "", q.get("mode") || "");
-  else if (seg[0] === "register") registerPage(q.get("next") || "");
-  else if (seg[0] === "reset-password") resetPasswordPage(q.get("next") || "");
-  else if (seg[0] === "me") me(q.get("order") || "");
-  else if (seg[0] === "account") accountPage();
-  else if (seg[0] === "admin") admin();
-  else if (seg[0] === "about") aboutPage();
-  else if (seg[0] === "replace") replacePage(q);
-  else if (seg[0] === "create") creatorPage();
-  else if (seg[0] === "advocate") advocatePage();
-  else if (["terms", "privacy", "refund", "disclaimer", "contribution", "ip", "advocate-terms"].includes(seg[0])) legalPage(seg[0]);
+  if (head !== "pay") state.payPrefetch = "";
+  if (head !== "login") state.loginNext = "";
+  if (head !== "reset-password") state.resetNext = "";
+  if (head !== "register") state.registerNext = "";
+  if (head === "category") {
+    const id = q.get("id") || seg[1] || "all";
+    category(decodeRouteSeg(id) || "all", q.get("q") || "", q.get("sort") || "hot", q.get("tag") || "");
+  } else if (head === "template") detail(decodeRouteSeg(q.get("id") || seg[1] || ""));
+  else if (head === "pricing") pricingPage();
+  else if (head === "pay") payPage(decodeRouteSeg(q.get("order") || seg[1] || ""));
+  else if (head === "login") login(q.get("next") || "", q.get("mode") || "");
+  else if (head === "register") registerPage(q.get("next") || "");
+  else if (head === "reset-password") resetPasswordPage(q.get("next") || "");
+  else if (head === "me") me(q.get("order") || "");
+  else if (head === "account") accountPage();
+  else if (head === "admin") admin();
+  else if (head === "about") aboutPage();
+  else if (head === "replace") replacePage(q);
+  else if (head === "create") creatorPage();
+  else if (head === "advocate") advocatePage();
+  else if (["terms", "privacy", "refund", "disclaimer", "contribution", "ip", "advocate-terms"].includes(head)) legalPage(head);
   else home();
   scrollTo(0, 0);
 }
@@ -6564,7 +6626,7 @@ const CATALOG_CACHE_KEY = "lunasol_catalog_v2";
 const LOGIN_ROUTES = ["me", "account", "admin", "create", "pay", "advocate"];
 const CATALOG_ROUTES = ["", "category", "pricing", "replace", "about"];
 function routeHead() {
-  return (location.hash.slice(2) || "").split("?")[0].split("/")[0];
+  return currentRoute().head;
 }
 function readCatalogCache() {
   try {
@@ -6589,9 +6651,9 @@ function saveCatalogCache(data) {
 function softRerender() {
   if (!CATALOG_ROUTES.includes(routeHead())) return;
   const y = window.scrollY || 0;
-  const h = location.hash;
+  const h = location.pathname + location.search;
   route();
-  if (location.hash === h) scrollTo(0, y);
+  if (location.pathname + location.search === h) scrollTo(0, y);
 }
 let bootMeTask = null;
 function applyMeResult(res) {
@@ -6662,10 +6724,11 @@ async function fetchCatalogBoot() {
 }
 
 async function boot() {
+  normalizeLegacyHash();
   captureRefFromUrl();
-  // 兼容路径式入口（如 /templates/12/ 预渲染页跳回或直接访问），统一转成 hash 路由
+  // 兼容旧路径 /templates/12/ 直接访问：转成模板详情路径
   const pathHit = location.pathname.match(/^\/templates\/(\d+)\/?$/);
-  if (pathHit && !location.hash) history.replaceState(null, "", "/#/template/" + pathHit[1]);
+  if (pathHit) history.replaceState(null, "", "/template?id=" + pathHit[1]);
   const head = routeHead();
   const needsUser = LOGIN_ROUTES.includes(head);
   const cache = readCatalogCache();
@@ -6776,7 +6839,7 @@ document.addEventListener(
   true,
 );
 
-addEventListener("hashchange", route);
+addEventListener("popstate", route);
 addEventListener("resize", scheduleMasonry);
 if (document.fonts && document.fonts.ready) document.fonts.ready.then(scheduleMasonry).catch(() => {});
 // 后台模板编辑：支持直接粘贴剪贴板图片作为封面（不拦截带纯文本的图文复制）
@@ -6797,5 +6860,26 @@ document.addEventListener("paste", (e) => {
 document.addEventListener("click", (e) => {
   const a = e.target && e.target.closest ? e.target.closest(".nav a") : null;
   if (a) closeMenu();
+});
+// 站内路由链接拦截：不整页刷新，用 History API 切换路径；修饰键 / 新窗口打开保持浏览器默认行为
+document.addEventListener("click", (e) => {
+  if (e.defaultPrevented || e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
+  const a = e.target && e.target.closest ? e.target.closest("a[href]") : null;
+  if (!a) return;
+  if (a.target === "_blank" || a.hasAttribute("download")) return;
+  const href = a.getAttribute("href") || "";
+  if (!href.startsWith("/") || href.startsWith("//")) return;
+  let u;
+  try {
+    u = new URL(a.href, location.origin);
+  } catch {
+    return;
+  }
+  if (u.origin !== location.origin) return;
+  if (/\.(html?|png|jpe?g|webp|gif|svg|ico|css|js|json|xml|txt|webmanifest|pdf)$/i.test(u.pathname)) return;
+  const head = u.pathname.split("/").filter(Boolean)[0] || "";
+  if (!ROUTE_HEADS.has(head)) return;
+  e.preventDefault();
+  navigate(u.pathname + u.search);
 });
 boot();

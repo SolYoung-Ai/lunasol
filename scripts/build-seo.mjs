@@ -66,8 +66,8 @@ function pageHtml(t, apiBase) {
   const coverCollage = !cover && previews.length > 0;
   const ogImage = cover || previews[0] || `${SITE}/og-image.png?v=2`;
   const pageUrl = `${SITE}/templates/${t.id}/`;
-  const catLink = `${SITE}/#/category/${cat}`;
-  const detailLink = `${SITE}/#/template/${t.id}`;
+  const catLink = `${SITE}/category?id=${cat}`;
+  const detailLink = `${SITE}/template?id=${t.id}`;
   const catName = String(t.catName || "设计").trim();
   const title = String(t.title || "").trim();
   const tags = (Array.isArray(t.tags) ? t.tags : [])
@@ -184,7 +184,7 @@ footer a:hover{color:var(--ink)}
 <body>
 <header class="nav">
   <a class="brand" href="${SITE}/"><img src="${SITE}/logo.png?v=2" alt="LunaSol" width="29" height="28"><span>Luna<b>Sol</b></span></a>
-  <a class="nav-cta" href="${SITE}/#/category/all">全部模板</a>
+  <a class="nav-cta" href="${SITE}/category?id=all">全部模板</a>
 </header>
 <main>
   <nav class="crumb" aria-label="面包屑"><a href="${SITE}/">首页</a><span>/</span><a href="${catLink}">${esc(catName)}</a><span>/</span><em>${esc(title)}</em></nav>
@@ -198,7 +198,7 @@ footer a:hover{color:var(--ink)}
     }<span class="price">${points} 积分</span></div>
     <div class="body">
       <div class="tags"><a href="${catLink}">${esc(catName)}</a><span>全模型通用</span>${tags
-        .map((tag) => `<a class="tag-link" href="${SITE}/#/category/all?tag=${encodeURIComponent(tag)}">#${esc(tag)}</a>`)
+        .map((tag) => `<a class="tag-link" href="${SITE}/category?id=all&tag=${encodeURIComponent(tag)}">#${esc(tag)}</a>`)
         .join("")}<span>持续更新</span></div>
       <h1>${esc(title)}</h1>
       <p class="lead">${esc(lead)}</p>
@@ -209,13 +209,13 @@ footer a:hover{color:var(--ink)}
       </ul>
       <div class="actions">
         <a class="btn primary" href="${detailLink}">进入模板详情 →</a>
-        <a class="btn ghost" href="${SITE}/#/category/${cat}">浏览${esc(catName)}模板</a>
+        <a class="btn ghost" href="${SITE}/category?id=${cat}">浏览${esc(catName)}模板</a>
       </div>
       <p class="hint">每个模板按组定价，积分解锁 · 299 元永久订阅全站 · ${esc(SITE.replace(/^https?:\/\//, ""))}</p>
     </div>
   </article>
 </main>
-<footer>© 2026 LunaSol · <a href="${SITE}/#/about">关于</a> · <a href="${SITE}/#/terms">用户协议</a> · <a href="${SITE}/#/privacy">隐私政策</a> · <a href="${SITE}/#/refund">退款说明</a></footer>
+<footer>© 2026 LunaSol · <a href="${SITE}/about">关于</a> · <a href="${SITE}/terms">用户协议</a> · <a href="${SITE}/privacy">隐私政策</a> · <a href="${SITE}/refund">退款说明</a></footer>
 </body>
 </html>
 `;
