@@ -502,20 +502,19 @@ html body.page-about .doc-page{padding-top:22px}
 .pbar-chip.on .pbar-ico-tile{box-shadow:0 0 0 1px rgba(255,255,255,.24)}
 .pbar-ico{height:15px;width:15px;max-width:48px;object-fit:contain;display:block;flex:0 0 auto}
 .pbar-ico-letter{font-size:11px;font-weight:800;color:var(--pf,#555);line-height:1}
-/* 常见平台：专属品牌色按钮（未选浅色品牌底；选中整颗实心品牌色；图标块反色保证清晰） */
+/* 常见平台：专属品牌色按钮（未选浅色品牌底；选中整颗实心品牌色）+ 平台官方 Logo */
 .pbar-chip.has-brand{background:var(--pf-soft);border-color:var(--pf-line);color:var(--ink)}
 .pbar-chip.has-brand:hover{background:var(--pf-soft-2);border-color:var(--pf-line-2);color:var(--ink)}
 .pbar-chip.has-brand.on,.pbar-chip.has-brand.on:hover{background:var(--pf-on);border-color:var(--pf-on);color:#fff}
-.pbar-chip.has-brand .pbar-ico-tile{background:var(--pf-tile);color:var(--pf-glyph);box-shadow:none}
-.pbar-chip.has-brand.on .pbar-ico-tile{background:var(--pf-on-tile);color:var(--pf-on-glyph);box-shadow:none}
-.pbar-glyph-char{display:block;font-size:12.5px;font-weight:800;line-height:1;font-family:"PingFang SC","Microsoft YaHei",system-ui,sans-serif;transform:translateY(.5px)}
-.pbar-glyph-svg{width:15px;height:15px;display:block;flex:0 0 auto}
-.pbar-chip.pf-amazon{--pf-soft:#fff7e6;--pf-line:#ffd591;--pf-soft-2:#ffefcc;--pf-line-2:#ffb84d;--pf-on:#232f3e;--pf-tile:#232f3e;--pf-glyph:#ff9900;--pf-on-tile:#ff9900;--pf-on-glyph:#232f3e}
-.pbar-chip.pf-shopee{--pf-soft:#fff0eb;--pf-line:#ffc7b8;--pf-soft-2:#ffe3d9;--pf-line-2:#ff9c85;--pf-on:#ee4d2d;--pf-tile:#ee4d2d;--pf-glyph:#fff;--pf-on-tile:#fff;--pf-on-glyph:#ee4d2d}
-.pbar-chip.pf-taobao{--pf-soft:#fff2e8;--pf-line:#ffc7a8;--pf-soft-2:#ffe6d5;--pf-line-2:#ff9c66;--pf-on:#ff5000;--pf-tile:#ff5000;--pf-glyph:#fff;--pf-on-tile:#fff;--pf-on-glyph:#ff5000}
-.pbar-chip.pf-tmall{--pf-soft:#ffeef2;--pf-line:#ffb3c4;--pf-soft-2:#ffe0e7;--pf-line-2:#ff7f9d;--pf-on:#ff0036;--pf-tile:#ff0036;--pf-glyph:#fff;--pf-on-tile:#fff;--pf-on-glyph:#ff0036}
-.pbar-chip.pf-xiaohongshu{--pf-soft:#ffeef1;--pf-line:#ffb8c4;--pf-soft-2:#ffe0e5;--pf-line-2:#ff8a9c;--pf-on:#ff2442;--pf-tile:#ff2442;--pf-glyph:#fff;--pf-on-tile:#fff;--pf-on-glyph:#ff2442}
-.pbar-chip.pf-douyin{--pf-soft:#f0f0f2;--pf-line:#c9cbd3;--pf-soft-2:#e6e7ea;--pf-line-2:#aeb1bb;--pf-on:#161823;--pf-tile:#161823;--pf-glyph:#fff;--pf-on-tile:#fff;--pf-on-glyph:#161823}
+.pbar-chip.has-brand .pbar-ico-tile{background:#fff;box-shadow:0 0 0 1px rgba(11,13,18,.08)}
+.pbar-chip.has-brand.on .pbar-ico-tile{box-shadow:0 0 0 1.5px rgba(255,255,255,.92)}
+.pbar-logo{width:100%;height:100%;display:block;object-fit:cover;flex:0 0 auto}
+.pbar-chip.pf-amazon{--pf-soft:#fff7e6;--pf-line:#ffd591;--pf-soft-2:#ffefcc;--pf-line-2:#ffb84d;--pf-on:#232f3e}
+.pbar-chip.pf-shopee{--pf-soft:#fff0eb;--pf-line:#ffc7b8;--pf-soft-2:#ffe3d9;--pf-line-2:#ff9c85;--pf-on:#ee4d2d}
+.pbar-chip.pf-taobao{--pf-soft:#fff2e8;--pf-line:#ffc7a8;--pf-soft-2:#ffe6d5;--pf-line-2:#ff9c66;--pf-on:#ff5000}
+.pbar-chip.pf-tmall{--pf-soft:#ffeef2;--pf-line:#ffb3c4;--pf-soft-2:#ffe0e7;--pf-line-2:#ff7f9d;--pf-on:#ff0036}
+.pbar-chip.pf-xiaohongshu{--pf-soft:#ffeef1;--pf-line:#ffb8c4;--pf-soft-2:#ffe0e5;--pf-line-2:#ff8a9c;--pf-on:#ff2442}
+.pbar-chip.pf-douyin{--pf-soft:#f0f0f2;--pf-line:#c9cbd3;--pf-soft-2:#e6e7ea;--pf-line-2:#aeb1bb;--pf-on:#161823}
 .plat-badge-img-wrap{background:#fff;border:1px solid var(--line);padding:0;overflow:hidden}
 .plat-badge-img{width:24px;height:24px;object-fit:contain;display:block}
 .platform-icon-preview{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin:2px 0 14px;padding:9px 12px;border:1px dashed var(--line);border-radius:12px;background:#fbfbfc}

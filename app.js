@@ -1286,15 +1286,14 @@ function platformIconSrc(u) {
   if (!s) return "";
   return s.startsWith("/api/media/") ? mediaUrl(s) : s;
 }
-// 常见平台使用专属品牌色块 + 白色/品牌色字形（小尺寸下比彩色 Logo 更清晰，抖音为黑底白音符）
-const PLATFORM_BRAND_GLYPHS = {
-  amazon: '<span class="pbar-glyph-char">a</span>',
-  shopee: '<span class="pbar-glyph-char">S</span>',
-  taobao: '<span class="pbar-glyph-char">淘</span>',
-  tmall: '<span class="pbar-glyph-char">猫</span>',
-  xiaohongshu: '<span class="pbar-glyph-char">书</span>',
-  douyin:
-    '<svg class="pbar-glyph-svg" viewBox="0 0 352.28 398.67" aria-hidden="true"><path fill="currentColor" d="M241.76 261.13V127.66c25.76 18.49 57.32 29.38 91.37 29.38V106c-19.67-4.21-37-14.77-49.76-29.43c-20.58-13.42-35.43-34.88-40.06-59.91h-48.08l-.11 263.2c-1.1 29.47-25.36 53.13-55.1 53.13c-18.42 0-34.72-9.1-44.75-23.01c-17.57-9.25-29.6-27.67-29.6-48.86c0-30.44 24.77-55.21 55.21-55.21c5.68 0 11.13.94 16.29 2.55v-51.49C71.83 158.5 19.14 212.08 19.14 277.78c0 31.78 12.34 60.71 32.46 82.31C71.23 373.87 95.12 382 120.88 382c66.65 0 120.88-54.23 120.88-120.88Z"/></svg>',
+// 常见平台使用各品牌官方 Logo（取自平台官网 / 官方应用图标，团队自制的字形仅作兜底）
+const PLATFORM_LOGO_SRC = {
+  amazon: "/assets/platforms/logo-amazon.svg",
+  shopee: "/assets/platforms/logo-shopee.png",
+  taobao: "/assets/platforms/logo-taobao.png",
+  tmall: "/assets/platforms/logo-tmall.png",
+  xiaohongshu: "/assets/platforms/logo-xiaohongshu.png",
+  douyin: "/assets/platforms/logo-douyin.png",
 };
 function platformBrandKey(p) {
   const name = String((p && p.name) || "").trim().toLowerCase();
@@ -1318,12 +1317,14 @@ function platformBarHtml() {
     const style = !brand && pf ? ` style="--pf:${esc(pf)}"` : "";
     return `<button type="button" class="${cls}"${style} aria-pressed="${pid === val ? "true" : "false"}" onclick="setDetailPlatform('${esc(val)}')">${iconHtml}<span>${esc(label)}</span></button>`;
   };
-  // 平台图标：常见平台用专属品牌色圆角块 + 高对比字形；自定义平台保留白底图标托
+  // 平台图标：常见平台直接展示官方 Logo；自定义平台沿用后台上传的图标或首字母
   const pfIcon = (p) => {
     const brand = platformBrandKey(p);
-    if (brand && PLATFORM_BRAND_GLYPHS[brand]) return `<span class="pbar-ico-tile">${PLATFORM_BRAND_GLYPHS[brand]}</span>`;
-    const src = platformIconSrc(p.icon);
-    if (src) return `<span class="pbar-ico-tile"><img class="pbar-ico" src="${esc(src)}" alt="" loading="lazy" draggable="false"></span>`;
+    const src = (brand && PLATFORM_LOGO_SRC[brand]) || platformIconSrc(p.icon);
+    if (src) {
+      const cls = brand && PLATFORM_LOGO_SRC[brand] ? "pbar-logo" : "pbar-ico";
+      return `<span class="pbar-ico-tile"><img class="${cls}" src="${esc(src)}" alt="" loading="lazy" draggable="false"></span>`;
+    }
     return `<span class="pbar-ico-tile pbar-ico-letter">${esc((p.name || "?").slice(0, 1))}</span>`;
   };
   const spec = cur
