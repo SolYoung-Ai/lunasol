@@ -637,6 +637,80 @@ function faqHtml() {
     <div class="faq-item"><h3>解锁模板后有效期多久？</h3><p>单模板解锁后永久可见，可反复查看并一键复制中英文提示词。</p></div>
     <div class="faq-item"><h3>永久订阅和积分包有什么区别？</h3><p>永久订阅 ${esc(foreverPriceLabel())}一次开通，解锁全站全部提示词并覆盖后续新增；积分包按需购买，用于单独解锁模板。</p></div>`;
 }
+/* ---------------- 兑换码：定价页兑换 ---------------- */
+function redeemBoxHtml() {
+  return `<section class="redeem-card" aria-labelledby="redeem-title">
+    <div class="redeem-copy">
+      <span class="redeem-ico">${ico("coin")}</span>
+      <div>
+        <h2 id="redeem-title">兑换码兑换</h2>
+        <p>已有兑换码？输入后积分或永久会员立即到账，不区分大小写与分隔符。</p>
+      </div>
+    </div>
+    <form class="redeem-form" onsubmit="return redeemSubmit(event)" novalidate>
+      <div class="redeem-input-wrap">
+        ${ico("share")}
+        <input id="redeem-code" autocomplete="off" spellcheck="false" maxlength="24" placeholder="LS-XXXX-XXXX-XXXX" aria-label="兑换码" oninput="formatRedeemInput(this)">
+      </div>
+      <button id="redeem-btn" class="btn btn-primary" type="submit">${ico("check")} 立即兑换</button>
+    </form>
+  </section>`;
+}
+function formatRedeemInput(inp) {
+  if (!inp) return;
+  let s = String(inp.value || "").toUpperCase().replace(/[^A-Z0-9]/g, "");
+  if (s.length > 14) s = s.slice(0, 14);
+  let out = s;
+  if (s.startsWith("LS") && s.length > 2) {
+    const body = s.slice(2);
+    const parts = body.match(/.{1,4}/g) || [];
+    out = "LS-" + parts.join("-");
+  }
+  if (inp.value !== out) inp.value = out;
+}
+async function redeemSubmit(e) {
+  if (e) e.preventDefault();
+  if (!state.user) {
+    toast("请先登录后再兑换", "warn");
+    goLogin("/pricing");
+    return false;
+  }
+  const inp = $("#redeem-code");
+  let code = String((inp && inp.value) || "").toUpperCase().replace(/[^A-Z0-9]/g, "");
+  if (code.length === 12) code = "LS" + code;
+  if (!code) {
+    toast("请输入兑换码", "warn");
+    return false;
+  }
+  if (!/^LS[A-Z0-9]{12}$/.test(code)) {
+    toast("兑换码格式不正确，应为 LS-XXXX-XXXX-XXXX", "err");
+    return false;
+  }
+  const btn = $("#redeem-btn");
+  if (btn) {
+    btn.disabled = true;
+    btn.innerHTML = `<span class="spinner spinner-btn"></span> 兑换中…`;
+  }
+  try {
+    const r = await api("/api/redeem", { method: "POST", body: { code } });
+    if (r.user) {
+      state.user = r.user;
+      authbar();
+    }
+    toast(r.kind === "forever" ? "兑换成功，永久会员已开通" : `兑换成功，已到账 ${Number(r.points) || 0} 积分`, "ok");
+    const y = window.scrollY || 0;
+    pricingPage();
+    scrollTo(0, y);
+  } catch (err) {
+    if (err.status === 401) return goLogin("/pricing");
+    toast(err.message, "err");
+    if (btn) {
+      btn.disabled = false;
+      btn.innerHTML = `${ico("check")} 立即兑换`;
+    }
+  }
+  return false;
+}
 function pricingPage() {
   setTitle("定价");
   state.routeSeq++;
@@ -653,6 +727,7 @@ function pricingPage() {
     }
   </div>
   ${pricingHtml()}
+  ${redeemBoxHtml()}
   <p class="pricing-legal">虚拟商品即时交付，购买前请阅读 <a href="/terms">《用户协议》</a> 与 <a href="/refund">《退款说明》</a>；完成支付即表示已确认积分、模板解锁与永久订阅一经到账不支持无理由退款。</p>
   <section class="faq">${faqHtml()}</section>`;
 }
@@ -2675,7 +2750,7 @@ async function admin() {
   const prev = state.admin || {};
   if (!state.admin) $("#app").innerHTML = loadingBlock("加载后台数据…");
   try {
-    const [tplRes, catRes, ordRes, userRes, subRes, catalog, advRes, advCommRes] = await Promise.all([
+    const [tplRes, catRes, ordRes, userRes, subRes, catalog, advRes, advCommRes, redeemRes] = await Promise.all([
       api("/api/admin/templates"),
       api("/api/admin/categories"),
       api("/api/admin/orders"),
@@ -2684,6 +2759,7 @@ async function admin() {
       api("/api/catalog"),
       api("/api/admin/advocates"),
       api("/api/admin/advocate/commissions"),
+      api("/api/admin/redeem-codes"),
     ]);
     if (seq !== state.routeSeq) return;
     state.catalog = catalog;
@@ -2699,6 +2775,13 @@ async function admin() {
       advCommissions: (advCommRes && advCommRes.commissions) || [],
       advMonth: prev.advMonth || lastMonthYmd(),
       advSettle: null,
+      redeemCodes: (redeemRes && redeemRes.codes) || [],
+      redeemSummary: (redeemRes && redeemRes.summary) || null,
+      redeemKind: prev.redeemKind || "points",
+      redeemNew: prev.redeemNew || [],
+      redeemPoints: prev.redeemPoints || "",
+      redeemCount: prev.redeemCount || "1",
+      redeemNote: prev.redeemNote || "",
       subFilter: prev.subFilter || "pending",
       tab: prev.tab || "templates",
       editingTpl: null,
@@ -2763,6 +2846,7 @@ function renderAdmin() {
     <button type="button" role="tab" class="${tab === "users" ? "on" : ""}" onclick="setAdminTab('users')">${ico("user")} 用户管理<span class="tab-count">${userCount}</span></button>
     <button type="button" role="tab" class="${tab === "orders" ? "on" : ""}" onclick="setAdminTab('orders')">${ico("clock")} 订单管理<span class="tab-count">${orders.length}</span></button>
     <button type="button" role="tab" class="${tab === "advocates" ? "on" : ""}" onclick="setAdminTab('advocates')">${ico("share")} 共创计划<span class="tab-count">${(state.admin.advocates || []).length}</span></button>
+    <button type="button" role="tab" class="${tab === "redeem" ? "on" : ""}" onclick="setAdminTab('redeem')">${ico("coin")} 兑换码<span class="tab-count">${(state.admin.redeemSummary && state.admin.redeemSummary.total) || 0}</span></button>
   </div>
   ${
     tab === "templates"
@@ -2800,9 +2884,179 @@ function renderAdmin() {
             ? subTabHtml()
             : tab === "advocates"
               ? advAdminHtml()
-              : orderTabHtml()
+              : tab === "redeem"
+                ? redeemAdminHtml()
+                : orderTabHtml()
   }`;
   if (tab === "advocates" && !state.admin.advSettle) adminLoadAdvSettle();
+}
+
+/* ---- 兑换码管理 ---- */
+function redeemRowHtml(r) {
+  const st =
+    r.status === "used"
+      ? '<span class="adv-st adv-st-ok">已使用</span>'
+      : r.status === "disabled"
+        ? '<span class="adv-st adv-st-muted">已作废</span>'
+        : '<span class="adv-st adv-st-warn">未使用</span>';
+  const benefit = r.kind === "forever" ? "永久会员" : `${esc(r.points)} 积分`;
+  const usedBy = r.status === "used" ? esc(r.usedByNickname || r.usedByEmail || (r.usedBy ? "用户 " + r.usedBy : "—")) : "—";
+  const usedBySub = r.status === "used" && r.usedByNickname && r.usedByEmail ? `<div class="rp-head-hint">${esc(r.usedByEmail)}</div>` : "";
+  const ops =
+    `<button class="btn btn-ghost btn-xs" type="button" data-code="${esc(r.displayCode)}" onclick="copyRedeemCode(this)">${ico("copy")} 复制</button>` +
+    (r.status === "active"
+      ? `<button class="btn btn-ghost btn-xs" type="button" onclick="adminRedeemSetStatus(${r.id}, 'disabled')">作废</button>`
+      : r.status === "disabled"
+        ? `<button class="btn btn-ghost btn-xs" type="button" onclick="adminRedeemSetStatus(${r.id}, 'active')">恢复</button>`
+        : "");
+  return `<tr>
+    <td class="redeem-code-cell"><span class="mono">${esc(r.displayCode)}</span></td>
+    <td>${benefit}</td>
+    <td>${st}</td>
+    <td class="muted">${esc(fmtDateTime(r.createdAt))}</td>
+    <td>${usedBy}${usedBySub}</td>
+    <td class="muted">${r.usedAt ? esc(fmtDateTime(r.usedAt)) : "—"}</td>
+    <td class="muted">${esc(r.note || "—")}</td>
+    <td class="adv-admin-ops">${ops}</td>
+  </tr>`;
+}
+function redeemAdminHtml() {
+  const a = state.admin;
+  const list = a.redeemCodes || [];
+  const s = a.redeemSummary || {};
+  const kind = a.redeemKind === "forever" ? "forever" : "points";
+  const fresh = a.redeemNew || [];
+  const freshHtml = fresh.length
+    ? `<div class="redeem-new">
+        <div class="redeem-new-head"><strong>本次生成 ${fresh.length} 个兑换码</strong><button class="btn btn-ghost btn-xs" type="button" onclick="adminRedeemCopyNew()">${ico("copy")} 复制全部</button></div>
+        <textarea id="redeem-new-text" readonly rows="${Math.min(8, Math.max(2, fresh.length))}">${esc(fresh.join("\n"))}</textarea>
+      </div>`
+    : "";
+  return `<div class="admin-panel">
+      <div class="panel-head">
+        <div><h3>兑换码</h3><p>生成积分或永久会员兑换码 · 用户在「定价」页面输入兑换码领取 · 共 ${s.total || 0} 个（未使用 ${s.active || 0} / 已使用 ${s.used || 0} / 已作废 ${s.disabled || 0}）</p></div>
+      </div>
+      <div class="redeem-create">
+        <div class="redeem-kind" role="group" aria-label="兑换码类型">
+          <button type="button" class="${kind === "points" ? "on" : ""}" onclick="setRedeemKind('points')">积分兑换码</button>
+          <button type="button" class="${kind === "forever" ? "on" : ""}" onclick="setRedeemKind('forever')">永久会员兑换码</button>
+        </div>
+        <div class="redeem-create-row">
+          <div class="redeem-field" id="redeem-points-row" ${kind === "forever" ? 'style="display:none"' : ""}>
+            <label for="redeem-points">积分数量</label>
+            <input id="redeem-points" type="number" min="1" max="1000000" step="1" placeholder="如 100" value="${esc(a.redeemPoints || "")}" oninput="state.admin.redeemPoints = this.value">
+            <div class="redeem-quick">
+              ${[100, 300, 500].map((n) => `<button type="button" class="btn btn-ghost btn-xs" onclick="setRedeemPoints(${n})">${n}</button>`).join("")}
+            </div>
+          </div>
+          <div class="redeem-field">
+            <label for="redeem-count">生成数量</label>
+            <input id="redeem-count" type="number" min="1" max="100" step="1" value="${esc(a.redeemCount || "1")}" oninput="state.admin.redeemCount = this.value">
+          </div>
+          <div class="redeem-field redeem-field-note">
+            <label for="redeem-note">备注 <small>选填，仅后台可见</small></label>
+            <input id="redeem-note" maxlength="100" placeholder="如：小红书活动 / 老用户补偿" value="${esc(a.redeemNote || "")}" oninput="state.admin.redeemNote = this.value">
+          </div>
+          <button id="redeem-create-btn" class="btn btn-primary" type="button" onclick="adminRedeemCreate()">${ico("plus")} 生成兑换码</button>
+        </div>
+        <p class="rp-head-hint" style="margin:10px 0 0">积分码可填 100 / 300 / 500 或任意 1–1,000,000 的整数，单次最多生成 100 个；${kind === "forever" ? "永久会员兑换码每个可开通 1 个账号的永久会员。" : "用户兑换后积分立即到账。"}</p>
+        ${freshHtml}
+      </div>
+    </div>
+    <section class="admin-panel adv-admin-sec">
+      <div class="panel-head"><div><h3>兑换码列表</h3><p>最近 ${list.length} 个 · 已使用的兑换码不可作废；用户兑换后积分 / 永久会员立即到账</p></div></div>
+      ${
+        list.length
+          ? `<div class="card-table"><div class="table-wrap"><table class="redeem-table">
+        <thead><tr><th>兑换码</th><th>权益</th><th>状态</th><th>创建时间</th><th>使用人</th><th>使用时间</th><th>备注</th><th>操作</th></tr></thead>
+        <tbody>${list.map(redeemRowHtml).join("")}</tbody></table></div></div>`
+          : `<div class="cr-empty">还没有兑换码，在上方选择类型与面额后点击「生成兑换码」</div>`
+      }
+    </section>`;
+}
+function setRedeemKind(kind) {
+  if (!state.admin) return;
+  state.admin.redeemKind = kind === "forever" ? "forever" : "points";
+  renderAdmin();
+}
+function setRedeemPoints(n) {
+  if (!state.admin) return;
+  state.admin.redeemPoints = String(n);
+  const el = document.getElementById("redeem-points");
+  if (el) el.value = String(n);
+}
+async function adminRedeemCreate() {
+  if (!state.admin) return;
+  const kind = state.admin.redeemKind === "forever" ? "forever" : "points";
+  const pointsEl = document.getElementById("redeem-points");
+  const countEl = document.getElementById("redeem-count");
+  const noteEl = document.getElementById("redeem-note");
+  const pointsRaw = pointsEl ? pointsEl.value.trim() : "";
+  const countRaw = countEl ? countEl.value.trim() : "1";
+  const note = noteEl ? noteEl.value.trim() : "";
+  let points = 0;
+  if (kind === "points") {
+    points = Number(pointsRaw);
+    if (!pointsRaw || !Number.isInteger(points) || points < 1 || points > 1000000) {
+      return toast("请输入正确的积分数量（1–1000000 的整数）", "err");
+    }
+  }
+  const count = Number(countRaw);
+  if (!countRaw || !Number.isInteger(count) || count < 1 || count > 100) {
+    return toast("生成数量需为 1–100 的整数", "err");
+  }
+  const btn = document.getElementById("redeem-create-btn");
+  if (btn) {
+    btn.disabled = true;
+    btn.textContent = "生成中…";
+  }
+  try {
+    const r = await api("/api/admin/redeem-codes", { method: "POST", body: { kind, points, count, note } });
+    state.admin.redeemNew = r.created || [];
+    state.admin.redeemPoints = "";
+    state.admin.redeemCount = "1";
+    state.admin.redeemNote = "";
+    toast(`已生成 ${(r.created || []).length} 个兑换码`, "ok");
+    await adminReloadRedeem();
+  } catch (e) {
+    if (e.status === 401) return goLogin("/admin");
+    toast(e.message, "err");
+    if (btn) {
+      btn.disabled = false;
+      btn.innerHTML = `${ico("plus")} 生成兑换码`;
+    }
+  }
+}
+async function adminReloadRedeem() {
+  try {
+    const r = await api("/api/admin/redeem-codes");
+    if (!state.admin) return;
+    state.admin.redeemCodes = r.codes || [];
+    state.admin.redeemSummary = r.summary || null;
+    if (state.admin.tab === "redeem") renderAdmin();
+  } catch (e) {
+    if (e.status === 401) return goLogin("/admin");
+    toast(e.message, "err");
+  }
+}
+async function adminRedeemSetStatus(id, status) {
+  if (status === "disabled" && !confirm("作废该兑换码？作废后用户将无法使用（可随时恢复）。")) return;
+  try {
+    await api(`/api/admin/redeem-codes/${id}`, { method: "PATCH", body: { status } });
+    toast(status === "disabled" ? "已作废" : "已恢复", "ok");
+    await adminReloadRedeem();
+  } catch (e) {
+    toast(e.message, "err");
+  }
+}
+function copyRedeemCode(btn) {
+  const code = btn && btn.getAttribute("data-code");
+  if (code) copyToClipboard(code, () => toast("兑换码已复制", "ok"));
+}
+function adminRedeemCopyNew() {
+  const ta = document.getElementById("redeem-new-text");
+  const text = ta ? ta.value : ((state.admin && state.admin.redeemNew) || []).join("\n");
+  if (text) copyToClipboard(text, () => toast("已复制全部兑换码", "ok"));
 }
 
 /* ---- 共创计划管理 ---- */

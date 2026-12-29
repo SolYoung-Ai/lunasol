@@ -161,6 +161,9 @@ export async function handleRequest(request, env) {
     if (path === "/api/advocate/upload" && method === "POST") return json(await creatorUploadMedia(request, env), 201);
     if (path === "/api/advocate/code" && method === "GET") return json(await advocateCheckCode(env, url));
 
+    // ---- 兑换码（定价页兑换积分 / 永久会员） ----
+    if (path === "/api/redeem" && method === "POST") return json(await redeemCode(request, env));
+
     // ---- 模板 ----
     if (parts[1] === "templates" && parts.length === 3 && method === "GET") {
       return json(await getTemplate(request, env, parts[2]));
@@ -275,6 +278,19 @@ export async function handleRequest(request, env) {
     if (path === "/api/admin/advocate/commissions" && method === "GET") {
       await requireAdmin(request, env);
       return json(await adminListAdvocateCommissions(env));
+    }
+    // ---- 后台：兑换码管理 ----
+    if (path === "/api/admin/redeem-codes" && method === "GET") {
+      await requireAdmin(request, env);
+      return json(await adminListRedeemCodes(env));
+    }
+    if (path === "/api/admin/redeem-codes" && method === "POST") {
+      const admin = await requireAdmin(request, env);
+      return json(await adminCreateRedeemCodes(request, env, admin && admin.user ? admin.user.email : ""), 201);
+    }
+    if (parts[1] === "admin" && parts[2] === "redeem-codes" && parts.length === 4 && method === "PATCH") {
+      await requireAdmin(request, env);
+      return json(await adminUpdateRedeemCode(request, env, parts[3]));
     }
 
     throw new HttpError(404, "接口不存在");
@@ -2183,6 +2199,175 @@ function alipayReturnUrl(url, env) {
   return `${site}/me${safe ? `?order=${encodeURIComponent(safe)}` : ""}`;
 }
 
+/* ---------------- 兑换码：管理员生成，用户在定价页兑换积分 / 永久会员 ---------------- */
+
+const REDEEM_ALPHABET = "ABCDEFGHJKMNPQRSTUVWXYZ23456789";
+const REDEEM_MAX_BATCH = 100;
+const REDEEM_MAX_POINTS = 1000000;
+const REDEEM_CODE_RE = /^LS[A-Z0-9]{12}$/;
+
+// 规范化：大写、去掉分隔符与空格；仅输入 12 位主体时自动补 LS 前缀
+function normalizeRedeemCode(raw) {
+  let s = String(raw == null ? "" : raw).toUpperCase().replace(/[^A-Z0-9]/g, "");
+  if (s.length === 12) s = "LS" + s;
+  return s;
+}
+// 展示格式：LS-XXXX-XXXX-XXXX
+function formatRedeemCode(code) {
+  const s = normalizeRedeemCode(code);
+  const body = s.startsWith("LS") ? s.slice(2) : s;
+  const parts = body.match(/.{1,4}/g) || [];
+  return ["LS", ...parts].join("-");
+}
+function randomRedeemCode() {
+  const bytes = new Uint8Array(12);
+  crypto.getRandomValues(bytes);
+  let out = "LS";
+  for (let i = 0; i < 12; i++) out += REDEEM_ALPHABET[bytes[i] % REDEEM_ALPHABET.length];
+  return out;
+}
+function redeemCodeView(row) {
+  return {
+    id: row.id,
+    code: row.code,
+    displayCode: formatRedeemCode(row.code),
+    kind: row.kind,
+    points: row.points || 0,
+    status: row.status,
+    note: row.note || "",
+    createdBy: row.created_by || "",
+    createdAt: row.created_at,
+    usedBy: row.used_by || null,
+    usedAt: row.used_at || null,
+    usedByEmail: row.used_by_email || "",
+    usedByNickname: row.used_by_nickname || "",
+  };
+}
+
+// 用户在定价页兑换：同一 D1 batch 内标记已用 + 发放权益；used_token 保证只本次成功的那次发放，重复/并发请求不会二次到账
+async function redeemCode(request, env) {
+  const { user } = await requireAuth(request, env);
+  const body = await readJson(request);
+  const code = normalizeRedeemCode(body.code);
+  if (!code) throw new HttpError(400, "请输入兑换码");
+  if (!REDEEM_CODE_RE.test(code)) throw new HttpError(400, "兑换码格式不正确，应为 LS-XXXX-XXXX-XXXX");
+  const row = await env.DB.prepare("SELECT * FROM redeem_codes WHERE code = ?").bind(code).first();
+  if (!row) throw new HttpError(400, "兑换码不存在，请核对后重试");
+  if (row.status === "used") throw new HttpError(409, "该兑换码已被使用");
+  if (row.status !== "active") throw new HttpError(400, "该兑换码已作废");
+  // 已是永久会员再兑永久码会白白消耗兑换码：提示且不消耗
+  if (row.kind === "forever" && user.forever) throw new HttpError(409, "你已是永久会员，无需兑换此码");
+  const now = Date.now();
+  const token = crypto.randomUUID();
+  const results = await env.DB.batch([
+    env.DB.prepare("UPDATE redeem_codes SET status = 'used', used_by = ?, used_at = ?, used_token = ? WHERE id = ? AND status = 'active'").bind(
+      user.id,
+      now,
+      token,
+      row.id,
+    ),
+    row.kind === "forever"
+      ? env.DB.prepare(
+          `UPDATE users SET forever = 1, updated_at = ? WHERE id = ?
+             AND EXISTS (SELECT 1 FROM redeem_codes WHERE id = ? AND used_by = ? AND used_token = ? AND status = 'used' AND kind = 'forever')`,
+        ).bind(now, user.id, row.id, user.id, token)
+      : env.DB.prepare(
+          `UPDATE users SET points = points + COALESCE((SELECT points FROM redeem_codes WHERE id = ? AND used_by = ? AND used_token = ? AND status = 'used' AND kind = 'points'), 0), updated_at = ?
+             WHERE id = ? AND EXISTS (SELECT 1 FROM redeem_codes WHERE id = ? AND used_by = ? AND used_token = ? AND status = 'used' AND kind = 'points')`,
+        ).bind(row.id, user.id, token, now, user.id, row.id, user.id, token),
+  ]);
+  const changed = results && results[0] && results[0].meta ? Number(results[0].meta.changes || 0) : 0;
+  if (!changed) {
+    const fresh = await env.DB.prepare("SELECT status FROM redeem_codes WHERE id = ?").bind(row.id).first();
+    throw new HttpError(409, fresh && fresh.status === "used" ? "该兑换码已被使用" : "兑换失败，请稍后重试");
+  }
+  return {
+    ok: true,
+    kind: row.kind,
+    points: row.kind === "points" ? Number(row.points) || 0 : 0,
+    user: await loadMe(env, user.id),
+  };
+}
+
+async function adminListRedeemCodes(env) {
+  const [rows, summary] = await Promise.all([
+    env.DB.prepare(
+      `SELECT r.*, u.email AS used_by_email, u.nickname AS used_by_nickname
+       FROM redeem_codes r LEFT JOIN users u ON u.id = r.used_by
+       ORDER BY r.id DESC LIMIT 500`,
+    ).all(),
+    env.DB.prepare(
+      `SELECT COUNT(*) AS total,
+         COALESCE(SUM(CASE WHEN status = 'active' THEN 1 ELSE 0 END), 0) AS active,
+         COALESCE(SUM(CASE WHEN status = 'used' THEN 1 ELSE 0 END), 0) AS used,
+         COALESCE(SUM(CASE WHEN status = 'disabled' THEN 1 ELSE 0 END), 0) AS disabled
+       FROM redeem_codes`,
+    ).first(),
+  ]);
+  const s = summary || {};
+  return {
+    codes: (rows.results || []).map(redeemCodeView),
+    summary: {
+      total: Number(s.total || 0),
+      active: Number(s.active || 0),
+      used: Number(s.used || 0),
+      disabled: Number(s.disabled || 0),
+    },
+  };
+}
+
+async function adminCreateRedeemCodes(request, env, adminEmail) {
+  const body = await readJson(request);
+  const kind = body.kind === "forever" ? "forever" : body.kind === "points" ? "points" : "";
+  if (!kind) throw new HttpError(400, "请选择兑换码类型（积分 / 永久会员）");
+  let points = 0;
+  if (kind === "points") {
+    points = Number(body.points);
+    if (!Number.isInteger(points) || points < 1 || points > REDEEM_MAX_POINTS) {
+      throw new HttpError(400, `积分数量需为 1–${REDEEM_MAX_POINTS} 的整数`);
+    }
+  }
+  const count = body.count == null || body.count === "" ? 1 : Number(body.count);
+  if (!Number.isInteger(count) || count < 1 || count > REDEEM_MAX_BATCH) {
+    throw new HttpError(400, `单次生成数量需为 1–${REDEEM_MAX_BATCH} 的整数`);
+  }
+  const note = cleanProductText(body.note, 100);
+  const now = Date.now();
+  const created = [];
+  for (let i = 0; i < count; i++) {
+    let ok = "";
+    for (let attempt = 0; attempt < 10; attempt++) {
+      const cand = randomRedeemCode();
+      const exists = await env.DB.prepare("SELECT id FROM redeem_codes WHERE code = ?").bind(cand).first();
+      if (exists) continue;
+      const res = await env.DB.prepare(
+        "INSERT OR IGNORE INTO redeem_codes (code, kind, points, status, note, created_by, created_at) VALUES (?, ?, ?, 'active', ?, ?, ?)",
+      )
+        .bind(cand, kind, points, note, adminEmail || "", now + i)
+        .run();
+      if (res && res.meta && Number(res.meta.changes || 0) > 0) {
+        ok = cand;
+        break;
+      }
+    }
+    if (!ok) throw new HttpError(500, "兑换码生成失败，请重试");
+    created.push(formatRedeemCode(ok));
+  }
+  return { ok: true, created };
+}
+
+async function adminUpdateRedeemCode(request, env, idParam) {
+  const id = Number(idParam) || 0;
+  const row = await env.DB.prepare("SELECT * FROM redeem_codes WHERE id = ?").bind(id).first();
+  if (!row) throw new HttpError(404, "兑换码不存在");
+  const body = await readJson(request);
+  const status = body.status;
+  if (!["active", "disabled"].includes(status)) throw new HttpError(400, "状态不正确");
+  if (row.status === "used") throw new HttpError(409, "已使用的兑换码不可修改");
+  await env.DB.prepare("UPDATE redeem_codes SET status = ? WHERE id = ? AND status != 'used'").bind(status, id).run();
+  return { ok: true };
+}
+
 /* ---------------- 共创计划（Advocate Program）：邀请返佣 ---------------- */
 
 const ADVOCATE_LEVELS = [
@@ -3391,4 +3576,4 @@ async function uploadAvatar(request, env) {
   return { avatar: url, url, size: bytes.byteLength, type: kind.mime, user: await loadMe(env, user.id) };
 }
 
-export const __test = { PLANS, allowedOrigin, adminUploadMedia, creatorItemsFromBody, creatorSubmissionView, creatorContactFromBody, creatorPointsFromBody, CREATOR_POINTS_MIN, CREATOR_POINTS_MAX, validateTemplateBody, validatePlatformFields, platformPresetView, ADVOCATE_LEVELS, advocateLevelOf, validateAdvocateFields, recordAdvocateCommission, clawbackAdvocateCommission, syncAdvocateLevel, advocateMonthRangeMs, defaultSettlementMonth };
+export const __test = { PLANS, allowedOrigin, adminUploadMedia, creatorItemsFromBody, creatorSubmissionView, creatorContactFromBody, creatorPointsFromBody, CREATOR_POINTS_MIN, CREATOR_POINTS_MAX, validateTemplateBody, validatePlatformFields, platformPresetView, ADVOCATE_LEVELS, advocateLevelOf, validateAdvocateFields, recordAdvocateCommission, clawbackAdvocateCommission, syncAdvocateLevel, advocateMonthRangeMs, defaultSettlementMonth, normalizeRedeemCode, formatRedeemCode };
