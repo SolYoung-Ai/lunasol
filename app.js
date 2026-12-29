@@ -3423,7 +3423,7 @@ function subTabHtml() {
   ];
   return `<div class="admin-panel">
     <div class="panel-head">
-      <div><h3>共创审核</h3><p>设计师在「共创」页提交的模板 · 通过后按 50–100 积分发放，积分立即到账</p></div>
+      <div><h3>共创审核</h3><p>用户在模板库「上传模板」页提交的模板 · 通过后按 50–100 积分发放，积分立即到账</p></div>
       <div style="display:flex;gap:6px;flex-wrap:wrap">
         ${filters
           .map(
