@@ -466,7 +466,8 @@ test("余额不足：返回 402 结构化缺口引导购买，不创建核销；
 
   // 额度足够但核销明确失败（余额不足）：标记 failed，允许下次新开核销
   mock.state.access = async () => ({ access_granted: true, requires_consumption: true, quota_unit: "POINT", total: 100, used: 0, remaining: 100 });
-  mock.state.consume = async (body) => ({ status: "FAILED", confirmed: true, idempotency_key: body.idempotency_key, consumed: 0, reason_code: "QUOTA_NOT_ENOUGH", message: "积分余额不足" });
+  // 真实契约：FAILED 时 confirmed=false（confirmed 仅表示「已确认扣减成功」），reason_code 说明原因
+  mock.state.consume = async (body) => ({ status: "FAILED", confirmed: false, idempotency_key: body.idempotency_key, consumed: 0, quota_unit: "POINT", reason_code: "NOW_PAY_QUOTA_INSUFFICIENT", message: "额度不足" });
   const r2 = await call(env, "POST", `/api/templates/${tplId}/unlock`, { token: u.token });
   assert.equal(r2.status, 402);
   assert.equal(db.prepare("SELECT COUNT(*) AS n FROM opcpay_consumptions WHERE status = 'failed'").get().n, 1);
@@ -540,4 +541,73 @@ test("核销回执校验：数量/单位/编号不一致不算确认", async () 
   assert.equal(isConfirmedConsume({ ...good, idempotency_key: "k2" }, row), false);
   assert.equal(isConfirmedConsume({ ...good, quota_unit: "COUNT" }, row), false);
   assert.equal(isConfirmedConsume({ ...good, status: "PROCESSING" }, row), false);
+});
+
+test("积分包支付到账：付款页订单信息 → 验签 PAID 才标记已支付 → /api/me 积分到账 → 可直接用积分解锁模板", async () => {
+  const { env, db } = makeEnv();
+  const u = seedUser(env, { points: 0 });
+  const tplId = seedTemplate(env, { id: 906, points: 30 });
+  let remaining = 0; // 支付宝侧积分余额：未付款时为 0
+  mock.state.access = async () => ({ access_granted: remaining >= 1, requires_consumption: true, quota_unit: "POINT", total: remaining, used: 0, remaining, as_of_time: "2026-12-29 16:30:00" });
+  mock.state.consume = async (body) => {
+    remaining -= Number(body.amount);
+    return { status: "SUCCEEDED", confirmed: true, idempotency_key: body.idempotency_key, consumed: body.amount, quota_unit: "POINT", remaining, consume_order_id: "co-906" };
+  };
+
+  // 1) 下单：落库 + /purchase 返回 READY（二维码/深链只是入口）
+  const created = await call(env, "POST", "/api/orders", { token: u.token, body: { planId: "oc_sku_100" } });
+  assert.equal(created.status, 200);
+  const orderId = created.data.orderId;
+  assert.equal(created.data.qr, "https://pay.example/qr.png");
+  assert.equal(created.data.expireTime, "2026-12-29 23:59:59");
+
+  // 2) 待支付订单：付款页信息齐全，但未支付；/api/me 积分仍为 0
+  mock.state.tx = async (body) => ({ project_id: "proj", user_id: body.user_id, idempotency_key: body.idempotency_key, status: "PENDING", trade_no: null, checked_at: "2026-12-29T07:00:00Z", status_source: null, created_at: "x", fetched_at: "y" });
+  let o = await call(env, "GET", "/api/orders/" + orderId, { token: u.token });
+  assert.equal(o.status, 200);
+  assert.equal(o.data.status, "pending");
+  assert.equal(o.data.provider, "opcpay");
+  assert.equal(o.data.payUrl, created.data.payUrl);
+  assert.equal(o.data.qr, "https://pay.example/qr.png");
+  assert.equal(o.data.expireTime, "2026-12-29 23:59:59");
+  let me = await call(env, "GET", "/api/me", { token: u.token });
+  assert.equal(me.data.user.points, 0);
+  assert.equal(me.data.user.orders[0].status, "pending");
+
+  // 3) 支付宝付款完成：交易状态验签为 PAID（即使 access 有延迟，也不把入口当付款凭证）
+  mock.state.tx = async (body) => ({ project_id: "proj", user_id: body.user_id, idempotency_key: body.idempotency_key, status: "PAID", trade_no: "2026122900001", checked_at: "2026-12-29T07:01:00Z", status_source: "ALIPAY_PURCHASE_QUERY_V3", created_at: "x", fetched_at: "y" });
+  // 强制下一次刷新不再受 15 秒节流限制：清空上次查询时间
+  db.prepare("UPDATE orders SET tx_fetched_at = 0 WHERE id = ?").run(orderId);
+  o = await call(env, "GET", "/api/orders/" + orderId, { token: u.token });
+  assert.equal(o.data.status, "paid");
+  assert.equal(o.data.payUrl, "");
+  assert.equal(o.data.qr, "");
+  assert.equal(db.prepare("SELECT status, alipay_trade_no FROM orders WHERE id = ?").get(orderId).status, "paid");
+
+  // 4) 支付宝权益到账：/api/me 合并余额 = 站内 0 + 一人付 100
+  remaining = 100;
+  me = await call(env, "GET", "/api/me", { token: u.token });
+  assert.equal(me.data.user.points, 100);
+  assert.equal(me.data.user.opcpayPoints, 100);
+  assert.equal(me.data.user.opcpay.points.remaining, 100);
+  assert.equal(me.data.user.orders[0].status, "paid");
+
+  // 5) 用刚到账的积分解锁模板：成功扣 30，余额剩 70，解锁记录落库
+  const un = await call(env, "POST", `/api/templates/${tplId}/unlock`, { token: u.token });
+  assert.equal(un.status, 200);
+  assert.equal(un.data.user.points, 70);
+  assert.ok(un.data.user.unlocked.includes(tplId));
+  me = await call(env, "GET", "/api/me", { token: u.token });
+  assert.equal(me.data.user.points, 70);
+  // 核销请求用服务端用户编号与本次解锁金额，不接受客户端参数
+  const consumeCall = mock.state.calls.filter((c) => c.path === "/consume").at(-1);
+  assert.equal(consumeCall.key, "key-points");
+  assert.equal(consumeCall.body.user_id, "lsu" + u.id);
+  assert.equal(consumeCall.body.amount, 30);
+
+  // 6) 重复点解锁：已解锁不再扣减
+  const un2 = await call(env, "POST", `/api/templates/${tplId}/unlock`, { token: u.token });
+  assert.equal(un2.status, 200);
+  assert.equal(un2.data.already, true);
+  assert.equal(remaining, 70);
 });

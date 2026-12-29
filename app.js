@@ -1976,7 +1976,7 @@ async function logout() {
 async function me(orderId) {
   const seq = ++state.routeSeq;
   setTitle("个人中心");
-  clearInterval(state.pollTimer);
+  stopOrderPoll();
   if (!state.user) return goLogin("#/me");
   $("#app").innerHTML = loadingBlock("加载个人中心…");
   try {
@@ -2071,7 +2071,7 @@ async function me(orderId) {
 async function accountPage() {
   const seq = ++state.routeSeq;
   setTitle("账户信息");
-  clearInterval(state.pollTimer);
+  stopOrderPoll();
   if (!state.user) return goLogin("#/account");
   $("#app").innerHTML = loadingBlock("加载账户信息…");
   try {
@@ -2294,6 +2294,7 @@ async function payPage(orderId) {
 async function payRefresh(btn) {
   const id = state.payOrder && state.payOrder.id;
   if (!id) return;
+  const before = state.user ? { points: Number(state.user.points) || 0, forever: !!state.user.forever } : null;
   const old = btn ? btn.innerHTML : "";
   if (btn) {
     btn.disabled = true;
@@ -2303,14 +2304,10 @@ async function payRefresh(btn) {
     const o = await api("/api/orders/" + encodeURIComponent(id));
     state.payOrder = o;
     if (o.status === "paid") {
-      clearInterval(state.pollTimer);
+      stopOrderPoll();
       savePendingBuy("", "");
-      const r = await api("/api/me");
-      if (r && r.user) {
-        state.user = r.user;
-        authbar();
-      }
-      toast("支付成功，已到账", "ok");
+      const credited = await refreshUserAfterPaid(before, 6);
+      toast(credited ? "支付成功，已到账" : "支付成功，权益同步中，请稍后刷新查看", credited ? "ok" : "info");
       return (location.hash = "#/me?order=" + encodeURIComponent(id));
     }
     const box = document.querySelector(".pay-wrap");
@@ -2319,7 +2316,7 @@ async function payRefresh(btn) {
       toast(o.txStatus === "PENDING" ? "支付宝尚未确认到账，请稍候再试" : "暂未查询到付款，请完成付款后再刷新", "info");
       startOrderPoll(id);
     } else {
-      clearInterval(state.pollTimer);
+      stopOrderPoll();
     }
   } catch (e) {
     toast(e.message || "查询失败，请稍后重试", "err");
@@ -2330,29 +2327,57 @@ async function payRefresh(btn) {
   }
 }
 
-function startOrderPoll(id) {
-  // 先清掉可能残留的轮询（付款页刷新状态会重新启动），避免多个定时器同时改路由
-  clearInterval(state.pollTimer);
-  let tries = 0;
-  let maxTries = 12;
-  const before = state.user ? { points: Number(state.user.points) || 0, forever: !!state.user.forever } : null;
-  const tick = async () => {
-    tries++;
+// 支付已确认后拉取最新权益：支付宝侧权益刚入账可能有秒级延迟，这里最多重试 10 次（约 15 秒），
+// 直到积分余额或永久会员状态确实发生变化；返回是否已到账
+async function refreshUserAfterPaid(before, tries = 10) {
+  let credited = false;
+  for (let i = 0; i < tries; i++) {
     try {
-      const o = await api("/api/orders/" + encodeURIComponent(id));
-      if (o.provider === "opcpay") {
-        maxTries = 120; // 一人付支付状态由后台验签更新，给足确认时间（服务端 ≥15 秒才刷新一次）
-        const el = $("#order-status");
-        if (el && (o.txStatus === "PENDING" || o.txStatus === "UNKNOWN")) el.textContent = "正在等待支付宝确认付款结果…";
-      }
-      if (o.status === "paid") {
-        clearInterval(state.pollTimer);
-        savePendingBuy("", "");
-        const r = await api("/api/me");
+      const r = await api("/api/me");
+      if (r && r.user) {
         state.user = r.user;
         authbar();
         const after = { points: Number(r.user.points) || 0, forever: !!r.user.forever };
-        const credited = !before || after.forever !== before.forever || after.points > before.points;
+        credited = !before || after.forever !== before.forever || after.points > before.points;
+        if (credited) return true;
+      }
+    } catch {
+      /* 网络抖动：稍后重试 */
+    }
+    if (i < tries - 1) await new Promise((res) => setTimeout(res, 1500));
+  }
+  return credited;
+}
+
+function stopOrderPoll() {
+  // pollTimer 现在是 setTimeout 句柄；两个都清一遍，兼容历史调用
+  clearTimeout(state.pollTimer);
+  clearInterval(state.pollTimer);
+  state.pollTimer = 0;
+}
+
+// 支付 / 订单状态轮询：
+// - 串行 setTimeout（上一次请求返回后再排下一次），不会因接口慢导致请求堆叠
+// - 前 30 次 1.5s、30–60 次 3s、之后 5s，最多约 30 分钟，覆盖付款二维码有效期
+// - 到账后重试拉取 /api/me，确保积分/会员展示同步为到账后的状态
+function startOrderPoll(id) {
+  stopOrderPoll();
+  let tries = 0;
+  const MAX_TRIES = 380;
+  const before = state.user ? { points: Number(state.user.points) || 0, forever: !!state.user.forever } : null;
+  const delayFor = (n) => (n < 30 ? 1500 : n < 60 ? 3000 : 5000);
+  const tick = async () => {
+    tries++;
+    let next = true;
+    try {
+      const o = await api("/api/orders/" + encodeURIComponent(id));
+      const el = $("#order-status");
+      if (o.status === "paid") {
+        stopOrderPoll();
+        next = false;
+        savePendingBuy("", "");
+        // 支付已由服务端验签确认；再拉取最新权益（支付宝侧权益可能有秒级延迟），确认积分/会员到账
+        const credited = await refreshUserAfterPaid(before);
         toast(credited ? "支付成功，已到账" : "支付成功，权益同步中，请稍后刷新查看", credited ? "ok" : "info");
         if (location.hash.startsWith("#/me")) location.hash = "#/me";
         else if (location.hash.startsWith("#/pay/")) location.hash = "#/me?order=" + encodeURIComponent(id);
@@ -2360,23 +2385,34 @@ function startOrderPoll(id) {
         return;
       }
       if (o.status === "closed" || o.status === "refunded") {
-        clearInterval(state.pollTimer);
+        stopOrderPoll();
+        next = false;
         savePendingBuy("", "");
-        const el = $("#order-status");
         if (el) el.textContent = o.status === "refunded" ? "该订单已退款，如有疑问请联系客服" : "订单已关闭，如有疑问请联系客服";
         return;
       }
-      if (tries >= maxTries) {
-        clearInterval(state.pollTimer);
-        const el = $("#order-status");
+      if (el && o.provider === "opcpay") {
+        if (o.txStatus === "PAID") el.textContent = "已收到付款，正在同步权益…";
+        else if (o.txStatus === "PENDING" || o.txStatus === "UNKNOWN") el.textContent = "正在等待支付宝确认付款结果…";
+      }
+      if (tries >= MAX_TRIES) {
+        stopOrderPoll();
+        next = false;
         if (el) el.textContent = "支付结果确认中，请稍后刷新页面查看";
       }
-    } catch {
-      if (tries >= maxTries) clearInterval(state.pollTimer);
+    } catch (e) {
+      if (e && e.status === 401) {
+        stopOrderPoll();
+        return;
+      }
+      if (tries >= MAX_TRIES) {
+        stopOrderPoll();
+        next = false;
+      }
     }
+    if (next) state.pollTimer = setTimeout(tick, delayFor(tries));
   };
-  state.pollTimer = setInterval(tick, 1500);
-  setTimeout(tick, 1200);
+  state.pollTimer = setTimeout(tick, 1200);
 }
 
 /* ---------------- 后台管理 ---------------- */
@@ -5402,7 +5438,7 @@ function crOnCatChange(v) {
 
 async function route() {
   if (!state.ready) return;
-  clearInterval(state.pollTimer);
+  stopOrderPoll();
   if (
     !location.hash.startsWith("#/login") &&
     !location.hash.startsWith("#/register") &&

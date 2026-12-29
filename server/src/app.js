@@ -521,11 +521,13 @@ async function handleOpcpayConsumeResult(env, userId, t, price, localPoints, row
     await completeOpcpayUnlock(env, row, res);
     return { ok: true, user: await loadMe(env, userId) };
   }
-  if (res && res.status === "FAILED" && res.confirmed === true) {
+  // 一人付契约：FAILED 即明确未扣减（confirmed 只表示「已确认扣减成功」，失败时为 false）；
+  // PROCESSING / UNKNOWN 才是待确认，需要保留原编号继续查询/恢复
+  if (res && res.status === "FAILED") {
     await markConsumeFailed(env, row.id);
     const text = `${res.message || ""} ${res.reason_code || ""}`;
     if (/余额|不足|额度|quota|insufficient/i.test(text)) throw unlockInsufficient(price, localPoints, {});
-    throw new HttpError(502, "解锁扣减失败，请稍后重试");
+    throw new HttpError(502, res.message || "解锁扣减失败，请稍后重试");
   }
   // PROCESSING / UNKNOWN / 回执字段不一致：不交付，保留原编号待后续恢复
   await markConsumeUnknown(env, row.id);
@@ -548,7 +550,7 @@ async function recoverOpcpayUnlock(env, userId, t, price, localPoints, prev, key
   if (cons && isConfirmedConsume(cons, prev)) {
     return handleOpcpayConsumeResult(env, userId, t, price, localPoints, prev, cons);
   }
-  if (cons && cons.status === "FAILED" && cons.confirmed === true) {
+  if (cons && cons.status === "FAILED") {
     await markConsumeFailed(env, prev.id);
     return null; // 明确失败才允许用户开启新一次核销
   }
