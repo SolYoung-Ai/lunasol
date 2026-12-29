@@ -2198,12 +2198,34 @@ async function doRegister(e) {
 /* ---------------- 共创计划邀请码（注册时带入） ---------------- */
 const REF_KEY = "lunasol_ref_v1";
 const REF_TTL_MS = 60 * 86400000;
-// 从任意入口（?ref=CODE 或 /register?ref=CODE）捕获邀请码，本地保留 60 天，注册时自动预填
+// 从任意入口（?ref=CODE、/register?ref=CODE 或 /E86XMP 短链）捕获邀请码，本地保留 60 天，注册时自动预填
+// 邀请码字符集与后端一致：A-Z 去掉 I/L/O 加 2-9，共 6 位
+const INVITE_PATH_RE = /^[A-HJ-NP-Z2-9]{6}$/;
+// 小写路径若命中这些名字属于正常入口/目录，不当作邀请码
+const INVITE_PATH_RESERVED = new Set([...ROUTE_HEADS, "assets", "server", "scripts", "templates"]);
+function pathInviteCode() {
+  const raw = (location.pathname || "").replace(/^\/+|\/+$/g, "");
+  if (!raw || raw.includes("/") || raw.includes(".")) return "";
+  const up = raw.toUpperCase();
+  if (!INVITE_PATH_RE.test(up)) return "";
+  if (raw !== up && INVITE_PATH_RESERVED.has(raw)) return "";
+  return up;
+}
 function captureRefFromUrl() {
   try {
     let ref = new URLSearchParams(location.search).get("ref") || "";
+    let fromPath = false;
+    if (!ref) {
+      const pcode = pathInviteCode();
+      if (pcode) {
+        ref = pcode;
+        fromPath = true;
+      }
+    }
     ref = String(ref).trim().toUpperCase().replace(/[^A-Z0-9]/g, "").slice(0, 12);
     if (ref.length >= 4) localStorage.setItem(REF_KEY, JSON.stringify({ code: ref, ts: Date.now() }));
+    // 短链 /E86XMP 识别后把地址栏还原成首页，避免刷新重复触发 404 与地址残留
+    if (fromPath) history.replaceState(null, "", "/" + (location.search || ""));
   } catch {
     /* 隐私模式等写入失败忽略 */
   }
@@ -6275,7 +6297,7 @@ function advMoney(cents) {
   return (n < 0 ? "-¥" : "¥") + Math.abs(n).toFixed(2);
 }
 function advInviteUrl(code) {
-  return `${location.origin}/?ref=${encodeURIComponent(code || "")}`;
+  return `${location.origin}/${encodeURIComponent(code || "")}`;
 }
 function advCopyLink() {
   const p = state.adv && state.adv.profile;
