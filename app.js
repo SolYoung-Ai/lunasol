@@ -35,6 +35,7 @@ const ICONS = {
   logout: '<path d="M10 5H6a2 2 0 0 0-2 2v10a2 2 0 0 0 2 2h4"/><path d="M15 8l4 4-4 4"/><path d="M19 12H9"/>',
   clock: '<circle cx="12" cy="12" r="8.5"/><path d="M12 7.5V12l3 2"/>',
   coin: '<circle cx="12" cy="12" r="8.5"/><path d="M12 7.5v9M9.5 10.2c0-1 1.1-1.8 2.5-1.8s2.5.8 2.5 1.8-1 1.6-2.5 1.8-2.5.8-2.5 1.8 1.1 1.8 2.5 1.8 2.5-.8 2.5-1.8"/>',
+  coins: '<circle cx="11" cy="12.5" r="7"/><path d="M9.2 9.3 11 11.6l1.8-2.3"/><path d="M9.3 11.8h3.4M9.3 13.6h3.4"/><path d="M11 11.6v3.6"/><path d="M19 2.6l.7 2 2 .7-2 .7-.7 2-.7-2-2-.7 2-.7.7-2z"/>',
   close: '<path d="m6 6 12 12M18 6 6 18"/>',
   box: '<path d="M4 8.5 12 4l8 4.5v7L12 20l-8-4.5v-7z"/><path d="m4 8.5 8 4.5 8-4.5"/><path d="M12 13v7"/>',
   image: '<rect x="3" y="4" width="18" height="16" rx="3"/><circle cx="8.5" cy="9.5" r="1.5"/><path d="m21 16-4.5-4.5L7 20"/>',
@@ -2322,7 +2323,7 @@ async function me(orderId) {
     <div class="profile-actions">
       <a class="btn btn-primary" href="/pricing">${u.forever ? "查看方案" : "充值 / 订阅"}</a>
       <a class="btn btn-ghost" href="/account">${ico("user")} 账户信息</a>
-      <a class="btn btn-ghost" href="/advocate">${ico("share")} 共创计划</a>
+      <a class="btn btn-ghost" href="/advocate">${ico("coins")} 共创计划</a>
       <button class="btn btn-ghost" onclick="logout()">${ico("logout")} 退出登录</button>
     </div>
   </div>
@@ -2825,7 +2826,7 @@ function renderAdmin() {
     <button type="button" role="tab" class="${tab === "submissions" ? "on" : ""}" onclick="setAdminTab('submissions')">${ico("upload")} 投稿审核<span class="tab-count">${(state.admin.submissions || []).filter((x) => x.status === "pending").length}</span></button>
     <button type="button" role="tab" class="${tab === "users" ? "on" : ""}" onclick="setAdminTab('users')">${ico("user")} 用户管理<span class="tab-count">${userCount}</span></button>
     <button type="button" role="tab" class="${tab === "orders" ? "on" : ""}" onclick="setAdminTab('orders')">${ico("clock")} 订单管理<span class="tab-count">${orders.length}</span></button>
-    <button type="button" role="tab" class="${tab === "advocates" ? "on" : ""}" onclick="setAdminTab('advocates')">${ico("share")} 共创计划<span class="tab-count">${(state.admin.advocates || []).length}</span></button>
+    <button type="button" role="tab" class="${tab === "advocates" ? "on" : ""}" onclick="setAdminTab('advocates')">${ico("coins")} 共创计划<span class="tab-count">${(state.admin.advocates || []).length}</span></button>
     <button type="button" role="tab" class="${tab === "redeem" ? "on" : ""}" onclick="setAdminTab('redeem')">${ico("coin")} 兑换码<span class="tab-count">${(state.admin.redeemSummary && state.admin.redeemSummary.total) || 0}</span></button>
   </div>
   ${
@@ -3193,7 +3194,7 @@ function advAdminHtml() {
     </section>
     <section class="admin-panel adv-admin-sec">
       <div class="panel-head"><div><h3>推广者</h3><p>等级、状态与收款信息；冻结/取消期间不产生新佣金且不结算</p></div></div>
-      ${list.length ? `<div class="adv-admin-list">${list.map(advAdminCardHtml).join("")}</div>` : emptyState("share", "还没有推广者", "用户在个人中心「共创计划」提交入驻后会显示在这里")}
+      ${list.length ? `<div class="adv-admin-list">${list.map(advAdminCardHtml).join("")}</div>` : emptyState("coins", "还没有推广者", "用户在个人中心「共创计划」提交入驻后会显示在这里")}
     </section>
     <section class="admin-panel adv-admin-sec">
       <div class="panel-head"><div><h3>佣金明细</h3><p>最近 ${comms.length} 条返佣记录（含退款作废与扣回）</p></div></div>
