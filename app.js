@@ -3181,11 +3181,15 @@ function advAdminCardHtml(a) {
             .join("")}
         </select>
         ${
-          a.status !== "frozen"
-            ? `<button class="btn btn-ghost btn-xs" type="button" onclick="adminAdvSetStatus(${a.id}, 'frozen')">冻结</button>`
-            : `<button class="btn btn-ghost btn-xs" type="button" onclick="adminAdvSetStatus(${a.id}, 'active')">恢复</button>`
+          a.status === "revoked"
+            ? `<button class="btn btn-ghost btn-xs" type="button" onclick="adminAdvSetStatus(${a.id}, 'active')">恢复资格</button>`
+            : `${
+                a.status !== "frozen"
+                  ? `<button class="btn btn-ghost btn-xs" type="button" onclick="adminAdvSetStatus(${a.id}, 'frozen')">冻结</button>`
+                  : `<button class="btn btn-ghost btn-xs" type="button" onclick="adminAdvSetStatus(${a.id}, 'active')">恢复</button>`
+              }
+              <button class="btn btn-ghost btn-xs" type="button" onclick="adminAdvSetStatus(${a.id}, 'revoked')">取消资格</button>`
         }
-        ${a.status !== "revoked" ? `<button class="btn btn-ghost btn-xs" type="button" onclick="adminAdvSetStatus(${a.id}, 'revoked')">取消资格</button>` : ""}
       </div>
     </div>
     <div class="adv-admin-grid">
@@ -3359,12 +3363,15 @@ function adminAdvSetLevel(id, level) {
   adminAdvPatch(id, { level: Number(level) }, "等级已调整");
 }
 function adminAdvSetStatus(id, status) {
+  const cur = ((state.admin && state.admin.advocates) || []).find((x) => x.id === id);
   const label =
     status === "frozen"
       ? "冻结该推广者？冻结期间不产生新佣金且不结算。"
       : status === "revoked"
         ? "取消该推广者的共创计划资格？此操作会停止其后续所有佣金。"
-        : "恢复该推广者的共创计划资格？";
+        : cur && cur.status === "revoked"
+          ? "恢复该推广者的共创计划资格？恢复后重新产生新佣金并参与结算。"
+          : "恢复该推广者的正常状态？恢复后重新产生新佣金并参与结算。";
   if (!confirm(label)) {
     // 取消后下拉框/按钮状态恢复原样
     adminReloadAdv();
