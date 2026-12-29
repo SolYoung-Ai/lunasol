@@ -1716,6 +1716,10 @@ function orderView(o) {
     channel: o.channel || "",
     txStatus: o.tx_status || "",
     txCheckedAt: o.tx_checked_at || "",
+    // 仅待支付的一人付订单下发付款入口：支付宝 App 深链 + 官方二维码地址（都不是付款成功依据）
+    payUrl: o.status === "pending" && o.provider === "opcpay" ? o.purchase_url || "" : "",
+    qr: o.status === "pending" && o.provider === "opcpay" ? o.purchase_qr || "" : "",
+    expireTime: o.status === "pending" && o.provider === "opcpay" ? o.purchase_expire || "" : "",
   };
 }
 
@@ -1792,7 +1796,7 @@ async function createOpcpayOrder(request, env, user, plan, body) {
     if (order.status === "paid") return { orderId: order.id, alreadyPaid: true };
     if (order.status !== "pending") throw new HttpError(409, "订单状态已变化，请重新下单");
     if (order.purchase_status === "READY" && order.purchase_url) {
-      return { orderId: order.id, payUrl: order.purchase_url, qr: order.purchase_qr || "" };
+      return { orderId: order.id, payUrl: order.purchase_url, qr: order.purchase_qr || "", expireTime: order.purchase_expire || "" };
     }
   }
 
@@ -1852,12 +1856,13 @@ async function createOpcpayOrder(request, env, user, plan, body) {
   const pStatus = String((result && result.status) || "UNKNOWN");
   if (pStatus === "READY" && result.purchase_url) {
     await env.DB.prepare(
-      "UPDATE orders SET purchase_status = ?, purchase_url = ?, purchase_qr = ?, updated_at = ? WHERE id = ? AND user_id = ?",
+      "UPDATE orders SET purchase_status = ?, purchase_url = ?, purchase_qr = ?, purchase_expire = ?, updated_at = ? WHERE id = ? AND user_id = ?",
     )
       .bind(
         pStatus,
         String(result.purchase_url).slice(0, 2000),
         String(result.purchase_qr_code || "").slice(0, 2000),
+        String(result.expire_time || "").slice(0, 40),
         Date.now(),
         order.id,
         user.id,

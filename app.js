@@ -39,6 +39,7 @@ const ICONS = {
   box: '<path d="M4 8.5 12 4l8 4.5v7L12 20l-8-4.5v-7z"/><path d="m4 8.5 8 4.5 8-4.5"/><path d="M12 13v7"/>',
   image: '<rect x="3" y="4" width="18" height="16" rx="3"/><circle cx="8.5" cy="9.5" r="1.5"/><path d="m21 16-4.5-4.5L7 20"/>',
   refresh: '<path d="M20 11a8 8 0 1 0-2.4 5.8"/><path d="M20 5v6h-6"/>',
+  alipay: '<rect x="4" y="4" width="6.5" height="6.5" rx="1.4"/><rect x="13.5" y="4" width="6.5" height="6.5" rx="1.4"/><rect x="4" y="13.5" width="6.5" height="6.5" rx="1.4"/><path d="M13.5 13.5h3v3h-3zM19 13.5v.01M13.5 19v.01M18 19h1.5v1.5"/>',
   plus: '<path d="M12 5v14M5 12h14"/>',
   edit: '<path d="M4 20h4L18.5 9.5l-4-4L4 16v4z"/><path d="m13.5 6.5 4 4"/>',
   expand: '<path d="M15 3h6v6"/><path d="M9 21H3v-6"/><path d="M21 3l-7 7"/><path d="M3 21l7-7"/>',
@@ -159,7 +160,7 @@ function updateNav() {
   const seg = h.split("?")[0].split("/");
   let key = "home";
   if (seg[0] === "category" || seg[0] === "template") key = "templates";
-  else if (seg[0] === "pricing") key = "pricing";
+  else if (seg[0] === "pricing" || seg[0] === "pay") key = "pricing";
   else if (seg[0] === "me" || seg[0] === "account") key = "me";
   else if (seg[0] === "admin") key = "admin";
   else if (seg[0] === "about") key = "about";
@@ -1531,7 +1532,14 @@ async function buy(pid) {
       toast("订单已支付，请刷新查看", "ok");
       return route();
     }
-    if (isOpcpay && r.orderId) savePendingBuy(pid, r.orderId);
+    if (isOpcpay) {
+      // 支付宝入口是 alipays:// 深链：异步回调里直接跳转会被浏览器拦掉，统一进付款页
+      // （站内展示二维码 + 用户点击「打开支付宝付款」按钮，点击属于用户手势才能唤起 App）
+      if (r.orderId) savePendingBuy(pid, r.orderId);
+      if (r.orderId) return (location.hash = "#/pay/" + encodeURIComponent(r.orderId));
+      toast("订单已创建，请到个人中心查看", "info");
+      return;
+    }
     toast("正在跳转支付宝…", "info");
     if (r.payUrl) location.href = r.payUrl;
   } catch (e) {
@@ -2209,7 +2217,122 @@ async function saveAccountProfile(e) {
   return false;
 }
 
+/* ---------------- 支付宝付款页（一人付） ---------------- */
+
+function payPageHtml(o) {
+  const back = `<a class="btn btn-ghost" href="#/me">查看我的权益</a>`;
+  if (o.status === "paid") {
+    return `<section class="pay-card pay-done">
+      <span class="eyebrow small"><span class="dot"></span>支付成功</span>
+      <h1>付款已完成</h1>
+      <p class="pay-price"><strong>${esc(o.name)}</strong></p>
+      <p class="pay-sub">订单号 ${esc(o.id)} · ${esc(o.time || "")}</p>
+      <div class="pay-actions">${back}</div>
+    </section>`;
+  }
+  if (o.status === "refunded" || o.status === "closed") {
+    return `<section class="pay-card">
+      <span class="eyebrow small"><span class="dot"></span>订单状态</span>
+      <h1>${o.status === "refunded" ? "订单已退款" : "订单已关闭"}</h1>
+      <p class="pay-sub">订单号 ${esc(o.id)}，如有疑问请联系客服。</p>
+      <div class="pay-actions"><a class="btn btn-primary" href="#/pricing">返回定价</a>${back}</div>
+    </section>`;
+  }
+  const qr = o.qr
+    ? `<div class="pay-qr-box">
+        <img class="pay-qr" src="${esc(o.qr)}" alt="支付宝付款二维码" width="232" height="232" referrerpolicy="no-referrer" draggable="false">
+        <p class="pay-qr-tip">打开支付宝「扫一扫」完成付款</p>
+      </div>`
+    : "";
+  const meta = o.points ? `到账 ${o.points} 积分` : o.forever ? "永久解锁全站提示词" : "";
+  return `<section class="pay-card">
+    <span class="eyebrow small"><span class="dot"></span>支付宝付款</span>
+    <h1>${esc(o.name)}</h1>
+    <p class="pay-price"><strong>¥${esc(String(o.price))}</strong>${meta ? ` <span class="pay-sub">${esc(meta)}</span>` : ""}</p>
+    ${qr}
+    <div class="pay-actions">
+      ${
+        o.payUrl
+          ? `<a class="btn btn-primary btn-lg pay-open" href="${esc(o.payUrl)}" rel="noopener">${ico("alipay")} 用支付宝打开付款</a>`
+          : ""
+      }
+      <button type="button" class="btn btn-ghost" onclick="payRefresh(this)">${ico("refresh")} 我已完成付款，刷新状态</button>
+    </div>
+    <p class="notice" id="order-status">${o.txStatus === "PENDING" ? "正在等待支付宝确认付款结果…" : "等待付款，支付完成后会自动刷新，请勿关闭页面…"}</p>
+    <p class="pay-meta">${o.expireTime ? `付款入口有效期至 ${esc(o.expireTime)} · ` : ""}订单号 ${esc(o.id)} · <a href="#/pricing">返回定价</a></p>
+  </section>`;
+}
+
+async function payPage(orderId) {
+  setTitle("支付宝付款");
+  const seq = ++state.routeSeq;
+  if (!state.user) return goLogin("#/pay/" + encodeURIComponent(orderId || ""));
+  if (!orderId) return (location.hash = "#/pricing");
+  $("#app").innerHTML = `<div class="pay-wrap"><section class="pay-card"><p class="notice"><span class="spinner"></span> 正在读取订单…</p></section></div>`;
+  try {
+    const o = await api("/api/orders/" + encodeURIComponent(orderId));
+    if (seq !== state.routeSeq) return;
+    state.payOrder = o;
+    document.title = o.status === "paid" ? "支付成功 · LunaSol" : "支付宝付款 · LunaSol";
+    $("#app").innerHTML = `<div class="pay-wrap">${payPageHtml(o)}</div>`;
+    if (o.status === "paid") {
+      savePendingBuy("", "");
+    } else if (o.status === "pending") {
+      startOrderPoll(o.id);
+    }
+  } catch (e) {
+    if (seq !== state.routeSeq) return;
+    if (e.status === 401) return goLogin("#/pay/" + encodeURIComponent(orderId));
+    $("#app").innerHTML = `<div class="pay-wrap">${errorCard(
+      e.status === 404 ? "订单不存在" : "暂时无法读取订单",
+      e.message,
+      '<a class="btn btn-primary" href="#/pricing">返回定价</a>',
+    )}</div>`;
+  }
+}
+
+async function payRefresh(btn) {
+  const id = state.payOrder && state.payOrder.id;
+  if (!id) return;
+  const old = btn ? btn.innerHTML : "";
+  if (btn) {
+    btn.disabled = true;
+    btn.innerHTML = `<span class="spinner"></span> 正在查询…`;
+  }
+  try {
+    const o = await api("/api/orders/" + encodeURIComponent(id));
+    state.payOrder = o;
+    if (o.status === "paid") {
+      clearInterval(state.pollTimer);
+      savePendingBuy("", "");
+      const r = await api("/api/me");
+      if (r && r.user) {
+        state.user = r.user;
+        authbar();
+      }
+      toast("支付成功，已到账", "ok");
+      return (location.hash = "#/me?order=" + encodeURIComponent(id));
+    }
+    const box = document.querySelector(".pay-wrap");
+    if (box) box.innerHTML = payPageHtml(o);
+    if (o.status === "pending") {
+      toast(o.txStatus === "PENDING" ? "支付宝尚未确认到账，请稍候再试" : "暂未查询到付款，请完成付款后再刷新", "info");
+      startOrderPoll(id);
+    } else {
+      clearInterval(state.pollTimer);
+    }
+  } catch (e) {
+    toast(e.message || "查询失败，请稍后重试", "err");
+    if (btn) {
+      btn.disabled = false;
+      btn.innerHTML = old;
+    }
+  }
+}
+
 function startOrderPoll(id) {
+  // 先清掉可能残留的轮询（付款页刷新状态会重新启动），避免多个定时器同时改路由
+  clearInterval(state.pollTimer);
   let tries = 0;
   let maxTries = 12;
   const before = state.user ? { points: Number(state.user.points) || 0, forever: !!state.user.forever } : null;
@@ -2218,9 +2341,9 @@ function startOrderPoll(id) {
     try {
       const o = await api("/api/orders/" + encodeURIComponent(id));
       if (o.provider === "opcpay") {
-        maxTries = 60; // 一人付支付状态由后台验签更新，给足确认时间（服务端 ≥15 秒才刷新一次）
+        maxTries = 120; // 一人付支付状态由后台验签更新，给足确认时间（服务端 ≥15 秒才刷新一次）
         const el = $("#order-status");
-        if (el && o.txStatus && o.txStatus !== "PAID") el.textContent = "已收到支付结果，正在等待支付宝确认…";
+        if (el && (o.txStatus === "PENDING" || o.txStatus === "UNKNOWN")) el.textContent = "正在等待支付宝确认付款结果…";
       }
       if (o.status === "paid") {
         clearInterval(state.pollTimer);
@@ -2232,6 +2355,7 @@ function startOrderPoll(id) {
         const credited = !before || after.forever !== before.forever || after.points > before.points;
         toast(credited ? "支付成功，已到账" : "支付成功，权益同步中，请稍后刷新查看", credited ? "ok" : "info");
         if (location.hash.startsWith("#/me")) location.hash = "#/me";
+        else if (location.hash.startsWith("#/pay/")) location.hash = "#/me?order=" + encodeURIComponent(id);
         else route();
         return;
       }
@@ -5300,6 +5424,7 @@ async function route() {
     category(decodeURIComponent(seg[1] || "all"), q.get("q") || "", q.get("sort") || "hot", q.get("tag") || "");
   else if (seg[0] === "template") detail(decodeURIComponent(seg[1] || ""));
   else if (seg[0] === "pricing") pricingPage();
+  else if (seg[0] === "pay") payPage(decodeURIComponent(seg[1] || ""));
   else if (seg[0] === "login") login(q.get("next") || "", q.get("mode") || "");
   else if (seg[0] === "register") registerPage(q.get("next") || "");
   else if (seg[0] === "reset-password") resetPasswordPage(q.get("next") || "");
