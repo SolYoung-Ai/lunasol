@@ -567,6 +567,65 @@ function scheduleMasonry() {
   masonryRaf = requestAnimationFrame(layoutMasonry);
 }
 
+/* ---------------- 首页活动横条：注册 + 关注官方小红书，加客服微信领 100 积分兑换码 ---------------- */
+const PROMO_XHS_URL = "https://xhslink.com/o/AWLhvLaj5W1";
+const PROMO_KF_QR = "/assets/wechat-kf-qr.png";
+// 活动截止 2027-02-14 23:59:59（北京时间）；到期后横条自动隐藏，避免过期活动继续展示
+const PROMO_END_AT = new Date("2027-02-14T23:59:59+08:00").getTime();
+function promoActive() {
+  return Date.now() <= PROMO_END_AT;
+}
+function promoBannerHtml() {
+  if (!promoActive()) return "";
+  return `<section class="promo-bar" aria-label="限时活动：注册并关注官方小红书，加客服微信领 100 积分兑换码">
+    <span class="promo-tag">${ico("sparkle")} 限时福利</span>
+    <div class="promo-copy">
+      <p class="promo-title">注册 LunaSol 并关注官方小红书，加客服微信领 <b>100 积分兑换码</b></p>
+      <p class="promo-sub">活动时间：1月1日 – 2月14日 · 兑换码在「定价」页输入，积分即时到账</p>
+    </div>
+    <div class="promo-actions">
+      <a class="promo-btn promo-btn-ghost" href="${PROMO_XHS_URL}" target="_blank" rel="noopener noreferrer"><img src="/assets/platforms/logo-xiaohongshu.png" alt="" width="16" height="16" loading="lazy" decoding="async">关注小红书</a>
+      <button class="promo-btn promo-btn-solid" type="button" onclick="openKfModal()">${ico("mail")} 加客服领码</button>
+    </div>
+  </section>`;
+}
+function openKfModal() {
+  if (!promoActive()) return;
+  const old = $("#promo-kf-modal");
+  if (old) old.remove();
+  document.body.insertAdjacentHTML(
+    "beforeend",
+    `<div class="promo-modal" id="promo-kf-modal" role="presentation" onclick="if(event.target===this)kfCloseModal()">
+      <div class="kf-card" role="dialog" aria-modal="true" aria-label="添加官方客服微信领取 100 积分兑换码" tabindex="-1" onkeydown="if(event.key==='Escape')kfCloseModal()">
+        <button type="button" class="kf-close" aria-label="关闭" onclick="kfCloseModal()">${ico("close")}</button>
+        <span class="kf-badge">${ico("sparkle")} 限时福利 · 1.1 – 2.14</span>
+        <h3>添加官方客服微信</h3>
+        <p class="kf-lead">扫码添加客服，领取 <b>100 积分兑换码</b></p>
+        <div class="kf-qr-box"><img class="kf-qr" src="${PROMO_KF_QR}" alt="LunaSol 官方客服微信二维码" width="531" height="531" decoding="async"></div>
+        <p class="kf-qr-tip">打开微信「扫一扫」添加官方客服</p>
+        <ol class="kf-steps">
+          <li><b>1</b><span>活动期间注册 LunaSol 账号</span></li>
+          <li><b>2</b><span>关注 LunaSol 官方小红书</span></li>
+          <li><b>3</b><span>扫码添加官方客服微信，领取 100 积分兑换码</span></li>
+        </ol>
+        <div class="kf-actions">
+          <a class="btn btn-ghost" href="${PROMO_XHS_URL}" target="_blank" rel="noopener noreferrer"><img src="/assets/platforms/logo-xiaohongshu.png" alt="" width="16" height="16" loading="lazy" decoding="async">关注小红书</a>
+          <button class="btn btn-primary" type="button" onclick="kfCloseModal()">知道了</button>
+        </div>
+        <p class="kf-foot">兑换码在「定价」页输入，100 积分即时到账</p>
+      </div>
+    </div>`,
+  );
+  document.body.style.overflow = "hidden";
+  const card = document.querySelector("#promo-kf-modal .kf-card");
+  if (card) card.focus();
+}
+function kfCloseModal() {
+  const el = $("#promo-kf-modal");
+  if (el) el.remove();
+  document.body.style.overflow = "";
+}
+
 function home() {
   setTitle("");
   state.routeSeq++;
@@ -575,6 +634,7 @@ function home() {
   const totalCat = state.catalog.categories.length;
   const hotTags = tagCounts(state.catalog.templates).slice(0, 8);
   $("#app").innerHTML = `
+  ${promoBannerHtml()}
   <section class="hero">
     <span class="eyebrow"><span class="dot"></span>设计师 AI 工作台 · ${totalCat} 个创作场景</span>
     <h1>把灵感变成<span class="grad">可复用的设计提示词</span></h1>
