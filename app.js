@@ -1450,7 +1450,7 @@ function promptStageHtml(t, idx) {
     ${designerContactHtml()}`;
 }
   const pf = currentPlatform();
-  const pfBadge = pf ? ` <span class="platform-badge">${esc(pf.name)}版</span>` : "";
+  const pfBadge = pf ? ` <span class="platform-badge">${esc(pf.name)}${esc(LS_I18N && LS_I18N.lang === "en" ? " version" : "版")}</span>` : "";
   const zhText = platformPrompt(cur.promptZh || "", pf);
   const enText = platformPrompt(cur.promptEn || "", pf);
   return `${head}
@@ -1671,7 +1671,7 @@ function copyText(lang, btn) {
   const text = platformPrompt(raw, pf);
   if (!text) return toast("暂无可复制内容", "warn");
   const done = () => {
-    toast(pf ? `已复制 · ${pf.name}版提示词` : "已复制到剪贴板", "ok");
+    toast(pf ? `已复制 · ${pf.name}${LS_I18N && LS_I18N.lang === "en" ? " version" : " 版"}提示词` : "已复制到剪贴板", "ok");
     if (btn) {
       const old = btn.innerHTML;
       btn.innerHTML = `${ico("check")} 已复制`;
