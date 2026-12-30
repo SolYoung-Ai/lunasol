@@ -1586,7 +1586,7 @@ async function callReplacerModel(env, prompt, product) {
 
 export async function handleReplacerAi(request, env) {
   const hasModel = !!(env.DEEPSEEK_API_KEY || (env.AI && typeof env.AI.run === "function"));
-  if (!hasModel) throw new HttpError(503, "AI 精准替换暂未开启，请先使用一键替换");
+  if (!hasModel) throw new HttpError(503, "AI 精准替换暂未开启，请稍后再试");
   if (!env.DB) throw new HttpError(503, "服务尚未就绪，请稍后重试");
   const body = await readJson(request);
   const prompt = String(body.prompt == null ? "" : body.prompt)
@@ -1613,7 +1613,7 @@ export async function handleReplacerAi(request, env) {
     const limit = replacerAiGlobalLimit(env);
     const g = await env.DB.prepare("SELECT COALESCE(SUM(free_used + paid_used), 0) AS n FROM replacer_ai_usage WHERE day = ?").bind(day).first();
     if (Number((g && g.n) || 0) >= limit) {
-      throw new HttpError(429, "今日 AI 精准替换的服务额度已用完，请明天再来或先用免费的一键替换");
+      throw new HttpError(429, "今日 AI 精准替换的服务额度已用完，请明天再来");
     }
   }
 
@@ -1681,7 +1681,7 @@ export async function handleReplacerAi(request, env) {
       if (bal.total < REPLACER_AI_PRICE_POINTS) {
         throw new HttpError(
           402,
-          `今日免费次数已用完，继续使用 AI 替换需 ${REPLACER_AI_PRICE_POINTS} 积分（当前可用 ${bal.total} 积分），请先充值或使用兑换码；免费的一键替换仍可随时使用`,
+          `今日免费次数已用完，继续使用 AI 替换需 ${REPLACER_AI_PRICE_POINTS} 积分（当前可用 ${bal.total} 积分），请先充值或使用兑换码`,
           { code: "AI_NEED_POINTS", need: REPLACER_AI_PRICE_POINTS, have: bal.total, freeLimit: REPLACER_AI_FREE_DAILY },
         );
       }
@@ -1721,21 +1721,9 @@ export async function handleReplacerAi(request, env) {
     ai = null;
   }
   if (!ai) {
-    // 模型不可用/超时：退回本地规则（不扣次数、不扣积分）
+    // 模型不可用/超时：不扣次数、不扣积分，直接提示稍后重试（不再静默回退本地规则替换）
     await rollbackFree();
-    const local = replacerAiFallback(prompt, product);
-    if (local) {
-      return {
-        prompt: local.prompt,
-        changes: local.changes,
-        model: "local",
-        source: "fallback",
-        charged: 0,
-        channel: "fallback",
-        quota: await replacerAiQuotaPayload(env, quotaCtx),
-      };
-    }
-    throw new HttpError(502, "AI 精准替换暂时不可用，请稍后再试或先用一键替换");
+    throw new HttpError(502, "AI 精准替换暂时不可用，请稍后再试");
   }
 
   // AI 成功：付费模式扣 1 积分（先扣费成功才返回结果）

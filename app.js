@@ -1414,7 +1414,7 @@ function setDetailPlatform(id) {
 function defaultUsageTipsHtml(t, idx) {
   const tips = [
     ["先上传自己的产品图", esc("在 AI 生图平台，先上传自己的产品图（白底图或实物图），再搭配提示词使用。")],
-    ["先用替换器换信息", `使用提示词前，先用<a class="prompt-tip-link" href="/replace?tpl=${t.id}&i=${idx}">替换器</a>一键把提示词里的产品信息换成自己的，再粘贴到 AI 工具。`],
+    ["先用替换器换信息", `使用提示词前，先用<a class="prompt-tip-link" href="/replace?tpl=${t.id}&i=${idx}">替换器</a>把提示词里的产品信息换成自己的，再粘贴到 AI 工具。`],
     ["选对目标平台", esc("先在页面上方选择「目标平台」，比例、尺寸与合规要求会自动写入提示词。")],
     ["生成后逐项核对", esc("核对产品结构、包装文字、品牌名、价格和表述，确认无误再下载使用。")],
   ];
@@ -4702,8 +4702,8 @@ const LEGAL_PAGES = {
       {
         h: "一、服务说明",
         ps: [
-          "LunaSol（域名 lunasol.work，以下简称“本平台”或“我们”）为设计师及创意工作者提供 AI 设计提示词模板的浏览、搜索、积分解锁、永久订阅、替换器（含一键替换与 AI 精准替换）、模板投稿、兑换码以及共创计划等服务。本平台由独立开发者 Luna 与 SolYoung 以个人身份共同创建并运营。",
-          "本平台提供的是提示词文本与使用技巧，不提供 AI 图像或视频生成服务；你需自行在适配的第三方 AI 工具中使用提示词。其中「一键替换」在你的浏览器本地完成；「AI 精准替换」会将你提交的提示词与产品字段发送至本平台并转交第三方模型服务商处理，具体见《隐私政策》与《免责声明与第三方说明》。",
+          "LunaSol（域名 lunasol.work，以下简称“本平台”或“我们”）为设计师及创意工作者提供 AI 设计提示词模板的浏览、搜索、积分解锁、永久订阅、替换器（AI 精准替换）、模板投稿、兑换码以及共创计划等服务。本平台由独立开发者 Luna 与 SolYoung 以个人身份共同创建并运营。",
+          "本平台提供的是提示词文本与使用技巧，不提供 AI 图像或视频生成服务；你需自行在适配的第三方 AI 工具中使用提示词。使用「AI 精准替换」时，会将你提交的提示词与产品字段发送至本平台并转交第三方模型服务商处理，具体见《隐私政策》与《免责声明与第三方说明》。",
           "你注册、登录本平台，或购买积分包、开通永久订阅、解锁模板、使用兑换码、提交模板投稿、参与共创计划，即表示已阅读并同意本协议及《隐私政策》《退款说明》《免责声明与第三方说明》《共创计划推广协议》等规则。",
         ],
       },
@@ -4724,7 +4724,7 @@ const LEGAL_PAGES = {
           "每个模板按所含图片与提示词数量单独设置解锁所需积分（标价见模板详情页），解锁时按该模板标价扣除；单个模板（整组提示词）解锁后在平台服务存续期间可重复查看。",
           "积分也可通过投稿审核奖励、兑换码兑换等非现金方式获得，使用规则与购买的积分相同；通过投稿奖励或兑换码获得的积分不涉及现金退款。",
           "积分自到账起长期有效；积分仅限在本平台内使用，不可提现、不可转让、不可兑换现金。平台如调整积分规则或有效期，会提前不少于 7 日在本页面或站内公告。",
-          "「替换器」的一键替换免费且不限次数；「AI 精准替换」普通用户（含未登录）每日可免费使用 10 次，超出后每次消耗 1 积分（永久会员与管理员不限次数），平台可调整免费次数与单次所需积分并提前在页面或站内公告。",
+          "「替换器」的「AI 精准替换」普通用户（含未登录）每日可免费使用 10 次，超出后每次消耗 1 积分（永久会员与管理员不限次数），平台可调整免费次数与单次所需积分并提前在页面或站内公告。",
           "同一账号通过「AI 精准替换」产生的积分扣除，除因平台故障未成功返回结果外，不因生成内容不符合预期而退还。",
           "永久订阅：价格以站内「定价」页面展示为准。“永久”指在 LunaSol 平台正常运营期间，一次开通后可解锁全站现有及后续新增模板，不限使用次数、不再另行收费。",
           "订单支付通过支付宝（含一人付收款服务）完成，支付结果以支付宝交易状态及本平台验签后的到账记录为准；未支付订单在支付入口有效期届满后失效，不影响重新下单。",
@@ -4794,7 +4794,7 @@ const LEGAL_PAGES = {
           "账号信息：邮箱地址、昵称与头像（如你主动设置），用于账号登录、邮件通知与个人资料展示。",
           "验证码与登录安全信息：验证码哈希值、发送与校验时间、请求 IP 地址，以及登录密码的加盐哈希值（不可逆，不保存明文密码），用于身份验证、密码校验、频率限制与防刷风控。",
           "使用与交易信息：积分余额、解锁记录、收藏记录、订单号、商品名称、金额、支付状态、支付时间及支付宝交易号。",
-          "替换器产品档案：你在「替换器」中填写的产品名称、品牌、规格、核心卖点等产品信息。未登录状态下这些信息仅保存在你本机浏览器、不会上传；登录后保存到你的账号用于跨设备同步。使用「一键替换」时替换完全在你的浏览器本地完成，所粘贴的提示词不会上传；只有在你主动点击「AI 精准替换」时，提示词与产品字段才会发送至本平台服务器并转交第三方模型服务商处理（见第四条）。",
+          "替换器产品档案：你在「替换器」中填写的产品名称、品牌、规格、核心卖点等产品信息。未登录状态下这些信息仅保存在你本机浏览器、不会上传；登录后保存到你的账号用于跨设备同步。只有在你主动点击「AI 精准替换」时，提示词与产品字段才会发送至本平台服务器并转交第三方模型服务商处理（见第四条）；不点击时提示词不会上传。",
           "投稿信息：你在「上传模板」页提交的模板标题、分类、比例、标签、补充说明、图片、中英文提示词，联系方式，审核状态及积分发放记录。",
           "共创计划信息：你申请加入共创计划时提交的真实姓名、联系邮箱、手机号、微信号、推广渠道、支付宝账号与收款人姓名、收款二维码，以及邀请关系、邀请注册记录、佣金明细、月度结算与打款记录、管理员备注。向推广者展示邀请记录时，我们仅展示被邀请用户的昵称或脱敏邮箱。",
           "兑换码与 AI 使用记录：兑换码兑换所用的账号、时间与类型；AI 精准替换的每日使用次数、匿名用户的网络地址（IP）与积分扣除记录，用于计次、计费与防止滥用。",
@@ -4955,7 +4955,7 @@ const LEGAL_PAGES = {
       {
         h: "八、替换器与 AI 精准替换",
         ps: [
-          "「替换器」提供两种替换方式：「一键替换」在你的浏览器本地按规则替换，免费且不限次数；「AI 精准替换」借助第三方大模型定位并替换品牌、产品信息、规格等字段，普通用户（含未登录）每日可免费使用 10 次，超出后每次消耗 1 积分，永久会员与管理员不限次数，具体以替换器页面展示为准。",
+          "「替换器」提供「AI 精准替换」：借助第三方大模型定位并替换品牌、产品信息、规格等字段，普通用户（含未登录）每日可免费使用 10 次，超出后每次消耗 1 积分，永久会员与管理员不限次数，具体以替换器页面展示为准。",
           "AI 精准替换结果由模型自动生成，可能存在漏改、误替换、格式变化或原图文字排版不一致的情况，请在复制使用前逐项核对，并在你使用的第三方 AI 工具中自行验证效果；因第三方模型服务中断、限流、改版或结果偏差造成的损失，本平台不承担赔偿责任。",
         ],
       },
@@ -5252,7 +5252,7 @@ function legalPage(key) {
   </article>`;
 }
 
-/* ================= 替换器：把产品信息一次存好，任何提示词一键替换 ================= */
+/* ================= 替换器：把产品信息一次存好，任何提示词由 AI 精准替换 ================= */
 const RP_KEY = "lunasol_products_v1";
 const RP_ACTIVE_KEY = "lunasol_products_active";
 // 产品档案字段（也是提示词占位符的识别目标）；「关键词替换」单独作为兜底规则，不参与占位识别
@@ -5891,8 +5891,7 @@ function rpRender() {
           <div class="rp-input-foot">
             <span class="rp-source-line"><span class="rp-source">${r.source ? esc(r.source) : p ? `当前使用产品：${esc(p.name)}` : "先在左侧新建一个产品"}</span><button type="button" class="rp-linkbtn" onclick="rpClear()">清空</button></span>
             <div class="rp-input-acts">
-              <button type="button" class="btn btn-ghost" onclick="rpRun()">${ico("refresh")} 一键替换</button>
-              <button type="button" id="rp-ai-btn" class="btn btn-primary" onclick="rpAiRun()">${ico("sparkle")} AI 精准替换</button>
+              <button type="button" id="rp-ai-btn" class="btn btn-primary btn-wide" onclick="rpAiRun()">${ico("sparkle")} AI 精准替换</button>
             </div>
           </div>
           <p class="rp-ai-hint" id="rp-ai-hint">${rpAiHintHtml()}</p>
@@ -5925,7 +5924,7 @@ function rpResultHtml() {
   const r = rpS();
   if (!r.result) {
     return `<div class="rp-card-head"><h2><span class="rp-step">2</span>替换结果</h2></div>
-      <div class="rp-placeholder">${ico("sparkle")}<p>粘贴提示词后点击「一键替换」，这里会显示替换好的提示词，改动的部分会高亮显示，也可以直接编辑。</p></div>`;
+      <div class="rp-placeholder">${ico("sparkle")}<p>粘贴提示词后点击「AI 精准替换」，这里会显示替换好的提示词，改动的部分会高亮显示，也可以直接编辑。</p></div>`;
   }
   const fieldInputs = r.fields
     .map((f) => {
@@ -6002,39 +6001,11 @@ function rpPaintOutput() {
 function rpOnPromptInput(el) {
   rpS().prompt = el.value;
 }
-function rpRun(silent = false) {
-  const r = rpS();
-  const ta = $("#rp-prompt");
-  if (ta) r.prompt = ta.value;
-  const text = String(r.prompt || "");
-  if (!text.trim()) {
-    if (!silent) toast("请先粘贴提示词", "warn");
-    return;
-  }
-  const p = rpCurrentProduct();
-  if (!p) {
-    if (!silent) toast("先新建一个产品，填好产品信息", "warn");
-    return;
-  }
-  r.autoRun = true;
-  r.overrides = {};
-  r.editing = false;
-  r.aiChanges = [];
-  r.aiSource = "";
-  r.aiModel = "";
-  const scanned = rpScan(text, rpCustomLabels(p));
-  r.tokens = scanned.tokens;
-  r.fields = scanned.fields;
-  r.rules = rpKeyRules(p.fields);
-  r.values = rpValues();
-  r.result = rpApply(r.tokens, r.values, r.rules);
-  rpPaintResult();
-}
 function rpAiHintHtml() {
   const r = rpS();
   const q = r.aiQuota;
   if (!q) return `${ico("sparkle")}<span>AI 精准替换可自动识别并替换提示词里的品牌名、logo 文字与产品信息；每天前 10 次免费，超出后 1 积分/次，使用时提示词与产品信息会交由第三方模型处理（<a href="/privacy">隐私政策</a>）。</span>`;
-  if (q.available === false) return `${ico("alert")}<span>AI 精准替换暂未开启，请先使用免费的一键替换。</span>`;
+  if (q.available === false) return `${ico("alert")}<span>AI 精准替换暂未开启，请稍后再试。</span>`;
   if (q.unlimited) return `${ico("sparkle")}<span>你已享有不限次数的 AI 精准替换。</span>`;
   const limit = Number(q.freeLimit) || 10;
   const price = Number(q.pricePoints) || 1;
@@ -6045,9 +6016,9 @@ function rpAiHintHtml() {
     return `${ico("sparkle")}<span>AI 精准替换：今日免费剩余 <strong>${left}</strong> / ${limit} 次${scope} · ${extra}；AI 处理说明见<a href="/privacy">隐私政策</a>。</span>`;
   }
   if (q.loggedIn) {
-    return `${ico("alert")}<span>今日 ${limit} 次免费 AI 替换已用完：继续使用 <strong>${price} 积分/次</strong>（<a href="/pricing">充值 / 兑换积分</a>）；免费的一键替换仍可用。</span>`;
+    return `${ico("alert")}<span>今日 ${limit} 次免费 AI 替换已用完：继续使用 <strong>${price} 积分/次</strong>（<a href="/pricing">充值 / 兑换积分</a>）。</span>`;
   }
-  return `${ico("alert")}<span>今日 ${limit} 次免费 AI 替换已用完（按本机设备与网络累计，换设备或换网络不会重置额度）：<a href="${esc(loginHref("/replace"))}">登录</a>后可用积分继续（<strong>${price} 积分/次</strong>）；免费的一键替换仍可用。</span>`;
+  return `${ico("alert")}<span>今日 ${limit} 次免费 AI 替换已用完（按本机设备与网络累计，换设备或换网络不会重置额度）：<a href="${esc(loginHref("/replace"))}">登录</a>后可用积分继续（<strong>${price} 积分/次</strong>）。</span>`;
 }
 function rpPaintAiHint() {
   const el = $("#rp-ai-hint");
@@ -6153,9 +6124,7 @@ async function rpAiRun() {
     if (res.quota) r.aiQuota = res.quota;
     rpPaintResult();
     rpPaintAiHint();
-    if (res.source === "fallback") {
-      toast("AI 暂不可用，已用本地规则替换（本次不计次数）", "info");
-    } else if (res.charged) {
+    if (res.charged) {
       toast("AI 精准替换完成，已扣 1 积分", "ok");
       api("/api/me")
         .then((m) => {
@@ -6272,13 +6241,10 @@ function rpPick(id) {
   r.overrides = {};
   rpStoreLocal();
   rpRender();
-  if (r.autoRun && r.prompt) rpRun(true);
 }
-function rpCommit(rerun = true) {
-  const r = rpS();
+function rpCommit() {
   rpStoreLocal();
   rpRender();
-  if (rerun && r.autoRun && r.prompt) rpRun(true);
   rpSyncCloud();
 }
 function rpEditProduct(id) {
@@ -6414,7 +6380,6 @@ async function rpCloudSync() {
   if (currentRoute().head === "replace") {
     rpPaintCloud();
     rpPaintProducts();
-    if (r.autoRun && r.prompt) rpRun(true);
   }
 }
 async function rpLoadTemplatePrompt(id, idx) {
@@ -6431,8 +6396,8 @@ async function rpLoadTemplatePrompt(id, idx) {
     const r = rpS();
     r.prompt = cur.promptZh;
     r.source = `来自「${t.title}」· 提示词 ${Math.min(idx + 1, items.length)}`;
+    r.result = null;
     rpRender();
-    rpRun(true);
   } catch {
     /* 模板不存在或网络异常时保持可手动粘贴 */
   }

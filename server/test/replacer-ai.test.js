@@ -309,29 +309,26 @@ test("积分不足：返回 402 AI_NEED_POINTS 且不调用模型；一人付核
   assert.equal(db.prepare("SELECT paid_used FROM replacer_ai_usage WHERE day = ? AND user_id = ? AND ip = ''").get(day(), u.id).paid_used, 0);
 });
 
-test("模型失败/无有效改动：回退本地规则，不占免费次数也不扣积分", async () => {
+test("模型失败/无有效改动：返回 502 且不占免费次数也不扣积分，恢复后仍是第一次免费名额", async () => {
   const { env, db } = makeEnv();
   const mock = installMock({ deepseek: () => ({ httpError: "Internal Server Error", status: 500 }) });
   const prompt = "品牌logo [LunaSol，思源黑体小字左上角]，规格 500g";
   let r = await aiCall(env, prompt, { ip: "8.8.8.8" });
-  assert.equal(r.status, 200);
-  assert.equal(r.data.source, "fallback");
-  assert.equal(r.data.model, "local");
-  assert.equal(r.data.charged, 0);
-  assert.match(r.data.prompt, /品牌logo \[山野记，思源黑体小字左上角\]/);
-  assert.ok(!r.data.prompt.includes("LunaSol"));
-  assert.ok(r.data.prompt.includes("20袋×10克"));
-  assert.equal(r.data.quota.freeLeft, 10);
+  assert.equal(r.status, 502);
+  assert.match(r.data.error, /AI 精准替换暂时不可用/);
+  assert.equal(r.data.prompt, undefined);
   const usageRow = db.prepare("SELECT free_used FROM replacer_ai_usage WHERE day = ? AND user_id = 0 AND ip = '8.8.8.8'").get(day());
   assert.ok(!usageRow || usageRow.free_used === 0);
   assert.ok(mock.deepseekCalls.length >= 1);
+  const q = await call(env, "GET", "/api/replacer/ai/quota", { ip: "8.8.8.8" });
+  assert.equal(q.data.freeLeft, 10);
 
-  // DeepSeek 返回非 JSON 同样降级
+  // DeepSeek 返回非 JSON 同样 502，不占次数
   installMock({ deepseek: () => "not json at all" });
   r = await aiCall(env, prompt, { ip: "8.8.8.8" });
-  assert.equal(r.status, 200);
-  assert.equal(r.data.source, "fallback");
-  assert.equal(r.data.quota.freeLeft, 10);
+  assert.equal(r.status, 502);
+  const q2 = await call(env, "GET", "/api/replacer/ai/quota", { ip: "8.8.8.8" });
+  assert.equal(q2.data.freeLeft, 10);
 
   // 恢复后：仍是第一次免费名额
   installMock();
@@ -438,17 +435,17 @@ test("匿名设备维度：同一设备换 IP 不再重置免费次数；同一 
   assert.equal(r.data.quota.freeLeft, 8);
 });
 
-test("匿名设备维度：模型失败回退时设备维度与 IP 维度额度都不被占用", async () => {
+test("匿名设备维度：模型失败时设备维度与 IP 维度额度都不被占用", async () => {
   const { env, db } = makeEnv();
   installMock({ deepseek: () => ({ httpError: "Internal Server Error", status: 500 }) });
   const prompt = "品牌logo [LunaSol，思源黑体小字左上角]，规格 500g";
   const dev = "dev-cccccccc";
   for (let i = 0; i < 2; i++) {
     const r = await aiCall(env, prompt, { ip: "10.0.1.1", device: dev });
-    assert.equal(r.status, 200);
-    assert.equal(r.data.source, "fallback");
-    assert.equal(r.data.quota.freeLeft, 10);
+    assert.equal(r.status, 502);
   }
+  const q = await call(env, "GET", "/api/replacer/ai/quota", { ip: "10.0.1.1", device: dev });
+  assert.equal(q.data.freeLeft, 10);
   const devRow = db.prepare("SELECT free_used FROM replacer_ai_device_usage WHERE day = ? AND device = ?").get(day(), dev);
   assert.ok(!devRow || devRow.free_used === 0);
   const ipRow = db.prepare("SELECT free_used FROM replacer_ai_usage WHERE day = ? AND user_id = 0 AND ip = '10.0.1.1'").get(day());
