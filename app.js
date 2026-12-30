@@ -581,8 +581,8 @@ function promoBannerHtml() {
   return `<section class="promo-bar" aria-label="新年福利：注册并关注官方小红书，加客服微信领 100 积分兑换码">
     <span class="promo-tag">${ico("sparkle")} 新年福利</span>
     <div class="promo-copy">
-      <p class="promo-title">注册 LunaSol 并关注官方小红书，加客服微信领 <b>100 积分兑换码</b></p>
-      <p class="promo-sub">活动时间：1月1日 – 2月14日 · 兑换码在「定价」页输入，积分即时到账</p>
+      <p class="promo-title">注册并关注官方小红书，加客服领 <b>100 积分兑换码</b></p>
+      <p class="promo-sub">1月1日 – 2月14日 · 兑换码在「定价」页兑换</p>
     </div>
     <div class="promo-actions">
       <a class="promo-btn promo-btn-ghost" href="${PROMO_XHS_URL}" target="_blank" rel="noopener noreferrer"><img src="/assets/platforms/logo-xiaohongshu.png" alt="" width="16" height="16" loading="lazy" decoding="async">关注小红书</a>

@@ -120,24 +120,24 @@ body.nav-open .menu-btn span:nth-child(3){transform:translateY(-5.8px) rotate(-4
 .notice{background:var(--brand-soft);border:1px solid #ffd8b5;color:#9a3412;padding:11px 16px;border-radius:14px;font-size:14px;font-weight:500;margin:16px 0}
 
 /* 首页活动横条：注册 + 关注小红书，加客服微信领 100 积分兑换码 */
-.promo-bar{position:relative;display:flex;align-items:center;gap:12px 16px;flex-wrap:wrap;margin-top:22px;padding:14px 16px 14px 18px;border-radius:20px;color:#fff;background:linear-gradient(100deg,#ff1f4b 0%,#ff3d36 42%,#ff6a2b 78%,#ff8a3d 100%);box-shadow:0 12px 30px rgba(255,45,70,.16);overflow:hidden;isolation:isolate}
+.promo-bar{position:relative;display:flex;align-items:center;gap:8px 12px;flex-wrap:wrap;margin-top:16px;padding:10px 12px 10px 14px;border-radius:16px;color:#fff;background:linear-gradient(100deg,#ff1f4b 0%,#ff3d36 42%,#ff6a2b 78%,#ff8a3d 100%);box-shadow:0 8px 22px rgba(255,45,70,.14);overflow:hidden;isolation:isolate}
 .promo-bar::before{content:"";position:absolute;inset:0;z-index:-1;background:radial-gradient(360px 150px at 90% -40%,rgba(255,255,255,.3),transparent 70%),radial-gradient(280px 140px at 4% 140%,rgba(255,255,255,.18),transparent 70%)}
-.promo-bar + .hero{margin-top:16px}
-.promo-tag{position:relative;display:inline-flex;align-items:center;gap:5px;flex:0 0 auto;padding:5px 11px;border-radius:999px;background:rgba(255,255,255,.18);border:1px solid rgba(255,255,255,.32);font-size:12px;font-weight:700;letter-spacing:.02em;white-space:nowrap}
-.promo-tag .ico{width:14px;height:14px}
+.promo-bar + .hero{margin-top:12px}
+.promo-tag{position:relative;display:inline-flex;align-items:center;gap:4px;flex:0 0 auto;padding:3px 9px;border-radius:999px;background:rgba(255,255,255,.18);border:1px solid rgba(255,255,255,.32);font-size:11px;font-weight:700;letter-spacing:.02em;white-space:nowrap}
+.promo-tag .ico{width:12px;height:12px}
 .promo-copy{flex:1 1 320px;min-width:0}
-.promo-title{margin:0;font-size:15px;font-weight:600;line-height:1.5;letter-spacing:.01em}
-.promo-title b{display:inline-block;margin-left:2px;padding:1px 8px;border-radius:7px;background:rgba(255,255,255,.2);font-weight:800;white-space:nowrap}
-.promo-sub{margin:2px 0 0;font-size:12px;line-height:1.55;color:rgba(255,255,255,.82)}
+.promo-title{margin:0;font-size:13.5px;font-weight:600;line-height:1.45;letter-spacing:.01em}
+.promo-title b{display:inline-block;margin-left:2px;padding:0 6px;border-radius:6px;background:rgba(255,255,255,.2);font-weight:800;white-space:nowrap}
+.promo-sub{margin:1px 0 0;font-size:11px;line-height:1.5;color:rgba(255,255,255,.82)}
 .promo-actions{display:flex;align-items:center;gap:8px;flex:0 0 auto;margin-left:auto}
-.promo-btn{display:inline-flex;align-items:center;justify-content:center;gap:6px;height:38px;padding:0 15px;border-radius:999px;border:1px solid transparent;font-size:13.5px;font-weight:700;line-height:1;white-space:nowrap;transition:transform .16s,background .16s,box-shadow .16s;cursor:pointer}
+.promo-btn{display:inline-flex;align-items:center;justify-content:center;gap:5px;height:32px;padding:0 12px;border-radius:999px;border:1px solid transparent;font-size:12.5px;font-weight:700;line-height:1;white-space:nowrap;transition:transform .16s,background .16s,box-shadow .16s;cursor:pointer}
 .promo-btn:hover{transform:translateY(-1px)}
-.promo-btn img{width:16px;height:16px;border-radius:4px;display:block;flex:0 0 auto}
+.promo-btn img{width:14px;height:14px;border-radius:4px;display:block;flex:0 0 auto}
 .promo-btn-ghost{background:rgba(255,255,255,.14);border-color:rgba(255,255,255,.4);color:#fff}
 .promo-btn-ghost:hover{background:rgba(255,255,255,.25)}
 .promo-btn-solid{background:#fff;color:#d81e3f;box-shadow:0 6px 16px rgba(120,10,20,.18)}
 .promo-btn-solid:hover{box-shadow:0 8px 20px rgba(120,10,20,.26)}
-.promo-btn-solid .ico{width:15px;height:15px}
+.promo-btn-solid .ico{width:13px;height:13px}
 
 /* 客服二维码弹窗 */
 .promo-modal{position:fixed;inset:0;z-index:95;display:flex;align-items:center;justify-content:center;padding:20px;background:rgba(11,13,18,.52);backdrop-filter:blur(4px);-webkit-backdrop-filter:blur(4px);overflow-y:auto}
@@ -1006,13 +1006,13 @@ tbody tr:hover td{background:#fcfcfd}
   .toast{bottom:calc(20px + env(safe-area-inset-bottom,0px));padding:10px 16px;font-size:13px}
 }
 @media(max-width:760px){
-  .promo-bar{padding:13px 14px 14px 16px;gap:10px 12px;border-radius:18px}
+  .promo-bar{padding:11px 12px 12px 14px;gap:8px 10px;border-radius:15px}
   .promo-tag{display:none}
   .promo-copy{flex:1 1 100%}
-  .promo-title{font-size:14px;line-height:1.55}
-  .promo-sub{font-size:11.5px;margin-top:3px}
+  .promo-title{font-size:13px;line-height:1.5}
+  .promo-sub{font-size:11px;margin-top:2px}
   .promo-actions{width:100%;margin-left:0;display:grid;grid-template-columns:1fr 1fr;gap:8px}
-  .promo-btn{width:100%;height:38px;padding:0 10px;font-size:13px}
+  .promo-btn{width:100%;height:34px;padding:0 8px;font-size:12.5px}
   .promo-bar + .hero{margin-top:12px}
   .kf-card{padding:24px 18px 18px;border-radius:22px}
   .kf-card h3{font-size:19px}
