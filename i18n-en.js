@@ -459,7 +459,6 @@ window.LS_I18N_EN = {
   "解锁这条提示词后，就能一键带入替换": "Unlock this prompt to auto-fill it here",
   "AI 精准替换暂未开启，请先使用免费的一键替换。": "AI Smart Replace is not available yet. Please use the free One-click Replace.",
   "你已享有不限次数的 AI 精准替换。": "You have unlimited AI Smart Replace.",
-  "AI 精准替换：今日免费剩余": "AI Smart Replace: free uses left today",
   "今日 5 次免费 AI 替换已用完：": "You've used all 5 free AI replacements today: ",
   "后可用积分继续（": " to continue with credits (",
   "）；免费的一键替换仍可用。": "). Free One-click Replace is still available.",
@@ -565,6 +564,9 @@ window.LS_I18N_EN_RULES = [
   [/^设计师 AI 工作台 · (\d+) 个创作场景$/, "AI Design Workbench for Designers · $1 Creative Scenarios"],
   [/^覆盖 (\d+) 个高频设计场景，快速定位所需提示词$/, "Covers $1 high-frequency design scenarios to help you find the right prompts fast"],
   [/^积分不足，还差 (\d+) 积分，请先购买积分包$/, "Not enough credits — you need $1 more. Please buy a credit pack first."],
+  [/^AI 精准替换：今日免费剩余$/, "AI Smart Replace: free uses left today "],
+  [/^（按本机设备与当前网络累计，换设备或换网络不会重置）$/, " (counted per device + network — switching device or network won't reset it)"],
+  [/^今日 (\d+) 次免费 AI 替换已用完（按本机设备与网络累计，换设备或换网络不会重置）：$/, "You've used all $1 free AI replacements today (counted per device + network — switching device or network won't reset it): "],
   [/^比例 (\S+) · 尺寸 (\S+) · 文字 (\S+) · 平台合规要求已写入提示词$/, function (m, a, b, c) {
     var mm = { "英文（English）": "English", "简体中文": "Simplified Chinese" };
     return "Aspect ratio " + a + " · Size " + b + " · Text language " + (mm[c] || c) + " · Platform rules added to prompt";

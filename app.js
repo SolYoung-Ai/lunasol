@@ -191,6 +191,7 @@ async function api(path, opts = {}) {
   const isForm = typeof FormData !== "undefined" && opts.body instanceof FormData;
   if (opts.body !== undefined && !isForm) headers["Content-Type"] = "application/json";
   if (state.token) headers.Authorization = "Bearer " + state.token;
+  if (opts.headers && typeof opts.headers === "object") Object.assign(headers, opts.headers);
   let res;
   let timer = null;
   const ctrl = typeof AbortController !== "undefined" && opts.timeoutMs ? new AbortController() : null;
@@ -5320,6 +5321,7 @@ function rpS() {
       autoRun: false,
       cloud: "",
       aiQuota: null,
+      aiDeviceSig: null,
       aiLoading: false,
       aiChanges: [],
       aiSource: "",
@@ -5330,6 +5332,32 @@ function rpS() {
 }
 function rpNewId() {
   return "p_" + Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
+}
+// 未登录 AI 替换设备指纹：首次随机生成并长期保存在本机（仅用于同一设备跨 IP 合并免费次数，不含任何个人信息）
+const LS_DEVICE_KEY = "lunasol_device_id_v1";
+let rpDeviceMemo = "";
+function lsDeviceId() {
+  if (rpDeviceMemo) return rpDeviceMemo;
+  let id = "";
+  try {
+    id = localStorage.getItem(LS_DEVICE_KEY) || "";
+  } catch {
+    id = "";
+  }
+  if (!/^[a-z0-9_-]{8,64}$/.test(id)) {
+    const rnd =
+      typeof crypto !== "undefined" && crypto.getRandomValues
+        ? Array.from(crypto.getRandomValues(new Uint8Array(12)), (b) => b.toString(16).padStart(2, "0")).join("")
+        : Date.now().toString(36) + Math.random().toString(36).slice(2, 14);
+    id = "d_" + rnd;
+    try {
+      localStorage.setItem(LS_DEVICE_KEY, id);
+    } catch {
+      /* 隐私模式下无法持久化：退化为本次会话内有效 */
+    }
+  }
+  rpDeviceMemo = id;
+  return id;
 }
 function rpCleanProduct(p) {
   const fields = {};
@@ -6013,22 +6041,45 @@ function rpAiHintHtml() {
   const left = Math.max(0, Number(q.freeLeft) || 0);
   if (left > 0) {
     const extra = q.loggedIn ? `超出后 ${price} 积分/次` : `登录后超出部分 ${price} 积分/次`;
-    return `${ico("sparkle")}<span>AI 精准替换：今日免费剩余 <strong>${left}</strong> / ${limit} 次 · ${extra}；AI 处理说明见<a href="/privacy">隐私政策</a>。</span>`;
+    const scope = q.loggedIn ? "" : "（按本机设备与当前网络累计，换设备或换网络不会重置）";
+    return `${ico("sparkle")}<span>AI 精准替换：今日免费剩余 <strong>${left}</strong> / ${limit} 次${scope} · ${extra}；AI 处理说明见<a href="/privacy">隐私政策</a>。</span>`;
   }
   if (q.loggedIn) {
     return `${ico("alert")}<span>今日 ${limit} 次免费 AI 替换已用完：继续使用 <strong>${price} 积分/次</strong>（<a href="/pricing">充值 / 兑换积分</a>）；免费的一键替换仍可用。</span>`;
   }
-  return `${ico("alert")}<span>今日 ${limit} 次免费 AI 替换已用完：<a href="${esc(loginHref("/replace"))}">登录</a>后可用积分继续（<strong>${price} 积分/次</strong>）；免费的一键替换仍可用。</span>`;
+  return `${ico("alert")}<span>今日 ${limit} 次免费 AI 替换已用完（按本机设备与网络累计，换设备或换网络不会重置额度）：<a href="${esc(loginHref("/replace"))}">登录</a>后可用积分继续（<strong>${price} 积分/次</strong>）；免费的一键替换仍可用。</span>`;
 }
 function rpPaintAiHint() {
   const el = $("#rp-ai-hint");
   if (el) el.innerHTML = rpAiHintHtml();
 }
+// 未登录时把设备指纹的写入放进替换器初始化，避免用户还没点 AI 就缺设备头
+function rpEnsureDevice() {
+  if (!state.token) lsDeviceId();
+}
+// 北京时间自然日（与后端 replacerAiDay 保持一致），用于设备签名缓存
+function rpBjDay() {
+  return new Date(Date.now() + 8 * 3600 * 1000).toISOString().slice(0, 10);
+}
+function rpAiHeaders(includeSig) {
+  // 登录后额度按账号统计，不再发送设备头
+  if (state.token) return {};
+  try {
+    const out = { "X-LS-Device": lsDeviceId() };
+    const ds = rpS().aiDeviceSig;
+    if (includeSig && ds && ds.sig && ds.day === rpBjDay()) out["X-LS-Device-Sig"] = ds.sig;
+    return out;
+  } catch {
+    return {};
+  }
+}
 async function rpLoadQuota() {
   try {
-    const q = await api("/api/replacer/ai/quota");
+    const q = await api("/api/replacer/ai/quota", { headers: rpAiHeaders() });
     if (!q || typeof q !== "object") return;
     rpS().aiQuota = q;
+    if (q.deviceSig) rpS().aiDeviceSig = { sig: String(q.deviceSig), day: rpBjDay() };
+    else rpS().aiDeviceSig = null;
     rpPaintAiHint();
   } catch {
     /* 额度接口失败不阻塞替换器 */
@@ -6077,9 +6128,14 @@ async function rpAiRun() {
     btn.innerHTML = `<span class="spinner spinner-btn"></span> AI 替换中…`;
   }
   try {
+    // 未登录时先确保拿到当天的设备签名（从 quota 接口下发），再发起 AI 替换，确保设备维度额度生效
+    if (!state.token && !(rpS().aiDeviceSig && rpS().aiDeviceSig.day === rpBjDay())) {
+      await rpLoadQuota().catch(() => {});
+    }
     const res = await api("/api/replacer/ai", {
       method: "POST",
       body: { prompt: text, product: { name: p.name, fields: p.fields || {} } },
+      headers: rpAiHeaders(true),
       timeoutMs: 65000,
     });
     r.aiLoading = false;
@@ -6393,6 +6449,7 @@ async function replacePage(q) {
   r.rules = [];
   r.source = "";
   const tplId = q && q.get("tpl");
+  rpEnsureDevice();
   rpRender();
   if (tplId) rpLoadTemplatePrompt(tplId, Number((q && q.get("i")) || 0));
   if (state.user && state.token) rpCloudSync();

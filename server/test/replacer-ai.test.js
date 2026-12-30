@@ -6,7 +6,7 @@ import { DatabaseSync } from "node:sqlite";
 import { readFileSync, readdirSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { createHash } from "node:crypto";
+import { createHash, createHmac } from "node:crypto";
 import { handleRequest } from "../src/app.js";
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
@@ -97,10 +97,15 @@ const day = () => new Date(Date.now() + 8 * 3600 * 1000).toISOString().slice(0, 
 
 const okProduct = { name: "红润底气茶", fields: { 产品名: "红润底气茶", 品牌: "山野记", 规格: "20袋×10克" } };
 
-async function call(env, method, pathname, { token, body, ip = "1.2.3.4" } = {}) {
+async function call(env, method, pathname, { token, body, ip = "1.2.3.4", device, deviceSig } = {}) {
   const headers = { "CF-Connecting-IP": ip };
   if (body !== undefined) headers["Content-Type"] = "application/json";
   if (token) headers.Authorization = "Bearer " + token;
+  if (device) {
+    headers["X-LS-Device"] = device;
+    const sig = deviceSig !== undefined ? deviceSig : createHmac("sha256", String(env.AUTH_SECRET || "")).update(day() + ":" + device).digest("hex");
+    if (sig) headers["X-LS-Device-Sig"] = sig;
+  }
   const res = await handleRequest(
     new Request("https://api.test" + pathname, { method, headers, body: body === undefined ? undefined : JSON.stringify(body) }),
     env,
@@ -388,4 +393,117 @@ test("参数校验、未配置模型 503 与全站每日上限 429", async () =>
   const r3 = await aiCall(limited.env, "品牌logo [LunaSol，小字]", { ip: "10.0.0.3" });
   assert.equal(r3.status, 429);
   assert.match(r3.data.error, /额度已用完/);
+});
+
+
+test("匿名设备维度：同一设备换 IP 不再重置免费次数；同一 IP 换设备仍受限；新设备+新 IP 可用", async () => {
+  const { env, db } = makeEnv();
+  const mock = installMock();
+  const prompt = "品牌logo [LunaSol，小字]";
+  const devA = "dev-aaaaaaaa";
+  const devB = "dev-bbbbbbbb";
+  // 设备 A 在 IP1 用完 10 次
+  for (let i = 0; i < 10; i++) {
+    const r = await aiCall(env, prompt, { ip: "10.0.0.1", device: devA });
+    assert.equal(r.status, 200);
+    assert.equal(r.data.channel, "free");
+  }
+  assert.equal(db.prepare("SELECT free_used FROM replacer_ai_device_usage WHERE day = ? AND device = ?").get(day(), devA).free_used, 10);
+  // 设备 A 换到 IP2：设备维度已满 → 402，且不调用模型；IP2 维度不多计
+  const callsBefore = mock.deepseekCalls.length;
+  let r = await aiCall(env, prompt, { ip: "10.0.0.2", device: devA });
+  assert.equal(r.status, 402);
+  assert.equal(r.data.code, "AI_FREE_LIMIT_LOGIN");
+  assert.equal(mock.deepseekCalls.length, callsBefore);
+  const ip2Row = db.prepare("SELECT free_used FROM replacer_ai_usage WHERE day = ? AND user_id = 0 AND ip = '10.0.0.2'").get(day());
+  assert.ok(!ip2Row || ip2Row.free_used === 0);
+  const quota = await call(env, "GET", "/api/replacer/ai/quota", { ip: "10.0.0.2", device: devA });
+  assert.equal(quota.data.freeLeft, 0);
+  assert.equal(quota.data.freeUsed, 10);
+
+  // 设备 B 使用同一 IP1：IP 维度已满 → 402
+  r = await aiCall(env, prompt, { ip: "10.0.0.1", device: devB });
+  assert.equal(r.status, 402);
+  assert.equal(r.data.code, "AI_FREE_LIMIT_LOGIN");
+  assert.equal(db.prepare("SELECT free_used FROM replacer_ai_device_usage WHERE day = ? AND device = ?").get(day(), devB), undefined);
+
+  // 新设备 + 新 IP：仍可正常用免费额度
+  r = await aiCall(env, prompt, { ip: "10.0.0.3", device: devB });
+  assert.equal(r.status, 200);
+  assert.equal(r.data.channel, "free");
+  assert.equal(r.data.quota.freeLeft, 9);
+  // 未带设备头的未登录请求（如脚本）：仍按 IP 计数
+  r = await aiCall(env, prompt, { ip: "10.0.0.3" });
+  assert.equal(r.status, 200);
+  assert.equal(r.data.quota.freeLeft, 8);
+});
+
+test("匿名设备维度：模型失败回退时设备维度与 IP 维度额度都不被占用", async () => {
+  const { env, db } = makeEnv();
+  installMock({ deepseek: () => ({ httpError: "Internal Server Error", status: 500 }) });
+  const prompt = "品牌logo [LunaSol，思源黑体小字左上角]，规格 500g";
+  const dev = "dev-cccccccc";
+  for (let i = 0; i < 2; i++) {
+    const r = await aiCall(env, prompt, { ip: "10.0.1.1", device: dev });
+    assert.equal(r.status, 200);
+    assert.equal(r.data.source, "fallback");
+    assert.equal(r.data.quota.freeLeft, 10);
+  }
+  const devRow = db.prepare("SELECT free_used FROM replacer_ai_device_usage WHERE day = ? AND device = ?").get(day(), dev);
+  assert.ok(!devRow || devRow.free_used === 0);
+  const ipRow = db.prepare("SELECT free_used FROM replacer_ai_usage WHERE day = ? AND user_id = 0 AND ip = '10.0.1.1'").get(day());
+  assert.ok(!ipRow || ipRow.free_used === 0);
+});
+
+test("登录用户免费额度只按账号统计，不占用设备维度", async () => {
+  const { env, db } = makeEnv();
+  installMock();
+  const u = seedUser(env, { email: "devt@test.local", points: 0 });
+  const r = await aiCall(env, "品牌logo [LunaSol，小字]", { token: u.token, ip: "10.9.9.9", device: "dev-dddddddd" });
+  assert.equal(r.status, 200);
+  assert.equal(r.data.channel, "free");
+  assert.equal(db.prepare("SELECT COUNT(*) AS n FROM replacer_ai_device_usage").get().n, 0);
+});
+
+
+test("设备头签名校验：伪造/过期签名的设备头被忽略（只按 IP 计数），未登录配额接口下发当天 deviceSig", async () => {
+  const { env, db } = makeEnv();
+  installMock();
+  // 匿名 quota：带设备头时返回 deviceSig，且签名与当天 HMAC 一致
+  const q = await call(env, "GET", "/api/replacer/ai/quota", { ip: "10.2.0.1", device: "dev-eeeeeeee" });
+  assert.equal(q.status, 200);
+  assert.equal(q.data.freeLeft, 10);
+  const expectSig = createHmac("sha256", String(env.AUTH_SECRET)).update(day() + ":dev-eeeeeeee").digest("hex");
+  assert.equal(q.data.deviceSig, expectSig);
+
+  // 伪造签名（随便填一个）：设备头被忽略，只按 IP 计数；设备维度不写入
+  for (let i = 0; i < 10; i++) {
+    const r = await aiCall(env, "品牌logo [LunaSol，小字]", { ip: "10.2.0.2", device: "dev-ffffffff", deviceSig: "deadbeef" });
+    assert.equal(r.status, 200);
+    assert.equal(r.data.channel, "free");
+  }
+  assert.equal(db.prepare("SELECT COUNT(*) AS n FROM replacer_ai_device_usage").get().n, 0);
+  // 第 11 次同一 IP 被拦（伪造设备头没有让它获得新的 10 次）
+  const r11 = await aiCall(env, "品牌logo [LunaSol，小字]", { ip: "10.2.0.2", device: "dev-ffffffff", deviceSig: "deadbeef" });
+  assert.equal(r11.status, 402);
+  assert.equal(r11.data.code, "AI_FREE_LIMIT_LOGIN");
+  // 正确签名（客户端从 quota 拿到的 deviceSig）+ 新 IP：设备维度计数生效，10 次后换 IP 仍被拦
+  const dev = "dev-gggggggg";
+  const sig = createHmac("sha256", String(env.AUTH_SECRET)).update(day() + ":" + dev).digest("hex");
+  for (let i = 0; i < 10; i++) {
+    const r = await aiCall(env, "品牌logo [LunaSol，小字]", { ip: "10.2.1.1", device: dev, deviceSig: sig });
+    assert.equal(r.status, 200);
+  }
+  const blocked = await aiCall(env, "品牌logo [LunaSol，小字]", { ip: "10.2.1.2", device: dev, deviceSig: sig });
+  assert.equal(blocked.status, 402);
+  assert.equal(blocked.data.code, "AI_FREE_LIMIT_LOGIN");
+  // 换到 IP3 但带过期日签名：设备头无效 → 只按 IP3 计数（获得 1 次），不会绕过
+  const staleSig = createHmac("sha256", String(env.AUTH_SECRET)).update("2000-01-01:" + dev).digest("hex");
+  const stale = await aiCall(env, "品牌logo [LunaSol，小字]", { ip: "10.2.1.3", device: dev, deviceSig: staleSig });
+  assert.equal(stale.status, 200);
+  assert.equal(stale.data.quota.freeLeft, 9);
+  // 登录用户 quota 不下发 deviceSig
+  const u = seedUser(env, { email: "sig@test.local" });
+  const ql = await call(env, "GET", "/api/replacer/ai/quota", { token: u.token, device: dev });
+  assert.equal(ql.data.deviceSig, undefined);
 });

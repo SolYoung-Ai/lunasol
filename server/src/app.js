@@ -1243,6 +1243,7 @@ const REPLACER_AI_GLOBAL_LIMIT_DEFAULT = 800; // 全站每日 AI 调用总上限
 const DEEPSEEK_API_URL = "https://api.deepseek.com/chat/completions";
 // 未配置 DeepSeek 或调用失败时的 Workers AI 备用模型
 const REPLACER_AI_MODELS = ["@cf/openai/gpt-oss-20b", "@cf/qwen/qwen3.8-27b"];
+const CLIENT_DEVICE_HEADER = "X-LS-Device"; // 未登录替换器匿名设备指纹（前端随机 ID，用于防止换 IP 重置免费次数）
 
 function normalizeReplacerProduct(raw) {
   const name = String((raw && raw.name) || "").replace(/[\u0000-\u001f]/g, " ").trim().slice(0, 60);
@@ -1318,6 +1319,35 @@ function parseAiJson(raw) {
   }
 }
 
+// 未登录免费额度：同一设备（浏览器指纹）+ 同一 IP 双向计数，取其中已用更多的一项
+// 正常未登录用户既不会在同一 IP 上换设备刷新，也不会在同一设备上换 IP 刷新（切网络/代理/移动数据）
+async function clientDeviceId(request, env) {
+  const raw = String(request.headers.get(CLIENT_DEVICE_HEADER) || "").trim().toLowerCase();
+  // 仅接受前端生成的随机 ID（8–64 位字母数字/连字符）；缺失或非法时按无设备处理（只按 IP 计数）
+  if (!/^[a-z0-9_-]{8,64}$/.test(raw)) return "";
+  // 签名校验（X-LS-Device-Sig = HMAC(env.AUTH_SECRET, day + ":" + 设备ID)）：防止脚本伪造随机设备头绕过免费次数
+  // 旧客户端不带签名时仍兼容（只按 IP 计数）
+  const secret = env && env.AUTH_SECRET ? String(env.AUTH_SECRET) : "";
+  const sig = String(request.headers.get("X-LS-Device-Sig") || "").trim().toLowerCase();
+  if (!sig) return "";
+  if (!secret) return "";
+  try {
+    const expect = await hmacSha256Hex(secret, replacerAiDay() + ":" + raw);
+    return safeEqual(expect, sig) ? raw : "";
+  } catch {
+    return "";
+  }
+}
+// 设备头签名由服务端下发：这里用与前端一致的 HMAC 方案（前端从 /api/replacer/ai/quota 的 deviceSig 获得）
+async function signDeviceId(env, device) {
+  const secret = env && env.AUTH_SECRET ? String(env.AUTH_SECRET) : "";
+  if (!secret) return "";
+  try {
+    return await hmacSha256Hex(secret, replacerAiDay() + ":" + device);
+  } catch {
+    return "";
+  }
+}
 // 未登录按 IP、登录按账号统计；永久会员与管理员不限次数
 function replacerAiDay() {
   return new Date(Date.now() + 8 * 3600 * 1000).toISOString().slice(0, 10);
@@ -1331,6 +1361,13 @@ async function replacerAiUsageRow(env, day, userId, ip) {
     .bind(day, userId, ip)
     .first();
   return { freeUsed: Number((row && row.free_used) || 0), paidUsed: Number((row && row.paid_used) || 0) };
+}
+async function replacerAiDeviceFreeUsed(env, day, device) {
+  if (!device) return 0;
+  const row = await env.DB.prepare("SELECT free_used FROM replacer_ai_device_usage WHERE day = ? AND device = ?")
+    .bind(day, device)
+    .first();
+  return Number((row && row.free_used) || 0);
 }
 async function replacerAiQuotaPayload(env, ctx) {
   const base = {
@@ -1347,10 +1384,12 @@ async function replacerAiQuotaPayload(env, ctx) {
   }
   if (ctx.unlimited) return { ...base, freeUsed: 0, freeLeft: REPLACER_AI_FREE_DAILY, paidUsed: 0, localPoints };
   const used = await replacerAiUsageRow(env, ctx.day, ctx.userId, ctx.ip);
+  const deviceUsed = ctx.user ? 0 : await replacerAiDeviceFreeUsed(env, ctx.day, ctx.device || "");
+  const freeUsed = Math.max(used.freeUsed, deviceUsed);
   return {
     ...base,
-    freeUsed: used.freeUsed,
-    freeLeft: Math.max(0, REPLACER_AI_FREE_DAILY - used.freeUsed),
+    freeUsed,
+    freeLeft: Math.max(0, REPLACER_AI_FREE_DAILY - freeUsed),
     paidUsed: used.paidUsed,
     localPoints,
   };
@@ -1360,14 +1399,23 @@ export async function replacerAiQuota(request, env) {
   const auth = await authenticate(request, env);
   const user = auth ? auth.user : null;
   const unlimited = !!(user && (user.forever || isAdminEmail(env, user.email)));
+  const rawDevice = user ? "" : String(request.headers.get(CLIENT_DEVICE_HEADER) || "").trim().toLowerCase();
+  const device = user ? "" : await clientDeviceId(request, env);
   const ctx = {
     user,
     unlimited,
     day: replacerAiDay(),
     userId: user ? user.id : 0,
     ip: user ? "" : String(request.headers.get("CF-Connecting-IP") || "unknown").slice(0, 64),
+    device,
   };
-  return await replacerAiQuotaPayload(env, ctx);
+  const payload = await replacerAiQuotaPayload(env, ctx);
+  // 未登录时下发当天的设备签名：前端带 X-LS-Device + X-LS-Device-Sig，服务端据此按设备维度计数
+  if (!user && /^[a-z0-9_-]{8,64}$/.test(rawDevice)) {
+    const sig = await signDeviceId(env, rawDevice);
+    if (sig) payload.deviceSig = sig;
+  }
+  return payload;
 }
 // 可用积分：站内积分（投稿 / 兑换码） + 一人付管理的积分余额
 async function replacerAiBalance(env, userId) {
@@ -1557,7 +1605,8 @@ export async function handleReplacerAi(request, env) {
   const day = replacerAiDay();
   const userId = user ? user.id : 0;
   const ip = user ? "" : String(request.headers.get("CF-Connecting-IP") || "unknown").slice(0, 64);
-  const quotaCtx = { user, unlimited, day, userId, ip };
+  const device = user ? "" : await clientDeviceId(request, env);
+  const quotaCtx = { user, unlimited, day, userId, ip, device };
 
   // 全站每日总额度保护（防止匿名刷量或密钥被滥用）
   if (!unlimited) {
@@ -1570,6 +1619,7 @@ export async function handleReplacerAi(request, env) {
 
   let mode = "unlimited";
   let freeReserved = false;
+  let deviceReserved = false;
   if (!unlimited) {
     // 1) 尝试占用一次免费额度（原子条件更新，避免并发超用）
     const now = Date.now();
@@ -1584,7 +1634,38 @@ export async function handleReplacerAi(request, env) {
       .bind(now, day, userId, ip, REPLACER_AI_FREE_DAILY)
       .run();
     const changed = upd && upd.meta ? Number(upd.meta.changes || 0) : 0;
-    if (changed > 0) {
+    // 同一 IP 的免费次数已用完（常见于换设备/换浏览器）
+    let ipFreeExhausted = changed <= 0;
+    if (!ipFreeExhausted && !user && device) {
+      // 同一设备（换 IP 场景）：原子占用设备维度免费次数，已用完则回滚 IP 占用
+      await env.DB.prepare(
+        "INSERT INTO replacer_ai_device_usage (day, device, free_used, last_ip, updated_at) VALUES (?, ?, 0, ?, ?) ON CONFLICT(day, device) DO NOTHING",
+      )
+        .bind(day, device, ip, now)
+        .run();
+      const dup = await env.DB.prepare(
+        "UPDATE replacer_ai_device_usage SET free_used = free_used + 1, last_ip = ?, updated_at = ? WHERE day = ? AND device = ? AND free_used < ?",
+      )
+        .bind(ip, now, day, device, REPLACER_AI_FREE_DAILY)
+        .run();
+      const dChanged = dup && dup.meta ? Number(dup.meta.changes || 0) : 0;
+      if (dChanged > 0) {
+        deviceReserved = true;
+      } else {
+        ipFreeExhausted = true;
+        // 回滚刚才 IP 维度的占用（设备维度已满，本次不得计费给匿名用户）
+        try {
+          await env.DB.prepare(
+            "UPDATE replacer_ai_usage SET free_used = CASE WHEN free_used > 0 THEN free_used - 1 ELSE 0 END, updated_at = ? WHERE day = ? AND user_id = ? AND ip = ?",
+          )
+            .bind(Date.now(), day, 0, ip)
+            .run();
+        } catch {
+          /* 回滚失败：仅多耗一次 IP 维度免费额度，不影响用户 */
+        }
+      }
+    }
+    if (!ipFreeExhausted) {
       mode = "free";
       freeReserved = true;
     } else {
@@ -1609,15 +1690,27 @@ export async function handleReplacerAi(request, env) {
   }
 
   const rollbackFree = async () => {
-    if (!freeReserved) return;
-    try {
-      await env.DB.prepare(
-        "UPDATE replacer_ai_usage SET free_used = CASE WHEN free_used > 0 THEN free_used - 1 ELSE 0 END, updated_at = ? WHERE day = ? AND user_id = ? AND ip = ?",
-      )
-        .bind(Date.now(), day, userId, ip)
-        .run();
-    } catch {
-      /* 回滚失败：仅损失一次免费额度，不影响用户 */
+    if (freeReserved) {
+      try {
+        await env.DB.prepare(
+          "UPDATE replacer_ai_usage SET free_used = CASE WHEN free_used > 0 THEN free_used - 1 ELSE 0 END, updated_at = ? WHERE day = ? AND user_id = ? AND ip = ?",
+        )
+          .bind(Date.now(), day, userId, ip)
+          .run();
+      } catch {
+        /* 回滚失败：仅损失一次免费额度，不影响用户 */
+      }
+    }
+    if (deviceReserved) {
+      try {
+        await env.DB.prepare(
+          "UPDATE replacer_ai_device_usage SET free_used = CASE WHEN free_used > 0 THEN free_used - 1 ELSE 0 END, updated_at = ? WHERE day = ? AND device = ?",
+        )
+          .bind(Date.now(), day, device)
+          .run();
+      } catch {
+        /* 回滚失败：仅损失一次设备维度免费额度，不影响用户 */
+      }
     }
   };
 
