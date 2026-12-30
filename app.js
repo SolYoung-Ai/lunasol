@@ -577,8 +577,8 @@ function promoActive() {
 }
 function promoBannerHtml() {
   if (!promoActive()) return "";
-  return `<section class="promo-bar" aria-label="限时活动：注册并关注官方小红书，加客服微信领 100 积分兑换码">
-    <span class="promo-tag">${ico("sparkle")} 限时福利</span>
+  return `<section class="promo-bar" aria-label="新年福利：注册并关注官方小红书，加客服微信领 100 积分兑换码">
+    <span class="promo-tag">${ico("sparkle")} 新年福利</span>
     <div class="promo-copy">
       <p class="promo-title">注册 LunaSol 并关注官方小红书，加客服微信领 <b>100 积分兑换码</b></p>
       <p class="promo-sub">活动时间：1月1日 – 2月14日 · 兑换码在「定价」页输入，积分即时到账</p>
@@ -598,7 +598,7 @@ function openKfModal() {
     `<div class="promo-modal" id="promo-kf-modal" role="presentation" onclick="if(event.target===this)kfCloseModal()">
       <div class="kf-card" role="dialog" aria-modal="true" aria-label="添加官方客服微信领取 100 积分兑换码" tabindex="-1" onkeydown="if(event.key==='Escape')kfCloseModal()">
         <button type="button" class="kf-close" aria-label="关闭" onclick="kfCloseModal()">${ico("close")}</button>
-        <span class="kf-badge">${ico("sparkle")} 限时福利 · 1.1 – 2.14</span>
+        <span class="kf-badge">${ico("sparkle")} 新年福利 · 1.1 – 2.14</span>
         <h3>添加官方客服微信</h3>
         <p class="kf-lead">扫码添加客服，领取 <b>100 积分兑换码</b></p>
         <div class="kf-qr-box"><img class="kf-qr" src="${PROMO_KF_QR}" alt="LunaSol 官方客服微信二维码" width="531" height="531" decoding="async"></div>
