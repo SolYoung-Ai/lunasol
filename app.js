@@ -602,12 +602,23 @@ function openKfModal() {
         <span class="kf-badge">${ico("sparkle")} 新年福利 · 1.1 – 2.14</span>
         <h3>添加官方客服微信</h3>
         <p class="kf-lead">扫码添加客服，领取 <b>100 积分兑换码</b></p>
-        <div class="kf-qr-box"><img class="kf-qr" src="${PROMO_KF_QR}" alt="LunaSol 官方客服微信二维码" width="531" height="531" decoding="async"></div>
+        <div class="kf-qr-box"><img class="kf-qr" src="${PROMO_KF_QR}" alt="LunaSol 官方客服微信二维码" width="656" height="656" decoding="async"></div>
         <p class="kf-qr-tip">打开微信「扫一扫」添加官方客服</p>
+        <div class="kf-source" aria-label="添加好友时备注从哪里认识 LunaSol">
+          <p class="kf-source-title">添加时备注从哪里认识 LunaSol：</p>
+          <div class="kf-source-chips" role="group" aria-label="选择来源">
+            <button type="button" class="kf-chip" data-src="小红书" aria-pressed="false" onclick="kfPickSource(this)">小红书</button>
+            <button type="button" class="kf-chip" data-src="抖音" aria-pressed="false" onclick="kfPickSource(this)">抖音</button>
+            <button type="button" class="kf-chip" data-src="SolHub" aria-pressed="false" onclick="kfPickSource(this)">SolHub</button>
+            <button type="button" class="kf-chip" data-src="X" aria-pressed="false" onclick="kfPickSource(this)">X</button>
+            <button type="button" class="kf-chip" data-src="其他" aria-pressed="false" onclick="kfPickSource(this)">其他</button>
+          </div>
+          <p class="kf-source-tip">示例：<b>小红书 + 你的昵称</b></p>
+        </div>
         <ol class="kf-steps">
           <li><b>1</b><span>活动期间注册 LunaSol 账号</span></li>
           <li><b>2</b><span>关注 LunaSol 官方小红书</span></li>
-          <li><b>3</b><span>扫码添加官方客服微信，领取 100 积分兑换码</span></li>
+          <li><b>3</b><span>扫码添加客服，备注来源后领取 100 积分兑换码</span></li>
         </ol>
         <div class="kf-actions">
           <a class="btn btn-ghost" href="${PROMO_XHS_URL}" target="_blank" rel="noopener noreferrer"><img src="/assets/platforms/logo-xiaohongshu.png" alt="" width="16" height="16" loading="lazy" decoding="async">关注小红书</a>
@@ -625,6 +636,20 @@ function kfCloseModal() {
   const el = $("#promo-kf-modal");
   if (el) el.remove();
   document.body.style.overflow = "";
+}
+// 选择来源：选中后把「来源 + 你的昵称」写入示例，提醒用户在微信好友验证里备注来源
+function kfPickSource(btn) {
+  if (!btn) return;
+  const box = btn.closest(".kf-source");
+  if (!box) return;
+  const chips = box.querySelectorAll(".kf-chip");
+  for (let i = 0; i < chips.length; i++) {
+    const on = chips[i] === btn;
+    chips[i].classList.toggle("on", on);
+    chips[i].setAttribute("aria-pressed", on ? "true" : "false");
+  }
+  const tip = box.querySelector(".kf-source-tip b");
+  if (tip) tip.textContent = `${btn.dataset.src} + 你的昵称`;
 }
 
 function home() {

@@ -154,6 +154,14 @@ body.nav-open .menu-btn span:nth-child(3){transform:translateY(-5.8px) rotate(-4
 .kf-qr-box{width:210px;max-width:100%;margin:14px auto 8px;padding:9px;border-radius:16px;background:#fff;border:1px solid var(--line);box-shadow:var(--shadow-sm)}
 .kf-qr{display:block;width:100%;height:auto;aspect-ratio:1/1;border-radius:9px}
 .kf-qr-tip{margin:0 0 12px;font-size:12px;color:var(--muted)}
+.kf-source{margin:0 0 12px;padding:10px 12px 9px;border-radius:14px;background:#fff8f9;border:1px solid #ffd9e0;text-align:left}
+.kf-source-title{margin:0 0 7px;font-size:12px;font-weight:700;color:#b81f3c;line-height:1.4}
+.kf-source-chips{display:flex;flex-wrap:wrap;gap:6px}
+.kf-chip{padding:5px 10px;border:1px solid #f3c7d0;border-radius:999px;background:#fff;color:#6b3a45;font-size:12px;font-weight:600;line-height:1.2;white-space:nowrap;transition:background .14s,color .14s,border-color .14s;cursor:pointer}
+.kf-chip:hover{border-color:#ff7f96;color:#d81e3f}
+.kf-chip.on{background:#ff2442;border-color:#ff2442;color:#fff}
+.kf-source-tip{margin:7px 0 0;font-size:11.5px;color:var(--muted);line-height:1.5}
+.kf-source-tip b{color:#d81e3f;font-weight:700}
 .kf-steps{margin:0 0 14px;padding:12px 14px;list-style:none;text-align:left;display:flex;flex-direction:column;gap:8px;border-radius:14px;background:#fafafb;border:1px solid var(--line);font-size:12.5px;color:var(--ink-2);line-height:1.5}
 .kf-steps li{display:flex;align-items:flex-start;gap:8px}
 .kf-steps li b{flex:0 0 auto;width:18px;height:18px;margin-top:1px;border-radius:50%;background:#ff2442;color:#fff;font-size:11px;font-weight:700;display:inline-flex;align-items:center;justify-content:center}
@@ -1016,7 +1024,9 @@ tbody tr:hover td{background:#fcfcfd}
   .promo-bar + .hero{margin-top:12px}
   .kf-card{padding:24px 18px 18px;border-radius:22px}
   .kf-card h3{font-size:19px}
-  .kf-qr-box{width:196px;margin-top:12px}
+  .kf-qr-box{width:178px;margin-top:10px}
+  .kf-source{padding:8px 10px 8px}
+  .kf-steps{padding:10px 11px;font-size:12px;gap:6px;margin-bottom:10px}
 }
 @media(prefers-reduced-motion:reduce){
   *{animation-duration:.001ms !important;transition-duration:.001ms !important;scroll-behavior:auto !important}
