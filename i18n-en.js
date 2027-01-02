@@ -92,8 +92,8 @@ window.LS_I18N_EN = {
   /* 首页 */
   "使用步骤": "How it works",
   "选模板": "Pick a template",
-  "替换成自己的产品": "Swap in your product",
   "复制提示词": "Copy the prompt",
+  "用替换器换产品信息": "Use the Replacer for your product",
   "在 AI 里直接出图": "Generate in your AI tool",
   "场景化模板，选好直接用": "Ready-made templates by scenario",
   "电商主图、详情页、海报、包装与社媒图……AI 提示词模板已按场景配好，解锁即用，中英文一键复制。": "E-commerce main images, detail pages, posters, packaging and social visuals… AI prompt templates ready-made by scenario — unlock and use, with one-click copy in Chinese and English.",
