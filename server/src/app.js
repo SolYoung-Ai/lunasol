@@ -1453,6 +1453,7 @@ async function aiUsagePayload(env, ctx) {
     unlimited: !!ctx.unlimited,
     kind: ctx.kind,
     kindLabel: aiKindLabel(ctx.kind),
+    billed: ctx.kind !== AI_KIND_RECOGNIZE, // 产品信息 AI 识别免费使用，不计次、不扣积分
   };
   let localPoints = 0;
   if (ctx.user) {
@@ -1557,6 +1558,13 @@ async function reserveAiQuota(env, ctx) {
   const { user, unlimited, day, kind } = ctx;
   if (!user) throw new HttpError(401, "请先登录后再使用 AI 功能", { code: "LOGIN_REQUIRED" });
   if (unlimited) return { mode: "unlimited", rollback: async () => {}, charge: async () => ({ charged: 0, channel: "unlimited" }) };
+  // 产品信息 AI 识别：免费使用，不计免费次数、不扣积分；仅保留全站每日总额度保护（防止被刷量）
+  if (kind === AI_KIND_RECOGNIZE) {
+    const gLimit = replacerAiGlobalLimit(env);
+    const gRow = await env.DB.prepare("SELECT COALESCE(SUM(free_used + paid_used), 0) AS n FROM replacer_ai_usage WHERE day = ? AND user_id > 0").bind(day).first();
+    if (Number((gRow && gRow.n) || 0) >= gLimit) throw new HttpError(429, "今日 AI 服务的额度已用完，请明天再来");
+    return { mode: "free_feature", rollback: async () => {}, charge: async () => ({ charged: 0, channel: "free_feature" }) };
+  }
   // 全站每日总额度保护（防止被刷量或密钥被滥用）
   const limit = replacerAiGlobalLimit(env);
   const g = await env.DB.prepare("SELECT COALESCE(SUM(free_used + paid_used), 0) AS n FROM replacer_ai_usage WHERE day = ? AND user_id > 0").bind(day).first();

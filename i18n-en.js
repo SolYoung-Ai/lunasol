@@ -676,8 +676,8 @@ window.LS_I18N_EN_RULES = [
   [/^AI 未识别到产品信息，请手动填写$/, "AI could not find product info — please fill it in manually"],
   [/^今日免费剩余 (\d+) 次（超出后 (\d+) 积分\/次）$/, "Free today: $1 left ($2 credits/use after that)"],
   [/^今日免费次数已用完，继续使用 (\d+) 积分\/次$/, "No free uses left today — $1 credits/use"],
-  [/^登录后每天免费 3 次，之后 5 积分\/次$/, "Sign in for 3 free uses/day, then 5 credits/use"],
-  [/^每天免费 3 次，之后 5 积分\/次$/, "3 free uses/day, then 5 credits/use"],
+  [/^登录后免费使用，不扣积分$/, "Free after sign-in, no credits charged"],
+  [/^AI 自动识别免费使用，不扣积分$/, "AI recognition is free — no credits charged"],
   [/^今日 (\d+) 次免费 AI 替换已用完：$/, "You've used all $1 free AI replacements today: "],
   [/^请先上传至少一张产品图片（正面 \/ 侧面 \/ 背面）$/, "Please upload at least one product photo (front / side / back)"],
 ];

@@ -1,6 +1,6 @@
 // 替换器 AI 测试：真实 SQLite 模拟 D1 + mock DeepSeek / 一人付 / Workers AI 视觉模型
-// 规则：必须登录；每个 AI 功能每天免费 3 次，超出 5 积分/次；永久会员与管理员不限
-// 功能：AI 精准替换（/api/replacer/ai）与 产品信息 AI 识别（/api/replacer/product-ai）各自独立计次
+// 规则：必须登录；AI 精准替换每天免费 3 次，超出 5 积分/次（管理员与永久会员同样计费）；产品信息 AI 识别免费使用、不计次不扣分
+// 功能：AI 精准替换（/api/replacer/ai）计次扣费；产品信息 AI 识别（/api/replacer/product-ai）免费且不影响替换额度
 import { test, afterEach } from "node:test";
 import assert from "node:assert/strict";
 import { DatabaseSync } from "node:sqlite";
@@ -378,6 +378,8 @@ test("配额接口：必须登录；返回替换与识别两组独立额度；�
   );
   assert.equal(r.data.features.replace.freeLeft, 3);
   assert.equal(r.data.features.recognize.freeLeft, 3);
+  assert.equal(r.data.features.recognize.billed, false);
+  assert.equal(r.data.billed, true);
   // 用一次替换 → 只有替换额度减少
   await aiCall(env, "品牌logo [LunaSol，小字]", { token: u.token });
   r = await call(env, "GET", "/api/replacer/ai/quota", { token: u.token });
@@ -430,7 +432,7 @@ test("参数校验、未配置模型 503 与全站每日上限 429", async () =>
 
 /* ---------------- 产品信息 AI 识别 ---------------- */
 
-test("产品识别：未登录 401；登录后识别返回字段并独立计次（3 次免费，第 4 次 5 积分）", async () => {
+test("产品识别：未登录 401；登录后免费识别（不计次、不扣积分），不影响替换额度", async () => {
   const { env, db } = makeEnv({ withAi: true });
   installMock({
     vision: () =>
@@ -454,44 +456,43 @@ test("产品识别：未登录 401；登录后识别返回字段并独立计次�
   assert.equal(r.data.fields["产地溯源"], "吉林长白山");
   assert.equal(r.data.fields["条形码"], undefined);
   assert.equal(r.data.charged, 0);
-  assert.equal(r.data.channel, "free");
+  assert.equal(r.data.channel, "free_feature");
   assert.equal(r.data.quota.kind, "recognize");
-  assert.equal(r.data.quota.freeLeft, 2);
+  assert.equal(r.data.quota.billed, false);
+  assert.equal(r.data.quota.freeLeft, 3);
   // 模型收到的消息含 2 张图片
   assert.equal(aiMock.visionCalls.length, 1);
   const userMsg = aiMock.visionCalls[0].input.messages[1].content;
   assert.equal(userMsg.filter((p) => p.type === "image_url").length, 2);
   assert.match(userMsg[0].text, /正面、背面/);
-  // 用量表：识别独立一行（ip = 'recognize'），替换额度不受影响
-  const recRow = db.prepare("SELECT free_used, kind FROM replacer_ai_usage WHERE day = ? AND user_id = ? AND ip = 'recognize'").get(day(), u.id);
-  assert.equal(recRow.free_used, 1);
-  assert.equal(recRow.kind, "recognize");
+
+  // 连续识别 6 次全部免费，不写用量、不扣积分
+  for (let i = 0; i < 5; i++) {
+    r = await recognizeCall(env, imgs, { token: u.token });
+    assert.equal(r.status, 200);
+    assert.equal(r.data.charged, 0);
+  }
+  assert.equal(db.prepare("SELECT points FROM users WHERE id = ?").get(u.id).points, 5);
+  const recRow = db.prepare("SELECT free_used, paid_used FROM replacer_ai_usage WHERE day = ? AND user_id = ? AND ip = 'recognize'").get(day(), u.id);
+  assert.ok(!recRow);
   const q = await call(env, "GET", "/api/replacer/ai/quota", { token: u.token });
   assert.equal(q.data.features.replace.freeLeft, 3);
-  assert.equal(q.data.features.recognize.freeLeft, 2);
-
-  // 第 2、3 次免费，第 4 次扣 5 积分
-  assert.equal((await recognizeCall(env, imgs, { token: u.token })).data.charged, 0);
-  assert.equal((await recognizeCall(env, imgs, { token: u.token })).data.charged, 0);
-  r = await recognizeCall(env, imgs, { token: u.token });
-  assert.equal(r.status, 200);
-  assert.equal(r.data.charged, 5);
-  assert.equal(r.data.channel, "points");
-  assert.equal(db.prepare("SELECT points FROM users WHERE id = ?").get(u.id).points, 0);
-  // 积分用完后第 5 次 402
-  r = await recognizeCall(env, imgs, { token: u.token });
-  assert.equal(r.status, 402);
-  assert.equal(r.data.code, "AI_NEED_POINTS");
-  assert.match(r.data.error, /3 次免费已用完/);
-  // 识别失败回滚：另一位用户失败不占免费次数
+  assert.equal(q.data.features.recognize.freeLeft, 3);
+  // 识别不占用替换的免费次数：替换仍可用 3 次免费
+  assert.equal((await aiCall(env, "品牌logo [LunaSol，小字]", { token: u.token })).data.channel, "free");
+  assert.equal((await aiCall(env, "品牌logo [LunaSol，小字]", { token: u.token })).data.channel, "free");
+  assert.equal((await aiCall(env, "品牌logo [LunaSol，小字]", { token: u.token })).data.channel, "free");
+  // 积分为 0 的用户也能正常识别
   const u2 = seedUser(env, { email: "rec2@test.local", points: 0 });
+  r = await recognizeCall(env, imgs, { token: u2.token });
+  assert.equal(r.status, 200);
+  assert.equal(r.data.charged, 0);
+  // 模型失败返回 502
   aiMock.vision = () => {
     throw new Error("model down");
   };
   const f = await recognizeCall(env, imgs, { token: u2.token });
   assert.equal(f.status, 502);
-  const row = db.prepare("SELECT free_used FROM replacer_ai_usage WHERE day = ? AND user_id = ? AND ip = 'recognize'").get(day(), u2.id);
-  assert.ok(!row || row.free_used === 0);
   // 参数校验：无图 400、格式不对 400、超过 3 张只取前 3 张
   assert.equal((await recognizeCall(env, [], { token: u2.token })).status, 400);
   assert.equal((await recognizeCall(env, [{ side: "正面", src: "data:text/plain;base64,AAAA" }], { token: u2.token })).status, 400);
@@ -503,28 +504,49 @@ test("产品识别：未登录 401；登录后识别返回字段并独立计次�
   assert.equal(aiMock.visionCalls[0].input.messages[1].content.filter((p) => p.type === "image_url").length, 3);
 });
 
-test("产品识别：永久会员同样按免费 3 次 + 5 积分计；无视觉模型 503", async () => {
+test("产品识别：无视觉模型 503；全站每日上限仍生效", async () => {
   const bare = makeEnv().env; // 无 AI 绑定
   const bu = seedUser(bare, { email: "noai@test.local" });
   const r0 = await recognizeCall(bare, [{ side: "正面", src: PNG_DATA_URL }], { token: bu.token });
   assert.equal(r0.status, 503);
 
   const { env, db } = makeEnv({ withAi: true });
+  env.REPLACER_AI_DAILY_GLOBAL = "1";
   installMock();
   const fv = seedUser(env, { email: "viprec@test.local", points: 0, forever: 1 });
-  setUsage(db, day(), fv.id, "recognize", 3, 2);
+  assert.equal((await recognizeCall(env, [{ side: "正面", src: PNG_DATA_URL }], { token: fv.token })).status, 200);
+  setUsage(db, day(), fv.id, "", 0, 1);
   const r = await recognizeCall(env, [{ side: "正面", src: PNG_DATA_URL }], { token: fv.token });
-  // 永久会员识别也照常计费：免费已用完且积分为 0 → 402
-  assert.equal(r.status, 402);
-  assert.equal(r.data.code, "AI_NEED_POINTS");
-  assert.equal(db.prepare("SELECT points FROM users WHERE id = ?").get(fv.id).points, 0);
-  // 有积分则成功并扣 5
-  const fv2 = seedUser(env, { email: "viprec2@test.local", points: 5, forever: 1 });
-  setUsage(db, day(), fv2.id, "recognize", 3, 0);
-  const r2 = await recognizeCall(env, [{ side: "正面", src: PNG_DATA_URL }], { token: fv2.token });
-  assert.equal(r2.status, 200);
-  assert.equal(r2.data.charged, 5);
-  assert.equal(r2.data.channel, "points");
-  assert.equal(r2.data.quota.unlimited, false);
-  assert.equal(db.prepare("SELECT points FROM users WHERE id = ?").get(fv2.id).points, 0);
+  assert.equal(r.status, 429);
 });
+
+test("参数校验、未配置模型 503 与全站每日上限 429", async () => {
+  const noModel = makeEnv().env;
+  noModel.DEEPSEEK_API_KEY = "";
+  const nu = seedUser(noModel, { email: "nomodel@test.local" });
+  const r0 = await aiCall(noModel, "品牌logo [LunaSol，小字]", { token: nu.token });
+  assert.equal(r0.status, 503);
+
+  const { env } = makeEnv();
+  installMock();
+  const u = seedUser(env, { email: "v@test.local" });
+  assert.equal((await aiCall(env, "   ", { token: u.token })).status, 400);
+  assert.equal((await aiCall(env, "x".repeat(6001), { token: u.token })).status, 400);
+  assert.equal((await aiCall(env, "x", { token: u.token, product: {} })).status, 400);
+
+  // 全站每日上限：env 设为 2（多个账号合计）
+  const limited = makeEnv({});
+  limited.env.REPLACER_AI_DAILY_GLOBAL = "2";
+  installMock();
+  const u1 = seedUser(limited.env, { email: "l1@test.local" });
+  const u2 = seedUser(limited.env, { email: "l2@test.local" });
+  const u3 = seedUser(limited.env, { email: "l3@test.local" });
+  assert.equal((await aiCall(limited.env, "品牌logo [LunaSol，小字]", { token: u1.token })).status, 200);
+  assert.equal((await aiCall(limited.env, "品牌logo [LunaSol，小字]", { token: u2.token })).status, 200);
+  const r3 = await aiCall(limited.env, "品牌logo [LunaSol，小字]", { token: u3.token });
+  assert.equal(r3.status, 429);
+  assert.match(r3.data.error, /额度已用完/);
+});
+
+/* ---------------- 产品信息 AI 识别 ---------------- */
+
