@@ -7366,8 +7366,8 @@ function advLevelsHtml(levels) {
   const lv = (levels && levels[0]) || { rate: 50, name: "共创伙伴", benefits: [] };
   return `<div class="adv-levels adv-levels-single">
     <div class="adv-level-card is-entry">
-      <div class="adv-level-top"><span class="adv-badge">${ico("sparkle")} ${esc(lv.name || "共创伙伴")}</span><strong>${esc(lv.rate)}%<small>返佣</small></strong></div>
-      <div class="adv-level-req">开通即享，不设门槛</div>
+      <div class="adv-level-top"><span class="adv-badge">${ico("sparkle")} ${esc(lv.name || "共创伙伴")}</span><span class="adv-level-status">${ico("check")} 入驻即享</span></div>
+      <div class="adv-level-req">不设门槛，填写资料即可开通</div>
       <ul class="adv-level-benefits">${(lv.benefits || []).map((b) => `<li>${ico("check")} ${esc(b)}</li>`).join("")}</ul>
     </div>
     <div class="adv-level-note">
