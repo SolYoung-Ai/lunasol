@@ -663,8 +663,8 @@ function home() {
   ${promoBannerHtml()}
   <section class="hero">
     <span class="eyebrow"><span class="dot"></span>设计师 AI 工作台 · ${totalCat} 个创作场景</span>
-    <h1>把灵感变成<span class="grad">可复用的设计提示词</span></h1>
-    <p class="hero-sub">电商主图、商品详情页、海报、包装与品牌、社交媒体图……精选 AI 提示词模板，解锁即用，一键复制中英文提示词。</p>
+    <h1>选一套模板，就能做出<span class="grad">能上架的图</span></h1>
+    <p class="hero-sub">电商主图、详情页、海报、包装与社媒图……AI 提示词模板已按场景配好，解锁即用，中英文一键复制。</p>
     <form class="hero-search" onsubmit="return heroSearch(event)">
       <span class="search-ico">${ico("search")}</span>
       <input id="q" type="search" placeholder="搜索模板或标签" autocomplete="off">
@@ -677,10 +677,15 @@ function home() {
             .join("")}</div>`
         : ""
     }
+    <div class="hero-steps" aria-label="使用步骤">
+      <span><b>1</b>选场景</span><i>${ico("chev")}</i>
+      <span><b>2</b>复制提示词</span><i>${ico("chev")}</i>
+      <span><b>3</b>在 AI 里直接出图</span>
+    </div>
     <div class="hero-points">
       <span>${ico("check")} ${totalTpl} 个模板持续更新</span>
-      <span>${ico("check")} 按组定价，积分解锁整组提示词</span>
-      <span>${ico("check")} ${foreverPriceLabel() || "一次买断"}永久订阅全站</span>
+      <span>${ico("check")} 场景化模板，选好直接用</span>
+      <span>${ico("check")} 不按月订阅，${foreverPriceLabel() || "一次买断"}永久解锁全站</span>
     </div>
   </section>
   ${aiMarqueeHtml()}
