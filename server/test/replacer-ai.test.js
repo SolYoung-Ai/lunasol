@@ -266,24 +266,24 @@ test("登录用户：免费 3 次后每次扣 5 积分（站内积分优先）�
   assert.equal(mock.deepseekCalls.length, callsBefore);
   assert.match(r.data.error, /3 次免费已用完/);
 
-  // 永久会员：即使免费次数用完，也不扣积分
-  const fv = seedUser(env, { email: "vip@test.local", points: 0, forever: 1 });
-  setUsage(db, day(), fv.id, "", 3, 5);
-  r = await aiCall(env, "品牌logo [LunaSol，小字]", { token: fv.token });
-  assert.equal(r.status, 200);
-  assert.equal(r.data.charged, 0);
-  assert.equal(r.data.channel, "unlimited");
-  assert.equal(r.data.quota.unlimited, true);
-  assert.equal(db.prepare("SELECT paid_used FROM replacer_ai_usage WHERE day = ? AND user_id = ? AND ip = ''").get(day(), fv.id).paid_used, 5);
-  assert.equal(db.prepare("SELECT points FROM users WHERE id = ?").get(fv.id).points, 0);
-
-  // 管理员同样不限
-  const admin = seedUser(env, { email: "admin@test.local", points: 0 });
-  setUsage(db, day(), admin.id, "", 3, 0);
-  r = await aiCall(env, "品牌logo [LunaSol，小字]", { token: admin.token });
-  assert.equal(r.status, 200);
-  assert.equal(r.data.charged, 0);
-  assert.equal(r.data.channel, "unlimited");
+  // 永久会员与管理员也照常计费：免费 3 次用完后仍需扣 5 积分；积分不足时 402
+  for (const who of [
+    { email: "vip@test.local", forever: 1, tag: "永久会员" },
+    { email: "admin@test.local", forever: 0, tag: "管理员" },
+  ]) {
+    const sp = seedUser(env, { email: who.email, points: 5, forever: who.forever });
+    setUsage(db, day(), sp.id, "", 3, 1);
+    r = await aiCall(env, "品牌logo [LunaSol，小字]", { token: sp.token });
+    assert.equal(r.status, 200, who.tag);
+    assert.equal(r.data.charged, 5, who.tag);
+    assert.equal(r.data.channel, "points", who.tag);
+    assert.equal(r.data.quota.unlimited, false, who.tag);
+    assert.equal(db.prepare("SELECT points FROM users WHERE id = ?").get(sp.id).points, 0, who.tag);
+    assert.equal(db.prepare("SELECT paid_used FROM replacer_ai_usage WHERE day = ? AND user_id = ? AND ip = ''").get(day(), sp.id).paid_used, 2, who.tag);
+    r = await aiCall(env, "品牌logo [LunaSol，小字]", { token: sp.token });
+    assert.equal(r.status, 402, who.tag);
+    assert.equal(r.data.code, "AI_NEED_POINTS", who.tag);
+  }
 });
 
 test("站内积分为 0 时通过一人付核销 5 积分；幂等键按天+序号固定", async () => {
@@ -366,7 +366,7 @@ test("模型失败/无有效改动：返回 502 且不占免费次数也不扣�
   assert.equal(db.prepare("SELECT points FROM users WHERE id = ?").get(u.id).points, 10);
 });
 
-test("配额接口：必须登录；返回替换与识别两组独立额度；永久会员/管理员 unlimited", async () => {
+test("配额接口：必须登录；返回替换与识别两组独立额度；永久会员/管理员同样按免费 3 次计", async () => {
   const { env, db } = makeEnv();
   installMock();
   const u = seedUser(env, { email: "q@test.local", points: 7 });
@@ -384,11 +384,13 @@ test("配额接口：必须登录；返回替换与识别两组独立额度；�
   assert.equal(r.data.freeLeft, 2);
   assert.equal(r.data.features.replace.freeLeft, 2);
   assert.equal(r.data.features.recognize.freeLeft, 3);
-  // 永久会员
+  // 永久会员与管理员也不再显示 unlimited，照常按 3 次免费 + 5 积分计
   const fv = seedUser(env, { email: "qvip@test.local", forever: 1 });
   r = await call(env, "GET", "/api/replacer/ai/quota", { token: fv.token });
-  assert.equal(r.data.unlimited, true);
+  assert.equal(r.data.unlimited, false);
+  assert.equal(r.data.freeLeft, 3);
   assert.equal(r.data.loggedIn, true);
+  assert.equal(r.data.features.recognize.unlimited, false);
   // 未配置模型
   const bare = makeEnv().env;
   bare.DEEPSEEK_API_KEY = "";
@@ -501,7 +503,7 @@ test("产品识别：未登录 401；登录后识别返回字段并独立计次�
   assert.equal(aiMock.visionCalls[0].input.messages[1].content.filter((p) => p.type === "image_url").length, 3);
 });
 
-test("产品识别：永久会员不限次不扣积分；无视觉模型 503", async () => {
+test("产品识别：永久会员同样按免费 3 次 + 5 积分计；无视觉模型 503", async () => {
   const bare = makeEnv().env; // 无 AI 绑定
   const bu = seedUser(bare, { email: "noai@test.local" });
   const r0 = await recognizeCall(bare, [{ side: "正面", src: PNG_DATA_URL }], { token: bu.token });
@@ -512,8 +514,17 @@ test("产品识别：永久会员不限次不扣积分；无视觉模型 503", a
   const fv = seedUser(env, { email: "viprec@test.local", points: 0, forever: 1 });
   setUsage(db, day(), fv.id, "recognize", 3, 2);
   const r = await recognizeCall(env, [{ side: "正面", src: PNG_DATA_URL }], { token: fv.token });
-  assert.equal(r.status, 200);
-  assert.equal(r.data.charged, 0);
-  assert.equal(r.data.channel, "unlimited");
-  assert.equal(r.data.quota.unlimited, true);
+  // 永久会员识别也照常计费：免费已用完且积分为 0 → 402
+  assert.equal(r.status, 402);
+  assert.equal(r.data.code, "AI_NEED_POINTS");
+  assert.equal(db.prepare("SELECT points FROM users WHERE id = ?").get(fv.id).points, 0);
+  // 有积分则成功并扣 5
+  const fv2 = seedUser(env, { email: "viprec2@test.local", points: 5, forever: 1 });
+  setUsage(db, day(), fv2.id, "recognize", 3, 0);
+  const r2 = await recognizeCall(env, [{ side: "正面", src: PNG_DATA_URL }], { token: fv2.token });
+  assert.equal(r2.status, 200);
+  assert.equal(r2.data.charged, 5);
+  assert.equal(r2.data.channel, "points");
+  assert.equal(r2.data.quota.unlimited, false);
+  assert.equal(db.prepare("SELECT points FROM users WHERE id = ?").get(fv2.id).points, 0);
 });

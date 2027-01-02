@@ -1377,7 +1377,8 @@ async function aiUsagePayload(env, ctx) {
 export async function replacerAiQuota(request, env) {
   if (!env.DB) throw new HttpError(503, "服务尚未就绪");
   const user = await requireAiUser(request, env);
-  const unlimited = !!(user.forever || isAdminEmail(env, user.email));
+  // AI 计费对所有账号（含管理员）一律按规则执行：每天 3 次免费，之后 5 积分/次；不提供免扣
+  const unlimited = false;
   const day = replacerAiDay();
   const hasReplaceModel = !!(env.DEEPSEEK_API_KEY || env.REPLACER_AI_MODEL || (env.AI && typeof env.AI.run === "function"));
   const hasProductModel = !!(env.PRODUCT_AI_KEY || (env.AI && typeof env.AI.run === "function"));
@@ -1668,7 +1669,8 @@ export async function handleReplacerAi(request, env) {
   if (product.name && !product.fields["产品名"]) product.fields["产品名"] = product.name;
   if (product.name && !product.fields["品牌"]) product.fields["品牌"] = product.name;
 
-  const unlimited = !!(user.forever || isAdminEmail(env, user.email));
+  // AI 计费对所有账号（含管理员）一律按规则执行：每天 3 次免费，之后 5 积分/次；不提供免扣
+  const unlimited = false;
   const day = replacerAiDay();
   const quotaCtx = { user, unlimited, day, kind: AI_KIND_REPLACE };
   const gate = await reserveAiQuota(env, quotaCtx);
@@ -1896,7 +1898,8 @@ export async function handleProductAi(request, env) {
   const body = await readJson(request);
   const images = normalizeProductImages(body.images);
   if (!images.length) throw new HttpError(400, "请至少上传一张产品图片（正面 / 侧面 / 背面）");
-  const unlimited = !!(user.forever || isAdminEmail(env, user.email));
+  // AI 计费对所有账号（含管理员）一律按规则执行：每天 3 次免费，之后 5 积分/次；不提供免扣
+  const unlimited = false;
   const day = replacerAiDay();
   const quotaCtx = { user, unlimited, day, kind: AI_KIND_RECOGNIZE };
   const gate = await reserveAiQuota(env, quotaCtx);
