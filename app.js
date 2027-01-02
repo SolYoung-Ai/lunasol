@@ -4937,7 +4937,7 @@ const LEGAL_PAGES = {
       {
         h: "一、服务说明",
         ps: [
-          "LunaSol（域名 lunasol.work，以下简称“本平台”或“我们”）为设计师及创意工作者提供 AI 设计提示词模板的浏览、搜索、积分解锁、永久订阅、替换器（AI 精准替换）、模板投稿、兑换码以及共创计划等服务。本平台由独立开发者 Luna 与 SolYoung 以个人身份共同创建并运营。",
+          "LunaSol（域名 lunasol.work，以下简称“本平台”或“我们”）为设计师及创意工作者提供 AI 设计提示词模板的浏览、搜索、积分解锁、永久订阅、替换器（AI 精准替换、产品信息 AI 识别）、模板投稿、兑换码以及共创计划等服务。本平台由独立开发者 Luna 与 SolYoung 以个人身份共同创建并运营。",
           "本平台提供的是提示词文本与使用技巧，不提供 AI 图像或视频生成服务；你需自行在适配的第三方 AI 工具中使用提示词。使用「AI 精准替换」时，会将你提交的提示词与产品字段发送至本平台并转交第三方模型服务商处理，具体见《隐私政策》与《免责声明与第三方说明》。",
           "你注册、登录本平台，或购买积分包、开通永久订阅、解锁模板、使用兑换码、提交模板投稿、参与共创计划，即表示已阅读并同意本协议及《隐私政策》《退款说明》《免责声明与第三方说明》《共创计划推广协议》等规则。",
         ],
@@ -4959,8 +4959,8 @@ const LEGAL_PAGES = {
           "每个模板按所含图片与提示词数量单独设置解锁所需积分（标价见模板详情页），解锁时按该模板标价扣除；单个模板（整组提示词）解锁后在平台服务存续期间可重复查看。",
           "积分也可通过投稿审核奖励、兑换码兑换等非现金方式获得，使用规则与购买的积分相同；通过投稿奖励或兑换码获得的积分不涉及现金退款。",
           "积分自到账起长期有效；积分仅限在本平台内使用，不可提现、不可转让、不可兑换现金。平台如调整积分规则或有效期，会提前不少于 7 日在本页面或站内公告。",
-          "「替换器」的「AI 精准替换」普通用户（含未登录）每日可免费使用 10 次，超出后每次消耗 1 积分（永久会员与管理员不限次数），平台可调整免费次数与单次所需积分并提前在页面或站内公告。",
-          "同一账号通过「AI 精准替换」产生的积分扣除，除因平台故障未成功返回结果外，不因生成内容不符合预期而退还。",
+          "「替换器」内的 AI 功能（「AI 精准替换」提示词、「产品信息 AI 识别」）需登录后使用，按账号统计：每个功能每日可免费使用 3 次，超出后每次消耗 5 积分（永久会员与管理员不限次数）；两个功能各自独立计次。平台可调整免费次数与单次所需积分并提前在页面或站内公告。",
+          "同一账号通过「AI 精准替换」「产品信息 AI 识别」产生的积分扣除，除因平台故障未成功返回结果外，不因生成内容不符合预期而退还。",
           "永久订阅：价格以站内「定价」页面展示为准。“永久”指在 LunaSol 平台正常运营期间，一次开通后可解锁全站现有及后续新增模板，不限使用次数、不再另行收费。",
           "订单支付通过支付宝（含一人付收款服务）完成，支付结果以支付宝交易状态及本平台验签后的到账记录为准；未支付订单在支付入口有效期届满后失效，不影响重新下单。",
           "虚拟商品规则：积分、模板解锁与永久订阅属于即时交付的虚拟数字内容，退款规则以《退款说明》为准，购买前请确认套餐、价格与权益说明。",
@@ -5029,11 +5029,12 @@ const LEGAL_PAGES = {
           "账号信息：邮箱地址、昵称与头像（如你主动设置），用于账号登录、邮件通知与个人资料展示。",
           "验证码与登录安全信息：验证码哈希值、发送与校验时间、请求 IP 地址，以及登录密码的加盐哈希值（不可逆，不保存明文密码），用于身份验证、密码校验、频率限制与防刷风控。",
           "使用与交易信息：积分余额、解锁记录、收藏记录、订单号、商品名称、金额、支付状态、支付时间及支付宝交易号。",
-          "替换器产品档案：你在「替换器」中填写的产品名称、品牌、规格、核心卖点等产品信息。未登录状态下这些信息仅保存在你本机浏览器、不会上传；登录后保存到你的账号用于跨设备同步。只有在你主动点击「AI 精准替换」时，提示词与产品字段才会发送至本平台服务器并转交第三方模型服务商处理（见第四条）；不点击时提示词不会上传。",
+          "替换器产品档案：你在「替换器」中填写的产品名称、品牌、规格、核心卖点、成分配料、产地等产品信息。替换器需登录后使用，这些信息保存到你的账号用于跨设备同步；只有在你主动点击「AI 精准替换」时，提示词与产品字段才会发送至本平台服务器并转交第三方模型服务商处理（见第四条）；不点击时提示词不会上传。",
+          "产品图片（AI 识别）：你在新建或编辑产品时主动上传的产品包装或产品正面、侧面、背面照片，仅用于「产品信息 AI 识别」并返回识别出的产品文字信息；图片在本机压缩后发送至本平台服务器并转交第三方视觉模型服务商处理，不保存于我们的服务器或数据库，也不会用于其他用途，你可在提交前自行移除或不上传。",
           "投稿信息：你在「上传模板」页提交的模板标题、分类、比例、标签、补充说明、图片、中英文提示词，联系方式，审核状态及积分发放记录。",
           "共创计划信息：你申请加入共创计划时提交的真实姓名、联系邮箱、手机号、微信号、推广渠道、支付宝账号与收款人姓名、收款二维码，以及邀请关系、邀请注册记录、佣金明细、月度结算与打款记录、管理员备注。向推广者展示邀请记录时，我们仅展示被邀请用户的昵称或脱敏邮箱。",
-          "兑换码与 AI 使用记录：兑换码兑换所用的账号、时间与类型；AI 精准替换的每日使用次数、匿名用户的网络地址（IP）与积分扣除记录，用于计次、计费与防止滥用。",
-          "本地存储：登录会话令牌（ls_token）、模板目录缓存、平台偏好、待支付订单信息、替换器产品信息草稿，以及通过邀请链接访问时记录的邀请码（lunasol_ref_v1，保留 60 天）保存在你浏览器的 localStorage 中，用于保持登录状态、加快页面加载与注册时自动带入邀请码；我们不使用第三方广告 Cookie 或跨站追踪脚本。",
+          "兑换码与 AI 使用记录：兑换码兑换所用的账号、时间与类型；AI 精准替换与产品信息 AI 识别的每日使用次数（按账号统计）、积分扣除记录，用于计次、计费与防止滥用；AI 接口的请求 IP 地址用于接口频率限制与安全风控。",
+          "本地存储：登录会话令牌（ls_token）、模板目录缓存、平台偏好、待支付订单信息、替换器产品信息草稿、语言偏好，以及通过邀请链接访问时记录的邀请码（lunasol_ref_v1，保留 60 天）保存在你浏览器的 localStorage 中，用于保持登录状态、加快页面加载与注册时自动带入邀请码；我们不使用第三方广告 Cookie 或跨站追踪脚本。",
           "我们不会收集你的支付宝账号、银行卡号、支付密码等支付敏感信息，支付过程由支付宝及一人付按其隐私政策处理。",
         ],
       },
@@ -5057,7 +5058,8 @@ const LEGAL_PAGES = {
         h: "四、信息共享与披露",
         ps: [
           "为完成支付、邮件送达与基础托管，我们会在必要范围内由支付宝、一人付（opcpay）、阿里云、Cloudflare、GitHub 等第三方按其隐私政策处理相关数据；除法律法规要求或为保护用户与公众安全外，我们不会向其他第三方提供你的个人信息。",
-          "「AI 精准替换」：仅在你主动使用该功能时，我们会把你提交的提示词与产品字段发送给第三方模型服务商 DeepSeek（杭州深度求索人工智能基础技术研究有限公司，服务器位于中国境内）用于生成本次替换结果；请求不包含你的邮箱、昵称等账号身份信息，相关数据不会被我们或该服务商用于其他用途。",
+          "「AI 精准替换」：仅在你主动使用该功能时，我们会把你提交的提示词与产品字段发送给第三方模型服务商 DeepSeek（杭州深度求索人工智能基础技术研究有限公司，服务器位于中国境内）或本平台接入的其他大模型服务用于生成本次替换结果；请求不包含你的邮箱、昵称等账号身份信息，相关数据不会被我们或该服务商用于其他用途。",
+          "「产品信息 AI 识别」：仅在你主动上传产品图片并点击识别时，我们会把你上传的产品图片发送给第三方视觉模型服务（Cloudflare Workers AI 等，服务器可能位于中国境外）用于识别图片上的产品文字信息；请求不包含你的邮箱、昵称等账号身份信息，图片不会被我们保存或用于其他用途。",
           "若发生合并、分立或资产转让，我们会要求承继方继续受本政策约束，否则将重新取得你的同意。",
         ],
       },
@@ -5190,8 +5192,8 @@ const LEGAL_PAGES = {
       {
         h: "八、替换器与 AI 精准替换",
         ps: [
-          "「替换器」提供「AI 精准替换」：借助第三方大模型定位并替换品牌、产品信息、规格等字段，普通用户（含未登录）每日可免费使用 10 次，超出后每次消耗 1 积分，永久会员与管理员不限次数，具体以替换器页面展示为准。",
-          "AI 精准替换结果由模型自动生成，可能存在漏改、误替换、格式变化或原图文字排版不一致的情况，请在复制使用前逐项核对，并在你使用的第三方 AI 工具中自行验证效果；因第三方模型服务中断、限流、改版或结果偏差造成的损失，本平台不承担赔偿责任。",
+          "「替换器」提供「AI 精准替换」与「产品信息 AI 识别」，均需登录后使用：借助第三方大模型定位并替换品牌、产品信息、规格等字段，或从你上传的产品图片中识别产品名称、品牌、规格、成分配料、产地等信息并自动填入产品档案。每个功能每日可免费使用 3 次，超出后每次消耗 5 积分，永久会员与管理员不限次数，具体以替换器页面展示为准。",
+          "AI 精准替换与产品信息 AI 识别的结果均由模型自动生成，可能存在漏改、误替换、识别错误、格式变化或原图文字排版不一致的情况；产品信息（尤其是成分、配料、产地、保质期、许可证号、条形码等）请以产品实物包装与官方标注为准，核对无误后再保存使用。因模型识别错误、第三方模型服务中断、限流、改版或结果偏差造成的损失，本平台不承担赔偿责任。",
         ],
       },
     ],
@@ -5556,7 +5558,8 @@ function rpS() {
       autoRun: false,
       cloud: "",
       aiQuota: null,
-      aiDeviceSig: null,
+      aiFaceQuota: null,
+      aiRecLoading: false,
       aiLoading: false,
       aiChanges: [],
       aiSource: "",
@@ -5567,32 +5570,6 @@ function rpS() {
 }
 function rpNewId() {
   return "p_" + Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
-}
-// 未登录 AI 替换设备指纹：首次随机生成并长期保存在本机（仅用于同一设备跨 IP 合并免费次数，不含任何个人信息）
-const LS_DEVICE_KEY = "lunasol_device_id_v1";
-let rpDeviceMemo = "";
-function lsDeviceId() {
-  if (rpDeviceMemo) return rpDeviceMemo;
-  let id = "";
-  try {
-    id = localStorage.getItem(LS_DEVICE_KEY) || "";
-  } catch {
-    id = "";
-  }
-  if (!/^[a-z0-9_-]{8,64}$/.test(id)) {
-    const rnd =
-      typeof crypto !== "undefined" && crypto.getRandomValues
-        ? Array.from(crypto.getRandomValues(new Uint8Array(12)), (b) => b.toString(16).padStart(2, "0")).join("")
-        : Date.now().toString(36) + Math.random().toString(36).slice(2, 14);
-    id = "d_" + rnd;
-    try {
-      localStorage.setItem(LS_DEVICE_KEY, id);
-    } catch {
-      /* 隐私模式下无法持久化：退化为本次会话内有效 */
-    }
-  }
-  rpDeviceMemo = id;
-  return id;
 }
 function rpCleanProduct(p) {
   const fields = {};
@@ -6061,6 +6038,9 @@ function rpPlain(segs) {
 }
 function rpProductListHtml() {
   const r = rpS();
+  if (!state.token) {
+    return `<div class="rp-no-product"><p>登录后可使用 AI 精准替换与产品识别</p><a class="btn btn-primary btn-sm" href="${esc(loginHref("/replace"))}">${ico("user")} 登录 / 注册</a></div>`;
+  }
   if (!r.products.length) {
     return `<div class="rp-no-product"><p>还没有产品档案</p><button type="button" class="btn btn-ghost btn-sm" onclick="rpEditProduct()">${ico("plus")} 新建第一个产品</button></div>`;
   }
@@ -6084,7 +6064,7 @@ function rpCloudHtml() {
   const r = rpS();
   const u = state.user;
   if (!u) {
-    return `<div class="rp-cloud-tip">${ico("cloud")}<span>产品保存在本机浏览器。<a href="${esc(loginHref("/replace"))}">登录</a>后可保存到云端，换设备也能看到。</span></div>`;
+    return `<div class="rp-cloud-tip">${ico("cloud")}<span>替换器现在需要登录使用：登录后产品保存在账号云端，换设备也能看到。<a href="${esc(loginHref("/replace"))}">立即登录</a></span></div>`;
   }
   if (r.cloud === "syncing") return `<div class="rp-cloud-tip">${ico("cloud")}<span>正在同步云端…</span></div>`;
   if (r.cloud === "err") {
@@ -6101,9 +6081,9 @@ function rpRender() {
   root.innerHTML = `<section class="rp-page">
     <div class="page-head rp-head">
       <div>
-        <span class="eyebrow small"><span class="dot"></span>免费工具 · 无需登录</span>
+        ${state.token ? `<span class="eyebrow small"><span class="dot"></span>AI 精准替换</span>` : `<span class="eyebrow small"><span class="dot"></span>登录后使用</span>`}
         <h1>提示词替换器</h1>
-        <p>把你的产品信息存一次，任何来源的提示词粘贴进来，自动找出产品信息换成你的。</p>
+        <p>把你的产品信息存一次，任何来源的提示词粘贴进来，AI 自动找出产品信息换成你的；新建产品时还能上传产品图，AI 自动填写产品信息。</p>
       </div>
       <a class="btn btn-ghost btn-sm rp-create-link" href="/create">有模板？投稿得积分 →</a>
     </div>
@@ -6111,7 +6091,7 @@ function rpRender() {
       <aside class="rp-side">
         <div class="rp-side-head">
           <h2>我的产品</h2>
-          <button type="button" class="btn btn-ghost btn-sm" onclick="rpEditProduct()">${ico("plus")} 新建</button>
+          ${state.token ? `<button type="button" class="btn btn-ghost btn-sm" onclick="rpEditProduct()">${ico("plus")} 新建</button>` : `<a class="btn btn-primary btn-sm" href="${esc(loginHref("/replace"))}">${ico("user")} 登录</a>`}
         </div>
         <div class="rp-products" id="rp-products">${rpProductListHtml()}</div>
         <div class="rp-cloud" id="rp-cloud">${rpCloudHtml()}</div>
@@ -6239,54 +6219,41 @@ function rpOnPromptInput(el) {
 function rpAiHintHtml() {
   const r = rpS();
   const q = r.aiQuota;
-  if (!q) return `${ico("sparkle")}<span>AI 精准替换可自动识别并替换提示词里的品牌名、logo 文字与产品信息；每天前 10 次免费，超出后 1 积分/次，使用时提示词与产品信息会交由第三方模型处理（<a href="/privacy">隐私政策</a>）。</span>`;
+  const loginLine = `登录后每天免费 ${3} 次，超出后 ${5} 积分/次`;
+  if (!state.token) {
+    return `${ico("sparkle")}<span>AI 精准替换可自动识别并替换提示词里的品牌名、logo 文字与产品信息。<a href="${esc(loginHref("/replace"))}">登录</a>后使用：每天免费 <strong>3</strong> 次，之后 <strong>5 积分/次</strong>。</span>`;
+  }
+  if (!q) return `${ico("sparkle")}<span>AI 精准替换：每天免费 <strong>3</strong> 次，之后 <strong>5 积分/次</strong>；使用时提示词与产品信息会交由第三方模型处理（<a href="/privacy">隐私政策</a>）。</span>`;
   if (q.available === false) return `${ico("alert")}<span>AI 精准替换暂未开启，请稍后再试。</span>`;
   if (q.unlimited) return `${ico("sparkle")}<span>你已享有不限次数的 AI 精准替换。</span>`;
-  const limit = Number(q.freeLimit) || 10;
-  const price = Number(q.pricePoints) || 1;
+  const limit = Number(q.freeLimit) || 3;
+  const price = Number(q.pricePoints) || 5;
   const left = Math.max(0, Number(q.freeLeft) || 0);
   if (left > 0) {
-    const extra = q.loggedIn ? `超出后 ${price} 积分/次` : `登录后超出部分 ${price} 积分/次`;
-    const scope = q.loggedIn ? "" : "（按本机设备与当前网络累计，换设备或换网络不会重置）";
-    return `${ico("sparkle")}<span>AI 精准替换：今日免费剩余 <strong>${left}</strong> / ${limit} 次${scope} · ${extra}；AI 处理说明见<a href="/privacy">隐私政策</a>。</span>`;
+    return `${ico("sparkle")}<span>AI 精准替换：今日免费剩余 <strong>${left}</strong> / ${limit} 次 · 超出后 ${price} 积分/次；AI 处理说明见<a href="/privacy">隐私政策</a>。</span>`;
   }
-  if (q.loggedIn) {
-    return `${ico("alert")}<span>今日 ${limit} 次免费 AI 替换已用完：继续使用 <strong>${price} 积分/次</strong>（<a href="/pricing">充值 / 兑换积分</a>）。</span>`;
-  }
-  return `${ico("alert")}<span>今日 ${limit} 次免费 AI 替换已用完（按本机设备与网络累计，换设备或换网络不会重置额度）：<a href="${esc(loginHref("/replace"))}">登录</a>后可用积分继续（<strong>${price} 积分/次</strong>）。</span>`;
+  return `${ico("alert")}<span>今日 ${limit} 次免费 AI 替换已用完：继续使用 <strong>${price} 积分/次</strong>（<a href="/pricing">充值 / 兑换积分</a>）。</span>`;
 }
 function rpPaintAiHint() {
   const el = $("#rp-ai-hint");
   if (el) el.innerHTML = rpAiHintHtml();
 }
-// 未登录时把设备指纹的写入放进替换器初始化，避免用户还没点 AI 就缺设备头
-function rpEnsureDevice() {
-  if (!state.token) lsDeviceId();
-}
-// 北京时间自然日（与后端 replacerAiDay 保持一致），用于设备签名缓存
-function rpBjDay() {
-  return new Date(Date.now() + 8 * 3600 * 1000).toISOString().slice(0, 10);
-}
-function rpAiHeaders(includeSig) {
-  // 登录后额度按账号统计，不再发送设备头
-  if (state.token) return {};
-  try {
-    const out = { "X-LS-Device": lsDeviceId() };
-    const ds = rpS().aiDeviceSig;
-    if (includeSig && ds && ds.sig && ds.day === rpBjDay()) out["X-LS-Device-Sig"] = ds.sig;
-    return out;
-  } catch {
-    return {};
-  }
-}
 async function rpLoadQuota() {
-  try {
-    const q = await api("/api/replacer/ai/quota", { headers: rpAiHeaders() });
-    if (!q || typeof q !== "object") return;
-    rpS().aiQuota = q;
-    if (q.deviceSig) rpS().aiDeviceSig = { sig: String(q.deviceSig), day: rpBjDay() };
-    else rpS().aiDeviceSig = null;
+  if (!state.token) {
+    rpS().aiQuota = null;
+    rpS().aiFaceQuota = null;
     rpPaintAiHint();
+    rpPaintFaceHint();
+    return;
+  }
+  try {
+    const q = await api("/api/replacer/ai/quota");
+    if (!q || typeof q !== "object") return;
+    const r = rpS();
+    r.aiQuota = q;
+    r.aiFaceQuota = (q.features && q.features.recognize) || null;
+    rpPaintAiHint();
+    rpPaintFaceHint();
   } catch {
     /* 额度接口失败不阻塞替换器 */
   }
@@ -6314,6 +6281,11 @@ function rpAiSegs(text, changes) {
 }
 async function rpAiRun() {
   const r = rpS();
+  if (!state.token) {
+    toast("请先登录后再使用 AI 精准替换", "warn");
+    location.href = loginHref("/replace");
+    return;
+  }
   const ta = $("#rp-prompt");
   if (ta) r.prompt = ta.value;
   const text = String(r.prompt || "");
@@ -6334,14 +6306,9 @@ async function rpAiRun() {
     btn.innerHTML = `<span class="spinner spinner-btn"></span> AI 替换中…`;
   }
   try {
-    // 未登录时先确保拿到当天的设备签名（从 quota 接口下发），再发起 AI 替换，确保设备维度额度生效
-    if (!state.token && !(rpS().aiDeviceSig && rpS().aiDeviceSig.day === rpBjDay())) {
-      await rpLoadQuota().catch(() => {});
-    }
     const res = await api("/api/replacer/ai", {
       method: "POST",
       body: { prompt: text, product: { name: p.name, fields: p.fields || {} } },
-      headers: rpAiHeaders(true),
       timeoutMs: 65000,
     });
     r.aiLoading = false;
@@ -6360,7 +6327,7 @@ async function rpAiRun() {
     rpPaintResult();
     rpPaintAiHint();
     if (res.charged) {
-      toast("AI 精准替换完成，已扣 1 积分", "ok");
+      toast(`AI 精准替换完成，已扣 ${res.charged} 积分`, "ok");
       api("/api/me")
         .then((m) => {
           if (!m || !m.user) return;
@@ -6379,8 +6346,13 @@ async function rpAiRun() {
   } catch (e) {
     r.aiLoading = false;
     const code = e && e.data && e.data.code;
-    toast((e && e.message) || "AI 替换失败，请稍后重试", code === "AI_FREE_LIMIT_LOGIN" || code === "AI_NEED_POINTS" ? "warn" : "err");
-    if (code === "AI_FREE_LIMIT_LOGIN" || code === "AI_NEED_POINTS") rpLoadQuota();
+    if (e && e.status === 401) {
+      toast("请先登录后再使用 AI 精准替换", "warn");
+      location.href = loginHref("/replace");
+    } else {
+      toast((e && e.message) || "AI 替换失败，请稍后重试", code === "AI_NEED_POINTS" ? "warn" : "err");
+      if (code === "AI_NEED_POINTS") rpLoadQuota();
+    }
   } finally {
     const b = $("#rp-ai-btn");
     if (b) {
@@ -6482,8 +6454,215 @@ function rpCommit() {
   rpRender();
   rpSyncCloud();
 }
+/* ---------------- 产品信息 AI 识别：上传正面 / 侧面 / 背面图，自动填写产品档案 ---------------- */
+const RP_VISION_SIDES = ["正面", "侧面", "背面"];
+const RP_VISION_MAX_EDGE = 1280; // 上传前把图片长边压到 1280px 以内，减小请求体
+const RP_VISION_QUALITY = 0.82;
+let rpVisionImages = []; // [{ side, src, name }]，最多 3 张，仅当前弹窗内有效
+
+function rpVisionQuota() {
+  return rpS().aiFaceQuota || null;
+}
+// 分享文案用的额度描述（未登录 / 未加载 / 不限次 / 剩余次数）
+function rpFaceQuotaText() {
+  if (!state.token) return "登录后每天免费 3 次，之后 5 积分/次";
+  const q = rpVisionQuota();
+  if (!q) return "每天免费 3 次，之后 5 积分/次";
+  if (q.unlimited) return "你已享有不限次数的 AI 识别产品信息";
+  const left = Math.max(0, Number(q.freeLeft) || 0);
+  if (left > 0) return `今日免费剩余 ${left} 次（超出后 ${Number(q.pricePoints) || 5} 积分/次）`;
+  return `今日免费次数已用完，继续使用 ${Number(q.pricePoints) || 5} 积分/次`;
+}
+function rpPaintFaceHint() {
+  const el = $("#rp-face-hint");
+  if (el) el.innerHTML = `${ico("sparkle")}<span>${esc(rpFaceQuotaText())}；图片仅用于本次识别，不保存。</span>`;
+  const btn = $("#rp-face-btn");
+  if (btn) btn.disabled = !!rpS().aiRecLoading;
+  const lb = $("#rp-face-btn-label");
+  if (lb) lb.textContent = !state.token ? "登录后 AI 自动识别" : rpS().aiRecLoading ? "正在识别产品信息…" : "AI 自动识别产品信息";
+}
+function rpPaintVisionSlots() {
+  const box = $("#rp-vision-slots");
+  if (!box) return;
+  box.innerHTML = RP_VISION_SIDES.map((side, i) => {
+    const im = rpVisionImages.find((x) => x.side === side);
+    return `<div class="rp-vslot${im ? " has-img" : ""}" data-side="${esc(side)}">
+      <div class="rp-vslot-box" role="button" tabindex="0" onclick="rpVisionPick('${esc(side)}')" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();rpVisionPick('${esc(side)}')}">${
+        im ? `<img src="${esc(im.src)}" alt="${esc(side)}图预览">
+          <button type="button" class="rp-vslot-del" aria-label="移除${esc(side)}图" onclick="event.stopPropagation();rpVisionRemove('${esc(side)}')">${ico("close")}</button>`
+          : `<span class="rp-vslot-plus">${ico("plus")}</span><span class="rp-vslot-add">上传${esc(side)}图</span>`
+      }</div>
+      <span class="rp-vslot-cap">${esc(side)}</span>
+      <input type="file" accept="image/jpeg,image/png,image/webp" hidden data-rp-vfile="${esc(side)}" onchange="rpVisionFile(this, '${esc(side)}')">
+    </div>`;
+  }).join("");
+}
+function rpVisionPick(side) {
+  if (!state.token) {
+    toast("请先登录后再使用 AI 识别产品信息", "warn");
+    location.href = loginHref("/replace");
+    return;
+  }
+  const el = document.querySelector(`#rp-vision-slots [data-rp-vfile="${side}"]`);
+  if (el) el.click();
+}
+function rpVisionRemove(side) {
+  rpVisionImages = rpVisionImages.filter((x) => x.side !== side);
+  rpPaintVisionSlots();
+}
+// 把选中的图片等比压缩到长边 ≤ 1280（JPEG），再转 data URL；失败时退回原图
+async function rpVisionCompress(file) {
+  const readAsDataUrl = (blob) =>
+    new Promise((resolve, reject) => {
+      const fr = new FileReader();
+      fr.onload = () => resolve(String(fr.result || ""));
+      fr.onerror = () => reject(new Error("读取图片失败"));
+      fr.readAsDataURL(blob);
+    });
+  const img = await new Promise((resolve, reject) => {
+    const u = URL.createObjectURL(file);
+    const im = new Image();
+    im.onload = () => {
+      URL.revokeObjectURL(u);
+      resolve(im);
+    };
+    im.onerror = () => {
+      URL.revokeObjectURL(u);
+      reject(new Error("图片无法解析"));
+    };
+    im.src = u;
+  });
+  const scale = Math.min(1, RP_VISION_MAX_EDGE / Math.max(img.naturalWidth || 1, img.naturalHeight || 1));
+  const w = Math.max(1, Math.round((img.naturalWidth || 1) * scale));
+  const h = Math.max(1, Math.round((img.naturalHeight || 1) * scale));
+  const canvas = document.createElement("canvas");
+  canvas.width = w;
+  canvas.height = h;
+  const ctx = canvas.getContext("2d");
+  ctx.fillStyle = "#ffffff";
+  ctx.fillRect(0, 0, w, h);
+  ctx.drawImage(img, 0, 0, w, h);
+  const blob = await new Promise((resolve) => canvas.toBlob((b) => resolve(b), "image/jpeg", RP_VISION_QUALITY));
+  return blob ? await readAsDataUrl(blob) : await readAsDataUrl(file);
+}
+async function rpVisionFile(input, side) {
+  const file = input && input.files && input.files[0];
+  input.value = "";
+  if (!file) return;
+  if (!/^image\/(jpeg|png|webp)$/i.test(file.type || "")) {
+    toast("仅支持 JPG / PNG / WebP 图片", "warn");
+    return;
+  }
+  if (file.size > 15 * 1024 * 1024) {
+    toast("图片不能超过 15MB，请压缩后再上传", "warn");
+    return;
+  }
+  try {
+    const src = await rpVisionCompress(file);
+    rpVisionImages = rpVisionImages.filter((x) => x.side !== side);
+    rpVisionImages.push({ side, src, name: file.name || side + ".jpg" });
+    rpPaintVisionSlots();
+  } catch (e) {
+    toast("图片处理失败，请换一张试试", "err");
+  }
+}
+async function rpVisionRecognize() {
+  if (rpS().aiRecLoading) return;
+  if (!state.token) {
+    toast("请先登录后再使用 AI 识别产品信息", "warn");
+    location.href = loginHref("/replace");
+    return;
+  }
+  if (!rpVisionImages.length) {
+    toast("请先上传至少一张产品图片（正面 / 侧面 / 背面）", "warn");
+    return;
+  }
+  const r = rpS();
+  r.aiRecLoading = true;
+  rpPaintFaceHint();
+  const btn = $("#rp-face-btn");
+  const lb = $("#rp-face-btn-label");
+  const oldLb = lb ? lb.textContent : "";
+  try {
+    const res = await api("/api/replacer/product-ai", {
+      method: "POST",
+      body: { images: rpVisionImages.map((x) => ({ side: x.side, src: x.src })) },
+      timeoutMs: 70000,
+    });
+    r.aiRecLoading = false;
+    if (res && res.quota) r.aiFaceQuota = res.quota;
+    // 用识别结果填写表单（只填空位或覆盖已有值？用户要求自动填充后自己可改：直接覆盖为识别值，用户可继续修改）
+    const nameEl = $("#rpf-name");
+    if (res.name && nameEl) nameEl.value = res.name;
+    let filled = 0;
+    Object.keys(res.fields || {}).forEach((k) => {
+      const el = document.querySelector(`#rp-modal [data-rpf="${k}"]`);
+      if (el && res.fields[k]) {
+        el.value = res.fields[k];
+        filled++;
+      }
+    });
+    // 识别到但表单里没有对应字段的信息（如保质期、储存方式、生产商、许可证号、条形码）补到表单末尾，可自行修改或清空
+    const extra = Object.keys(res.fields || {}).filter((k) => k && k !== "关键词替换" && !document.querySelector(`#rp-modal [data-rpf="${k}"]`));
+    const extraEl = $("#rp-vision-extra");
+    const extraInputs = $("#rp-vision-extra-fields");
+    if (extraEl && extraInputs) {
+      extraInputs.innerHTML = "";
+      extra.forEach((k) => {
+        const v = String(res.fields[k] || "").trim().slice(0, 500);
+        if (!v) return;
+        const lab = document.createElement("label");
+        lab.className = "field";
+        const sp = document.createElement("span");
+        sp.textContent = k;
+        const inp = document.createElement("input");
+        inp.setAttribute("data-rpf", k);
+        inp.setAttribute("maxlength", "500");
+        inp.value = v;
+        lab.appendChild(sp);
+        lab.appendChild(inp);
+        extraInputs.appendChild(lab);
+      });
+      extraEl.hidden = !extraInputs.children.length;
+    }
+    rpPaintFaceHint();
+    if (res.charged) {
+      toast(`AI 识别完成，已扣 ${res.charged} 积分，请核对后保存`, "ok");
+      api("/api/me")
+        .then((m) => {
+          if (!m || !m.user) return;
+          state.user = m.user;
+          authbar();
+        })
+        .catch(() => {});
+    } else {
+      toast(filled || res.name ? `AI 已识别并填写 ${filled + (res.name ? 1 : 0)} 项信息，请核对后保存` : "AI 未识别到产品信息，请手动填写", "ok");
+    }
+  } catch (e) {
+    r.aiRecLoading = false;
+    const code = e && e.data && e.data.code;
+    if (e && e.status === 401) {
+      toast("请先登录后再使用 AI 识别产品信息", "warn");
+      location.href = loginHref("/replace");
+    } else {
+      toast((e && e.message) || "AI 识别失败，请稍后重试", code === "AI_NEED_POINTS" ? "warn" : "err");
+      if (code === "AI_NEED_POINTS") rpLoadQuota();
+    }
+  } finally {
+    rpS().aiRecLoading = false;
+    rpPaintFaceHint();
+    if (btn) btn.disabled = false;
+    if (lb) lb.textContent = !state.token ? "登录后 AI 自动识别" : "AI 自动识别产品信息";
+  }
+}
+
 function rpEditProduct(id) {
   const r = rpS();
+  if (!state.token) {
+    toast("请先登录后再保存产品档案", "warn");
+    location.href = loginHref("/replace");
+    return;
+  }
   const editing = id ? r.products.find((p) => p.id === id) : null;
   const f = (editing && editing.fields) || {};
   const formHtml = RP_FORM_FIELDS.map(
@@ -6501,6 +6680,23 @@ function rpEditProduct(id) {
           <button type="button" class="rp-mini" aria-label="关闭" onclick="rpCloseModal()">${ico("close")}</button>
         </div>
         <div class="rp-modal-body">
+          <div class="rp-vision">
+            <div class="rp-vision-head">
+              <div>
+                <strong>${ico("sparkle")} 上传产品图，AI 自动填写</strong>
+                <p>拍或上传产品包装 / 产品的正面、侧面、背面照，AI 会识别产品名、品牌、规格、成分、配料、产地等信息并自动填好，你可以再手动修改。</p>
+              </div>
+            </div>
+            <div class="rp-vision-slots" id="rp-vision-slots"></div>
+            <div class="rp-vision-foot">
+              <p class="rp-ai-hint" id="rp-face-hint">${rpFaceHintInner()}</p>
+              <button type="button" class="btn btn-primary" id="rp-face-btn" onclick="rpVisionRecognize()">${ico("sparkle")} <span id="rp-face-btn-label">AI 自动识别产品信息</span></button>
+            </div>
+            <div class="rp-vision-extra" id="rp-vision-extra" hidden>
+              <p>额外识别到的信息（未对应到上方字段，可修改或删除）：</p>
+              <div class="form-grid rp-form" id="rp-vision-extra-fields"></div>
+            </div>
+          </div>
           <div class="form-grid rp-form">
             <label class="field span-2"><span>产品名 <em>*</em></span><input id="rpf-name" maxlength="60" value="${esc(editing ? editing.name : "")}" placeholder="如：长白山人参礼盒"></label>
             ${formHtml}
@@ -6517,8 +6713,15 @@ function rpEditProduct(id) {
       </div>
     </div>`,
   );
+  rpVisionImages = [];
+  rpPaintVisionSlots();
+  rpPaintFaceHint();
   const inp = $("#rpf-name");
   if (inp) inp.focus();
+}
+// 弹窗内 AI 提示（不依赖 #rp-face-hint 存在）
+function rpFaceHintInner() {
+  return `${ico("sparkle")}<span>${esc(rpFaceQuotaText())}；图片仅用于本次识别，不保存。</span>`;
 }
 function rpCloseModal() {
   const el = $("#rp-modal");
@@ -6529,6 +6732,12 @@ function rpSaveProduct(id) {
   const nameEl = $("#rpf-name");
   const name = ((nameEl && nameEl.value) || "").trim();
   if (!name) return toast("请填写产品名", "err");
+  if (!state.token) {
+    toast("请先登录后再保存产品档案", "warn");
+    rpCloseModal();
+    location.href = loginHref("/replace");
+    return;
+  }
   const fields = {};
   document.querySelectorAll("#rp-modal [data-rpf]").forEach((el) => {
     const k = el.dataset.rpf;
@@ -6633,6 +6842,7 @@ async function rpLoadTemplatePrompt(id, idx) {
     r.source = `来自「${t.title}」· 提示词 ${Math.min(idx + 1, items.length)}`;
     r.result = null;
     rpRender();
+    rpPaintAiHint();
   } catch {
     /* 模板不存在或网络异常时保持可手动粘贴 */
   }
@@ -6649,7 +6859,6 @@ async function replacePage(q) {
   r.rules = [];
   r.source = "";
   const tplId = q && q.get("tpl");
-  rpEnsureDevice();
   rpRender();
   if (tplId) rpLoadTemplatePrompt(tplId, Number((q && q.get("i")) || 0));
   if (state.user && state.token) rpCloudSync();

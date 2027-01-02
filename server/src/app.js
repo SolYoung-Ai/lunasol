@@ -150,6 +150,7 @@ export async function handleRequest(request, env) {
     if (path === "/api/products" && method === "PUT") return json(await handlePutProducts(request, env));
     if (path === "/api/replacer/ai/quota" && method === "GET") return json(await replacerAiQuota(request, env));
     if (path === "/api/replacer/ai" && method === "POST") return json(await handleReplacerAi(request, env));
+    if (path === "/api/replacer/product-ai" && method === "POST") return json(await handleProductAi(request, env));
 
     // ---- 投稿：设计师提交模板、审核通过发积分 ----
     if (path === "/api/creator/upload" && method === "POST") return json(await creatorUploadMedia(request, env), 201);
@@ -1238,13 +1239,18 @@ async function adminReviewSubmission(request, env) {
 /* ---------------- 替换器：AI 智能替换（Workers AI） ---------------- */
 
 const REPLACER_AI_MAX_CHARS = 6000;
-const REPLACER_AI_FREE_DAILY = 10; // 普通用户每天免费 AI 替换次数（未登录按 IP / 登录按账号）
-const REPLACER_AI_PRICE_POINTS = 1; // 超出免费次数后每次消耗的积分
+const REPLACER_AI_FREE_DAILY = 3; // 每个 AI 功能每天免费次数（必须登录，按账号统计：AI 精准替换、产品信息识别各自独立 3 次）
+const REPLACER_AI_PRICE_POINTS = 5; // 超出免费次数后每次消耗的积分
 const REPLACER_AI_GLOBAL_LIMIT_DEFAULT = 800; // 全站每日 AI 调用总上限（保护模型费用），可用 env.REPLACER_AI_DAILY_GLOBAL 覆盖
+const PRODUCT_AI_MAX_IMAGES = 3; // 产品信息识别：最多上传 3 张图（正面 / 侧面 / 背面）
+const PRODUCT_AI_MAX_IMAGE_BYTES = 3 * 1024 * 1024; // 单张图上限 3MB（前端会先压缩到 ~1MB 再上传）
 const DEEPSEEK_API_URL = "https://api.deepseek.com/chat/completions";
 // 未配置 DeepSeek 或调用失败时的 Workers AI 备用模型
 const REPLACER_AI_MODELS = ["@cf/openai/gpt-oss-20b", "@cf/qwen/qwen3.8-27b"];
-const CLIENT_DEVICE_HEADER = "X-LS-Device"; // 未登录替换器匿名设备指纹（前端随机 ID，用于防止换 IP 重置免费次数）
+// 产品信息识别（看图）：DeepSeek 支持视觉时用 DeepSeek，否则用 Workers AI 视觉模型
+const PRODUCT_AI_MODELS = ["@cf/meta/llama-3.2-11b-vision-instruct", "@cf/meta/llama-4-scout-17b-16e-instruct"];
+const AI_KIND_REPLACE = "replace";
+const AI_KIND_RECOGNIZE = "recognize";
 
 function normalizeReplacerProduct(raw) {
   const name = String((raw && raw.name) || "").replace(/[\u0000-\u001f]/g, " ").trim().slice(0, 60);
@@ -1320,36 +1326,7 @@ function parseAiJson(raw) {
   }
 }
 
-// 未登录免费额度：同一设备（浏览器指纹）+ 同一 IP 双向计数，取其中已用更多的一项
-// 正常未登录用户既不会在同一 IP 上换设备刷新，也不会在同一设备上换 IP 刷新（切网络/代理/移动数据）
-async function clientDeviceId(request, env) {
-  const raw = String(request.headers.get(CLIENT_DEVICE_HEADER) || "").trim().toLowerCase();
-  // 仅接受前端生成的随机 ID（8–64 位字母数字/连字符）；缺失或非法时按无设备处理（只按 IP 计数）
-  if (!/^[a-z0-9_-]{8,64}$/.test(raw)) return "";
-  // 签名校验（X-LS-Device-Sig = HMAC(env.AUTH_SECRET, day + ":" + 设备ID)）：防止脚本伪造随机设备头绕过免费次数
-  // 旧客户端不带签名时仍兼容（只按 IP 计数）
-  const secret = env && env.AUTH_SECRET ? String(env.AUTH_SECRET) : "";
-  const sig = String(request.headers.get("X-LS-Device-Sig") || "").trim().toLowerCase();
-  if (!sig) return "";
-  if (!secret) return "";
-  try {
-    const expect = await hmacSha256Hex(secret, replacerAiDay() + ":" + raw);
-    return safeEqual(expect, sig) ? raw : "";
-  } catch {
-    return "";
-  }
-}
-// 设备头签名由服务端下发：这里用与前端一致的 HMAC 方案（前端从 /api/replacer/ai/quota 的 deviceSig 获得）
-async function signDeviceId(env, device) {
-  const secret = env && env.AUTH_SECRET ? String(env.AUTH_SECRET) : "";
-  if (!secret) return "";
-  try {
-    return await hmacSha256Hex(secret, replacerAiDay() + ":" + device);
-  } catch {
-    return "";
-  }
-}
-// 未登录按 IP、登录按账号统计；永久会员与管理员不限次数
+// 自然日按北京时间划分
 function replacerAiDay() {
   return new Date(Date.now() + 8 * 3600 * 1000).toISOString().slice(0, 10);
 }
@@ -1357,69 +1334,59 @@ function replacerAiGlobalLimit(env) {
   const n = Number(env && env.REPLACER_AI_DAILY_GLOBAL);
   return Number.isFinite(n) && n > 0 ? Math.floor(n) : REPLACER_AI_GLOBAL_LIMIT_DEFAULT;
 }
-async function replacerAiUsageRow(env, day, userId, ip) {
+function aiKindLabel(kind) {
+  return kind === AI_KIND_RECOGNIZE ? "AI 识别产品信息" : "AI 精准替换";
+}
+async function aiUsageRow(env, day, userId, kind) {
   const row = await env.DB.prepare("SELECT free_used, paid_used FROM replacer_ai_usage WHERE day = ? AND user_id = ? AND ip = ?")
-    .bind(day, userId, ip)
+    .bind(day, userId, kind === AI_KIND_RECOGNIZE ? AI_KIND_RECOGNIZE : "")
     .first();
   return { freeUsed: Number((row && row.free_used) || 0), paidUsed: Number((row && row.paid_used) || 0) };
 }
-async function replacerAiDeviceFreeUsed(env, day, device) {
-  if (!device) return 0;
-  const row = await env.DB.prepare("SELECT free_used FROM replacer_ai_device_usage WHERE day = ? AND device = ?")
-    .bind(day, device)
-    .first();
-  return Number((row && row.free_used) || 0);
+// 计次键：replace 用空串（兼容旧数据：旧版登录用户 ip 列为 ''），recognize 用 'recognize'；两者都满足旧唯一索引 (day,user_id,ip)
+function aiUsageKey(kind) {
+  return kind === AI_KIND_RECOGNIZE ? AI_KIND_RECOGNIZE : "";
 }
-async function replacerAiQuotaPayload(env, ctx) {
+async function aiUsagePayload(env, ctx) {
   const base = {
-    available: !!(env.DEEPSEEK_API_KEY || (env.AI && typeof env.AI.run === "function")),
+    available: ctx.available,
     freeLimit: REPLACER_AI_FREE_DAILY,
     pricePoints: REPLACER_AI_PRICE_POINTS,
     loggedIn: !!ctx.user,
     unlimited: !!ctx.unlimited,
+    kind: ctx.kind,
+    kindLabel: aiKindLabel(ctx.kind),
   };
   let localPoints = 0;
   if (ctx.user) {
     const u = await env.DB.prepare("SELECT points FROM users WHERE id = ?").bind(ctx.user.id).first();
     localPoints = Number((u && u.points) || 0);
   }
+  if (!ctx.user) return { ...base, freeUsed: 0, freeLeft: 0, paidUsed: 0, localPoints };
   if (ctx.unlimited) return { ...base, freeUsed: 0, freeLeft: REPLACER_AI_FREE_DAILY, paidUsed: 0, localPoints };
-  const used = await replacerAiUsageRow(env, ctx.day, ctx.userId, ctx.ip);
-  const deviceUsed = ctx.user ? 0 : await replacerAiDeviceFreeUsed(env, ctx.day, ctx.device || "");
-  const freeUsed = Math.max(used.freeUsed, deviceUsed);
+  const used = await aiUsageRow(env, ctx.day, ctx.user.id, ctx.kind);
   return {
     ...base,
-    freeUsed,
-    freeLeft: Math.max(0, REPLACER_AI_FREE_DAILY - freeUsed),
+    freeUsed: used.freeUsed,
+    freeLeft: Math.max(0, REPLACER_AI_FREE_DAILY - used.freeUsed),
     paidUsed: used.paidUsed,
     localPoints,
   };
 }
+// 额度接口：必须登录；返回 AI 精准替换与产品识别的当天额度（各自独立 3 次免费，之后 5 积分/次）
 export async function replacerAiQuota(request, env) {
   if (!env.DB) throw new HttpError(503, "服务尚未就绪");
-  const auth = await authenticate(request, env);
-  const user = auth ? auth.user : null;
-  const unlimited = !!(user && (user.forever || isAdminEmail(env, user.email)));
-  const rawDevice = user ? "" : String(request.headers.get(CLIENT_DEVICE_HEADER) || "").trim().toLowerCase();
-  const device = user ? "" : await clientDeviceId(request, env);
-  const ctx = {
-    user,
-    unlimited,
-    day: replacerAiDay(),
-    userId: user ? user.id : 0,
-    ip: user ? "" : String(request.headers.get("CF-Connecting-IP") || "unknown").slice(0, 64),
-    device,
-  };
-  const payload = await replacerAiQuotaPayload(env, ctx);
-  // 未登录时下发当天的设备签名：前端带 X-LS-Device + X-LS-Device-Sig，服务端据此按设备维度计数
-  if (!user && /^[a-z0-9_-]{8,64}$/.test(rawDevice)) {
-    const sig = await signDeviceId(env, rawDevice);
-    if (sig) payload.deviceSig = sig;
-  }
-  return payload;
+  const user = await requireAiUser(request, env);
+  const unlimited = !!(user.forever || isAdminEmail(env, user.email));
+  const day = replacerAiDay();
+  const hasReplaceModel = !!(env.DEEPSEEK_API_KEY || env.REPLACER_AI_MODEL || (env.AI && typeof env.AI.run === "function"));
+  const hasProductModel = !!(env.PRODUCT_AI_KEY || (env.AI && typeof env.AI.run === "function"));
+  const replace = await aiUsagePayload(env, { user, unlimited, day, kind: AI_KIND_REPLACE, available: hasReplaceModel });
+  const recognize = await aiUsagePayload(env, { user, unlimited, day, kind: AI_KIND_RECOGNIZE, available: hasProductModel });
+  return { ...replace, features: { replace, recognize } };
 }
 // 可用积分：站内积分（投稿 / 兑换码） + 一人付管理的积分余额
-async function replacerAiBalance(env, userId) {
+async function aiBalance(env, userId) {
   const u = await env.DB.prepare("SELECT points FROM users WHERE id = ?").bind(userId).first();
   const local = Math.max(0, Number((u && u.points) || 0));
   let opc = 0;
@@ -1436,8 +1403,8 @@ async function replacerAiBalance(env, userId) {
   }
   return { local, opc, total: local + opc };
 }
-// 扣 1 积分：优先站内积分，不足时调一人付 /consume 核销 1 点；同一天同一付费序号使用同一幂等键，超时重试不会重复扣
-async function chargeReplacerAiPoint(env, userId, day, paidSeq) {
+// 扣 REPLACER_AI_PRICE_POINTS 积分：优先站内积分，不足时调一人付 /consume 核销；同一天同一功能同一付费序号使用同一幂等键，超时重试不会重复扣
+async function chargeAiPoints(env, userId, day, kind, paidSeq) {
   const now = Date.now();
   const res = await env.DB.prepare("UPDATE users SET points = points - ?, updated_at = ? WHERE id = ? AND points >= ?")
     .bind(REPLACER_AI_PRICE_POINTS, now, userId, REPLACER_AI_PRICE_POINTS)
@@ -1455,10 +1422,15 @@ async function chargeReplacerAiPoint(env, userId, day, paidSeq) {
   if (!(access && access.access_granted === true && access.requires_consumption !== false && Number(access.remaining) >= REPLACER_AI_PRICE_POINTS)) {
     return { ok: false, code: "INSUFFICIENT" };
   }
-  const idem = "rpl-" + userId + "-" + String(day).replace(/-/g, "") + "-" + paidSeq;
+  const idem = "rpl-" + (kind === AI_KIND_RECOGNIZE ? "rec" : "rep") + "-" + userId + "-" + String(day).replace(/-/g, "") + "-" + paidSeq;
   let out;
   try {
-    out = await opcpayConsume(env, keys.points, { user_id: opUser, idempotency_key: idem, amount: REPLACER_AI_PRICE_POINTS, reason: "AI 精准替换 1 次" });
+    out = await opcpayConsume(env, keys.points, {
+      user_id: opUser,
+      idempotency_key: idem,
+      amount: REPLACER_AI_PRICE_POINTS,
+      reason: aiKindLabel(kind) + " 1 次",
+    });
   } catch {
     return { ok: false, code: "PENDING" };
   }
@@ -1474,6 +1446,101 @@ async function chargeReplacerAiPoint(env, userId, day, paidSeq) {
   if (out && out.status === "FAILED" && /余额|不足|额度|quota|insufficient/i.test(text)) return { ok: false, code: "INSUFFICIENT" };
   return { ok: false, code: "PENDING" };
 }
+
+// AI 功能统一要求登录：未登录返回 401 + code=LOGIN_REQUIRED，前端据此弹出登录
+async function requireAiUser(request, env) {
+  const auth = await authenticate(request, env);
+  if (!auth || !auth.user) throw new HttpError(401, "请先登录后再使用 AI 功能", { code: "LOGIN_REQUIRED" });
+  return auth.user;
+}
+// 统一占用一次额度（必须登录）：返回 { mode, rollback(), charge() }
+// 免费次数内：占用 free_used（模型失败时 rollback 退回）；用完后：模型成功再 charge 扣积分（站内积分 / 一人付）
+async function reserveAiQuota(env, ctx) {
+  const { user, unlimited, day, kind } = ctx;
+  if (!user) throw new HttpError(401, "请先登录后再使用 AI 功能", { code: "LOGIN_REQUIRED" });
+  if (unlimited) return { mode: "unlimited", rollback: async () => {}, charge: async () => ({ charged: 0, channel: "unlimited" }) };
+  // 全站每日总额度保护（防止被刷量或密钥被滥用）
+  const limit = replacerAiGlobalLimit(env);
+  const g = await env.DB.prepare("SELECT COALESCE(SUM(free_used + paid_used), 0) AS n FROM replacer_ai_usage WHERE day = ? AND user_id > 0").bind(day).first();
+  if (Number((g && g.n) || 0) >= limit) throw new HttpError(429, "今日 AI 服务的额度已用完，请明天再来");
+
+  const now = Date.now();
+  const userId = user.id;
+  const key = aiUsageKey(kind);
+  await env.DB.prepare(
+    "INSERT INTO replacer_ai_usage (day, user_id, ip, kind, free_used, paid_used, updated_at) VALUES (?, ?, ?, ?, 0, 0, ?) ON CONFLICT(day, user_id, ip) DO NOTHING",
+  )
+    .bind(day, userId, key, kind, now)
+    .run();
+  const upd = await env.DB.prepare(
+    "UPDATE replacer_ai_usage SET free_used = free_used + 1, updated_at = ? WHERE day = ? AND user_id = ? AND ip = ? AND free_used < ?",
+  )
+    .bind(now, day, userId, key, REPLACER_AI_FREE_DAILY)
+    .run();
+  const changed = upd && upd.meta ? Number(upd.meta.changes || 0) : 0;
+  const rollback = async () => {
+    try {
+      await env.DB.prepare(
+        "UPDATE replacer_ai_usage SET free_used = CASE WHEN free_used > 0 THEN free_used - 1 ELSE 0 END, updated_at = ? WHERE day = ? AND user_id = ? AND ip = ?",
+      )
+        .bind(Date.now(), day, userId, key)
+        .run();
+    } catch {
+      /* 回滚失败：仅损失一次免费额度，不影响用户 */
+    }
+  };
+  if (changed > 0) {
+    return { mode: "free", rollback, charge: async () => ({ charged: 0, channel: "free" }) };
+  }
+  // 免费次数已用完：需要有足够积分
+  const bal = await aiBalance(env, userId);
+  if (bal.total < REPLACER_AI_PRICE_POINTS) {
+    const label = aiKindLabel(kind);
+    throw new HttpError(
+      402,
+      `今日${label} ${REPLACER_AI_FREE_DAILY} 次免费已用完，继续使用需 ${REPLACER_AI_PRICE_POINTS} 积分/次（当前可用 ${bal.total} 积分），请先充值或使用兑换码`,
+      { code: "AI_NEED_POINTS", need: REPLACER_AI_PRICE_POINTS, have: bal.total, freeLimit: REPLACER_AI_FREE_DAILY, kind },
+    );
+  }
+  return {
+    mode: "points",
+    rollback: async () => {},
+    charge: async () => {
+      // 原子取号：并发付费请求各自拿到唯一序号，避免共用同一幂等键只扣一次
+      const seqRow = await env.DB.prepare(
+        "UPDATE replacer_ai_usage SET paid_used = paid_used + 1, updated_at = ? WHERE day = ? AND user_id = ? AND ip = ? RETURNING paid_used",
+      )
+        .bind(Date.now(), day, userId, key)
+        .first();
+      const paidSeq = Number(seqRow && seqRow.paid_used) || 0;
+      if (!paidSeq) throw new HttpError(502, "AI 计费暂时不可用，请稍后重试");
+      const pay = await chargeAiPoints(env, userId, day, kind, paidSeq);
+      if (!pay.ok) {
+        if (pay.code === "INSUFFICIENT") {
+          try {
+            await env.DB.prepare(
+              "UPDATE replacer_ai_usage SET paid_used = CASE WHEN paid_used = ? THEN paid_used - 1 ELSE paid_used END, updated_at = ? WHERE day = ? AND user_id = ? AND ip = ?",
+            )
+              .bind(paidSeq, Date.now(), day, userId, key)
+              .run();
+          } catch {
+            /* 回滚失败只影响当天已用次数展示 */
+          }
+          throw new HttpError(402, "积分不足，无法完成本次 AI 操作，请先充值或使用兑换码", {
+            code: "AI_NEED_POINTS",
+            need: REPLACER_AI_PRICE_POINTS,
+            have: 0,
+            freeLimit: REPLACER_AI_FREE_DAILY,
+            kind,
+          });
+        }
+        throw new HttpError(502, "积分扣减确认中，请稍后重试（不会重复扣费）", { code: "AI_CHARGE_PENDING" });
+      }
+      return { charged: REPLACER_AI_PRICE_POINTS, channel: pay.channel === "opcpay" ? "opcpay" : "points" };
+    },
+  };
+}
+
 async function deepseekReplace(env, prompt, messages) {
   const key = String(env.DEEPSEEK_API_KEY || "").trim();
   if (!key) throw new Error("deepseek key missing");
@@ -1586,9 +1653,10 @@ async function callReplacerModel(env, prompt, product) {
 }
 
 export async function handleReplacerAi(request, env) {
-  const hasModel = !!(env.DEEPSEEK_API_KEY || (env.AI && typeof env.AI.run === "function"));
+  const hasModel = !!(env.DEEPSEEK_API_KEY || env.REPLACER_AI_MODEL || (env.AI && typeof env.AI.run === "function"));
   if (!hasModel) throw new HttpError(503, "AI 精准替换暂未开启，请稍后再试");
   if (!env.DB) throw new HttpError(503, "服务尚未就绪，请稍后重试");
+  const user = await requireAiUser(request, env);
   const body = await readJson(request);
   const prompt = String(body.prompt == null ? "" : body.prompt)
     .replace(/\r\n/g, "\n")
@@ -1600,120 +1668,10 @@ export async function handleReplacerAi(request, env) {
   if (product.name && !product.fields["产品名"]) product.fields["产品名"] = product.name;
   if (product.name && !product.fields["品牌"]) product.fields["品牌"] = product.name;
 
-  const auth = await authenticate(request, env);
-  const user = auth ? auth.user : null;
-  const unlimited = !!(user && (user.forever || isAdminEmail(env, user.email)));
+  const unlimited = !!(user.forever || isAdminEmail(env, user.email));
   const day = replacerAiDay();
-  const userId = user ? user.id : 0;
-  const ip = user ? "" : String(request.headers.get("CF-Connecting-IP") || "unknown").slice(0, 64);
-  const device = user ? "" : await clientDeviceId(request, env);
-  const quotaCtx = { user, unlimited, day, userId, ip, device };
-
-  // 全站每日总额度保护（防止匿名刷量或密钥被滥用）
-  if (!unlimited) {
-    const limit = replacerAiGlobalLimit(env);
-    const g = await env.DB.prepare("SELECT COALESCE(SUM(free_used + paid_used), 0) AS n FROM replacer_ai_usage WHERE day = ?").bind(day).first();
-    if (Number((g && g.n) || 0) >= limit) {
-      throw new HttpError(429, "今日 AI 精准替换的服务额度已用完，请明天再来");
-    }
-  }
-
-  let mode = "unlimited";
-  let freeReserved = false;
-  let deviceReserved = false;
-  if (!unlimited) {
-    // 1) 尝试占用一次免费额度（原子条件更新，避免并发超用）
-    const now = Date.now();
-    await env.DB.prepare(
-      "INSERT INTO replacer_ai_usage (day, user_id, ip, free_used, paid_used, updated_at) VALUES (?, ?, ?, 0, 0, ?) ON CONFLICT(day, user_id, ip) DO NOTHING",
-    )
-      .bind(day, userId, ip, now)
-      .run();
-    const upd = await env.DB.prepare(
-      "UPDATE replacer_ai_usage SET free_used = free_used + 1, updated_at = ? WHERE day = ? AND user_id = ? AND ip = ? AND free_used < ?",
-    )
-      .bind(now, day, userId, ip, REPLACER_AI_FREE_DAILY)
-      .run();
-    const changed = upd && upd.meta ? Number(upd.meta.changes || 0) : 0;
-    // 同一 IP 的免费次数已用完（常见于换设备/换浏览器）
-    let ipFreeExhausted = changed <= 0;
-    if (!ipFreeExhausted && !user && device) {
-      // 同一设备（换 IP 场景）：原子占用设备维度免费次数，已用完则回滚 IP 占用
-      await env.DB.prepare(
-        "INSERT INTO replacer_ai_device_usage (day, device, free_used, last_ip, updated_at) VALUES (?, ?, 0, ?, ?) ON CONFLICT(day, device) DO NOTHING",
-      )
-        .bind(day, device, ip, now)
-        .run();
-      const dup = await env.DB.prepare(
-        "UPDATE replacer_ai_device_usage SET free_used = free_used + 1, last_ip = ?, updated_at = ? WHERE day = ? AND device = ? AND free_used < ?",
-      )
-        .bind(ip, now, day, device, REPLACER_AI_FREE_DAILY)
-        .run();
-      const dChanged = dup && dup.meta ? Number(dup.meta.changes || 0) : 0;
-      if (dChanged > 0) {
-        deviceReserved = true;
-      } else {
-        ipFreeExhausted = true;
-        // 回滚刚才 IP 维度的占用（设备维度已满，本次不得计费给匿名用户）
-        try {
-          await env.DB.prepare(
-            "UPDATE replacer_ai_usage SET free_used = CASE WHEN free_used > 0 THEN free_used - 1 ELSE 0 END, updated_at = ? WHERE day = ? AND user_id = ? AND ip = ?",
-          )
-            .bind(Date.now(), day, 0, ip)
-            .run();
-        } catch {
-          /* 回滚失败：仅多耗一次 IP 维度免费额度，不影响用户 */
-        }
-      }
-    }
-    if (!ipFreeExhausted) {
-      mode = "free";
-      freeReserved = true;
-    } else {
-      // 2) 免费额度已用完：需要登录并有 1 积分
-      if (!user) {
-        throw new HttpError(
-          402,
-          `今日 ${REPLACER_AI_FREE_DAILY} 次免费 AI 替换已用完，登录后可用积分继续使用（${REPLACER_AI_PRICE_POINTS} 积分/次）`,
-          { code: "AI_FREE_LIMIT_LOGIN", freeLimit: REPLACER_AI_FREE_DAILY },
-        );
-      }
-      const bal = await replacerAiBalance(env, user.id);
-      if (bal.total < REPLACER_AI_PRICE_POINTS) {
-        throw new HttpError(
-          402,
-          `今日免费次数已用完，继续使用 AI 替换需 ${REPLACER_AI_PRICE_POINTS} 积分（当前可用 ${bal.total} 积分），请先充值或使用兑换码`,
-          { code: "AI_NEED_POINTS", need: REPLACER_AI_PRICE_POINTS, have: bal.total, freeLimit: REPLACER_AI_FREE_DAILY },
-        );
-      }
-      mode = "points";
-    }
-  }
-
-  const rollbackFree = async () => {
-    if (freeReserved) {
-      try {
-        await env.DB.prepare(
-          "UPDATE replacer_ai_usage SET free_used = CASE WHEN free_used > 0 THEN free_used - 1 ELSE 0 END, updated_at = ? WHERE day = ? AND user_id = ? AND ip = ?",
-        )
-          .bind(Date.now(), day, userId, ip)
-          .run();
-      } catch {
-        /* 回滚失败：仅损失一次免费额度，不影响用户 */
-      }
-    }
-    if (deviceReserved) {
-      try {
-        await env.DB.prepare(
-          "UPDATE replacer_ai_device_usage SET free_used = CASE WHEN free_used > 0 THEN free_used - 1 ELSE 0 END, updated_at = ? WHERE day = ? AND device = ?",
-        )
-          .bind(Date.now(), day, device)
-          .run();
-      } catch {
-        /* 回滚失败：仅损失一次设备维度免费额度，不影响用户 */
-      }
-    }
-  };
+  const quotaCtx = { user, unlimited, day, kind: AI_KIND_REPLACE };
+  const gate = await reserveAiQuota(env, quotaCtx);
 
   let ai = null;
   try {
@@ -1722,56 +1680,245 @@ export async function handleReplacerAi(request, env) {
     ai = null;
   }
   if (!ai) {
-    // 模型不可用/超时：不扣次数、不扣积分，直接提示稍后重试（不再静默回退本地规则替换）
-    await rollbackFree();
+    // 模型不可用/超时：不扣次数、不扣积分，直接提示稍后重试
+    await gate.rollback();
     throw new HttpError(502, "AI 精准替换暂时不可用，请稍后再试");
   }
-
-  // AI 成功：付费模式扣 1 积分（先扣费成功才返回结果）
-  let charged = 0;
-  let channel = mode;
-  if (mode === "points") {
-    // 原子取号：并发付费请求各自拿到唯一序号，避免共用同一幂等键只扣一次
-    const seqRow = await env.DB.prepare(
-      "UPDATE replacer_ai_usage SET paid_used = paid_used + 1, updated_at = ? WHERE day = ? AND user_id = ? AND ip = ? RETURNING paid_used",
-    )
-      .bind(Date.now(), day, userId, ip)
-      .first();
-    const paidSeq = Number(seqRow && seqRow.paid_used) || 0;
-    if (!paidSeq) throw new HttpError(502, "AI 计费暂时不可用，请稍后重试");
-    const pay = await chargeReplacerAiPoint(env, user.id, day, paidSeq);
-    if (!pay.ok) {
-      if (pay.code === "INSUFFICIENT") {
-        // 明确未扣减：仅当本次仍是最新序号时退回；已有更新请求取过号则保留空洞，避免幂等键被复用
-        try {
-          await env.DB.prepare(
-            "UPDATE replacer_ai_usage SET paid_used = CASE WHEN paid_used = ? THEN paid_used - 1 ELSE paid_used END, updated_at = ? WHERE day = ? AND user_id = ? AND ip = ?",
-          )
-            .bind(paidSeq, Date.now(), day, userId, ip)
-            .run();
-        } catch {
-          /* 回滚失败只影响当天已用次数展示 */
-        }
-        throw new HttpError(402, "积分不足，无法完成 AI 替换，请先充值或使用兑换码", {
-          code: "AI_NEED_POINTS",
-          need: REPLACER_AI_PRICE_POINTS,
-          have: 0,
-          freeLimit: REPLACER_AI_FREE_DAILY,
-        });
-      }
-      throw new HttpError(502, "积分扣减确认中，请稍后重试（不会重复扣费）", { code: "AI_CHARGE_PENDING" });
-    }
-    charged = 1;
-    channel = pay.channel === "opcpay" ? "opcpay" : "points";
-  }
+  // AI 成功：免费次数用完后扣积分（先扣费成功才返回结果）
+  const paid = await gate.charge();
   return {
     prompt: ai.prompt,
     changes: ai.changes,
     model: ai.model,
     source: "ai",
-    charged,
-    channel,
-    quota: await replacerAiQuotaPayload(env, quotaCtx),
+    charged: paid.charged,
+    channel: paid.channel,
+    quota: await aiUsagePayload(env, quotaCtx),
+  };
+}
+
+/* ---------------- 产品信息 AI 识别（上传正面/侧面/背面图 → 自动填写产品档案字段） ---------------- */
+
+const PRODUCT_FIELD_CANON = (() => {
+  const map = {};
+  const groups = {
+    产品名: ["产品名", "产品名称", "品名", "商品名", "product_name", "product name", "product", "name"],
+    品牌: ["品牌", "品牌名", "brand"],
+    规格: ["规格", "净含量", "容量", "净重", "spec", "net_content", "net content", "size", "volume", "weight"],
+    核心卖点: ["核心卖点", "卖点", "卖点文案", "selling_point", "selling points", "highlights", "highlight"],
+    包装材质: ["包装材质", "包装", "材质", "material", "package"],
+    主色: ["主色", "主色调", "颜色", "color", "colour"],
+    目标人群: ["目标人群", "人群", "适用人群", "audience", "target audience"],
+    场景: ["场景", "使用场景", "适用场景", "scene", "occasion"],
+    价格: ["价格", "售价", "price"],
+    产品类型: ["产品类型", "品类", "product_type", "category"],
+    包装形态: ["包装形态", "包装形式", "包装规格", "package_type"],
+    产品形态: ["产品形态", "剂型", "形态", "form", "format"],
+    口味口感: ["口味口感", "口味", "口感", "flavor", "taste"],
+    成分功效: ["成分功效", "成分", "配料", "配料表", "功效", "ingredients", "composition"],
+    产地溯源: ["产地溯源", "产地", "原产地", "溯源", "origin"],
+    保质期: ["保质期", "有效期", "shelf_life", "shelf life", "expiry"],
+    储存方式: ["储存方式", "储存条件", "保存方式", "storage"],
+    用法用量: ["用法用量", "食用方法", "使用方法", "使用说明", "usage", "directions"],
+    生产商: ["生产商", "生产企业", "生产厂家", "制造商", "manufacturer", "producer"],
+    许可证号: ["许可证号", "生产许可证", "SC", "生产许可", "license"],
+    条形码: ["条形码", "条码", "barcode", "ean"],
+    关键词替换: [],
+  };
+  for (const [canon, names] of Object.entries(groups)) {
+    map[canon.toLowerCase()] = canon;
+    for (const n of names) map[String(n).toLowerCase()] = canon;
+  }
+  return map;
+})();
+function canonProductField(raw) {
+  const key = String(raw || "").trim().toLowerCase();
+  if (PRODUCT_FIELD_CANON[key]) return PRODUCT_FIELD_CANON[key];
+  for (const [k, v] of Object.entries(PRODUCT_FIELD_CANON)) {
+    if (k && (key.includes(k) || k.includes(key)) && key.length >= 2) return v;
+  }
+  return "";
+}
+
+// 解析图片 data URL（image/jpeg|png|webp）→ { mediaType, b64, bytes }
+function parseImageDataUrl(raw) {
+  const s = String(raw || "").trim();
+  const m = /^data:(image\/(?:jpeg|jpg|png|webp));base64,([A-Za-z0-9+/=\s]+)$/i.exec(s);
+  if (!m) return null;
+  let mediaType = m[1].toLowerCase();
+  if (mediaType === "image/jpg") mediaType = "image/jpeg";
+  const b64 = m[2].replace(/\s+/g, "");
+  if (!b64) return null;
+  const bytes = Math.floor((b64.length * 3) / 4) - (b64.endsWith("==") ? 2 : b64.endsWith("=") ? 1 : 0);
+  return { mediaType, b64, bytes };
+}
+// 规范化产品识别请求里的图片：最多 3 张（正面/侧面/背面），单张 ≤ 3MB，总 base64 ≤ 9MB
+function normalizeProductImages(raw) {
+  if (!Array.isArray(raw)) return [];
+  const out = [];
+  let total = 0;
+  for (const item of raw.slice(0, PRODUCT_AI_MAX_IMAGES + 2)) {
+    if (out.length >= PRODUCT_AI_MAX_IMAGES) break;
+    const src = typeof item === "string" ? item : item && item.src;
+    const side = typeof item === "string" ? "" : String((item && item.side) || "").slice(0, 10);
+    const parsed = parseImageDataUrl(src);
+    if (!parsed) throw new HttpError(400, "图片格式不支持，请上传 JPG / PNG / WebP 图片");
+    if (parsed.bytes > PRODUCT_AI_MAX_IMAGE_BYTES) throw new HttpError(400, "单张图片不能超过 3MB，请压缩后再试");
+    total += parsed.b64.length;
+    if (total > 9 * 1024 * 1024) throw new HttpError(400, "图片过大，请压缩后再试");
+    out.push({ side, ...parsed });
+  }
+  return out;
+}
+function productAiMessages(images) {
+  const sides = images.map((im) => im.side).filter(Boolean);
+  const sideText = sides.length ? `（按上传顺序：${images.map((im, i) => im.side || `图${i + 1}`).join("、")}）` : "";
+  const system = [
+    "你是电商产品信息录入助手。用户会上传产品包装或产品正面、侧面、背面的照片。",
+    "请从图片中尽量准确地识别并提取产品信息，只输出一个 JSON 对象，不要 markdown 代码块，不要多余解释。",
+    "JSON 字段固定为 product_name（产品名）、brand（品牌）、spec（规格/净含量）、selling_points（用 1-3 句简短中文总结核心卖点，只能依据包装上可见信息，例如成分/功效/工艺/适用人群）、packaging_material（包装材质）、main_color（主色）、target_audience（目标人群）、scene（使用场景）、price（价格，包装上没有就留空）、product_type（产品类型）、package_form（包装形态，如 礼盒/袋装/瓶装）、product_form（产品形态，如 膏体/颗粒/液体/固体）、flavor（口味口感）、ingredients（成分功效，含配料表与功效）、origin（产地溯源，原产地/产区）、shelf_life（保质期）、storage（储存方式）、usage（用法用量）、manufacturer（生产商）、license（生产许可证号）、barcode（条形码）。",
+    "所有字段值用简体中文；看不清或图片中没有的信息必须留空字符串，绝对不要编造；条形码、许可证号、标准号只在清晰可读时填写。",
+    "示例：{\"product_name\":\"\",\"brand\":\"\",\"spec\":\"\",\"selling_points\":\"\",\"packaging_material\":\"\",\"main_color\":\"\",\"target_audience\":\"\",\"scene\":\"\",\"price\":\"\",\"product_type\":\"\",\"package_form\":\"\",\"product_form\":\"\",\"flavor\":\"\",\"ingredients\":\"\",\"origin\":\"\",\"shelf_life\":\"\",\"storage\":\"\",\"usage\":\"\",\"manufacturer\":\"\",\"license\":\"\",\"barcode\":\"\"}",
+  ].join("\n");
+  const content = [
+    { type: "text", text: `请识别这些产品图片${sideText}上的产品信息，按指定 JSON 返回。` },
+    ...images.map((im) => ({ type: "image_url", image_url: { url: `data:${im.mediaType};base64,${im.b64}` } })),
+  ];
+  return [
+    { role: "system", content: system },
+    { role: "user", content },
+  ];
+}
+// 把模型 JSON 归一为 { fields: {中文标签: 值}, name }
+function interpretProductInfo(parsed) {
+  if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) return null;
+  const src = parsed.fields && typeof parsed.fields === "object" ? { ...parsed, ...parsed.fields } : parsed;
+  const fields = {};
+  let used = 0;
+  for (const [rawKey, rawVal] of Object.entries(src)) {
+    if (rawKey === "fields") continue;
+    const key = canonProductField(rawKey);
+    if (!key || key === "关键词替换") continue;
+    let val = rawVal;
+    if (Array.isArray(val)) val = val.map((x) => String(x == null ? "" : x).trim()).filter(Boolean).join("、");
+    else if (val && typeof val === "object") continue;
+    val = cleanProductText(val, 300);
+    if (!val || val === "-" || val === "null") continue;
+    if (Object.prototype.hasOwnProperty.call(fields, key)) {
+      if (fields[key].includes(val)) continue;
+      val = cleanProductText(fields[key] + "；" + val, 300);
+    }
+    used += key.length + val.length;
+    if (used > 4000) break;
+    fields[key] = val;
+    if (Object.keys(fields).length >= 20) break;
+  }
+  const name = cleanProductText(fields["产品名"] || parsed.product_name || parsed.name || "", 60);
+  const cleaned = {};
+  for (const [k, v] of Object.entries(fields)) if (k !== "产品名") cleaned[k] = v;
+  if (!name && !Object.keys(cleaned).length) return null;
+  return { name, fields: cleaned };
+}
+// 调视觉模型识别产品信息：优先 PRODUCT_AI_KEY（兼容 OpenAI 视觉接口），否则 Workers AI 视觉模型
+async function callProductVisionModel(env, images) {
+  const errors = [];
+  const messages = productAiMessages(images);
+  const trim = (parsed, model) => {
+    const out = interpretProductInfo(parsed);
+    if (!out) return { error: model + ": empty/invalid result" };
+    return { result: { ...out, model } };
+  };
+  // 1) 兼容 OpenAI 视觉接口的密钥（与替换用的 DEEPSEEK_API_KEY 分开，避免误用纯文本模型）
+  const pkey = String(env.PRODUCT_AI_KEY || "").trim();
+  if (pkey) {
+    const model = String(env.PRODUCT_AI_MODEL || "").trim() || "deepseek-chat";
+    const url = String(env.PRODUCT_AI_URL || "").trim() || DEEPSEEK_API_URL;
+    let timer;
+    try {
+      const out = await Promise.race([
+        fetch(url, {
+          method: "POST",
+          headers: { "Content-Type": "application/json", Authorization: "Bearer " + pkey },
+          body: JSON.stringify({ model, messages, temperature: 0.1, max_tokens: 2048, response_format: { type: "json_object" }, stream: false }),
+        }),
+        new Promise((_, reject) => {
+          timer = setTimeout(() => reject(new Error("timeout")), 45000);
+        }),
+      ]);
+      clearTimeout(timer);
+      if (!out || !out.ok) throw new Error("HTTP " + (out ? out.status : "0"));
+      const parsed = parseAiJson(aiResponseText(await out.json()));
+      if (parsed) {
+        const r = trim(parsed, model);
+        if (r.result) return r.result;
+        errors.push(r.error);
+      } else errors.push(model + ": non-json");
+    } catch (e) {
+      clearTimeout(timer);
+      errors.push("product-ai: " + ((e && (e.message || String(e))) || "unknown"));
+    }
+  }
+  // 2) Workers AI 视觉模型
+  if (env.AI && typeof env.AI.run === "function") {
+    const models = Array.from(new Set([String(env.PRODUCT_AI_MODEL_CF || "").trim(), ...PRODUCT_AI_MODELS].filter(Boolean)));
+    for (const model of models) {
+      let timer;
+      try {
+        const out = await Promise.race([
+          env.AI.run(model, { messages, temperature: 0.1, max_tokens: 2048 }),
+          new Promise((_, reject) => {
+            timer = setTimeout(() => reject(new Error("timeout")), 40000);
+          }),
+        ]);
+        clearTimeout(timer);
+        const parsed = parseAiJson(aiResponseText(out));
+        if (parsed) {
+          const r = trim(parsed, model);
+          if (r.result) return r.result;
+          errors.push(r.error);
+        } else errors.push(model + ": non-json");
+      } catch (e) {
+        clearTimeout(timer);
+        errors.push(model + ": " + ((e && (e.message || String(e))) || "unknown"));
+      }
+    }
+  }
+  const err = new Error(errors.join(" | ") || "no vision model");
+  err.productAiErrors = errors;
+  throw err;
+}
+
+export async function handleProductAi(request, env) {
+  const hasModel = !!(env.PRODUCT_AI_KEY || (env.AI && typeof env.AI.run === "function"));
+  if (!hasModel) throw new HttpError(503, "AI 识别产品信息暂未开启，请稍后再试");
+  if (!env.DB) throw new HttpError(503, "服务尚未就绪，请稍后重试");
+  const user = await requireAiUser(request, env);
+  const body = await readJson(request);
+  const images = normalizeProductImages(body.images);
+  if (!images.length) throw new HttpError(400, "请至少上传一张产品图片（正面 / 侧面 / 背面）");
+  const unlimited = !!(user.forever || isAdminEmail(env, user.email));
+  const day = replacerAiDay();
+  const quotaCtx = { user, unlimited, day, kind: AI_KIND_RECOGNIZE };
+  const gate = await reserveAiQuota(env, quotaCtx);
+  let ai = null;
+  try {
+    ai = await callProductVisionModel(env, images);
+  } catch (e) {
+    ai = null;
+  }
+  if (!ai) {
+    await gate.rollback();
+    throw new HttpError(502, "AI 识别产品信息暂时不可用，请稍后再试");
+  }
+  const paid = await gate.charge();
+  return {
+    name: ai.name,
+    fields: ai.fields,
+    model: ai.model,
+    source: "ai",
+    charged: paid.charged,
+    channel: paid.channel,
+    quota: await aiUsagePayload(env, quotaCtx),
   };
 }
 
