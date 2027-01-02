@@ -4713,10 +4713,9 @@ function usersTabHtml() {
     ["paid", "已付费"],
   ];
   return `<section class="admin-panel">
-    <div class="panel-head"><div><h3>注册用户</h3><p>共 ${total} 位注册用户${total > a.users.length ? ` · 当前显示最近 ${a.users.length} 位` : ""} · 邮箱注册并验证后即可登录，支持密码与验证码两种方式</p></div></div>
+    <div class="panel-head"><div><h3>注册用户</h3><p>共 ${total} 位注册用户${total > a.users.length ? ` · 当前显示最近 ${a.users.length} 位` : ""} · 邮箱注册并验证后即可登录，也支持验证码登录</p></div></div>
     <div class="user-stats">
       <div class="user-stat"><span>注册用户</span><strong>${total}</strong></div>
-      <div class="user-stat"><span>已设置密码</span><strong>${s.hasPassword || 0}</strong></div>
       <div class="user-stat"><span>永久会员</span><strong>${s.forever || 0}</strong></div>
       <div class="user-stat"><span>付费用户 / 累计付费</span><strong>${s.paidUsers || 0} <em>位 · ¥${Number(s.paidAmount || 0).toFixed(2)}</em></strong></div>
     </div>
@@ -4747,7 +4746,7 @@ function userTableHtml() {
     return `<div class="tpl-empty">${ico("user")}<p>${a.users.length ? "没有符合条件的用户" : "暂无注册用户"}</p></div>`;
   }
   return `<div class="table-wrap"><table class="user-table">
-    <thead><tr><th>用户</th><th>注册时间</th><th>积分余额</th><th>会员</th><th>密码</th><th>解锁 / 收藏</th><th>有效登录</th><th>累计付费</th></tr></thead>
+    <thead><tr><th>用户</th><th>注册时间</th><th>积分余额</th><th>会员</th><th>解锁 / 收藏</th><th>有效登录</th><th>累计付费</th></tr></thead>
     <tbody>${list
       .map((u) => {
         const initial = (u.email || "?").slice(0, 1).toUpperCase();
@@ -4758,7 +4757,6 @@ function userTableHtml() {
           <td class="muted" data-label="注册时间">${esc(u.created || "—")}</td>
           <td class="user-points" data-label="积分余额">${u.points}</td>
           <td data-label="会员">${u.forever ? '<span class="tag tag-dark">永久会员</span>' : '<span class="muted">普通用户</span>'}</td>
-          <td data-label="密码">${u.hasPassword ? '<span class="status status-paid">已设置</span>' : '<span class="status status-pending">未设置</span>'}</td>
           <td data-label="解锁 / 收藏">${u.unlocks} / ${u.favs}</td>
           <td class="muted" data-label="有效登录">${u.sessions} 个会话</td>
           <td data-label="累计付费">${

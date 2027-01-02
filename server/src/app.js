@@ -4066,7 +4066,6 @@ function adminUserView(env, u) {
     points: u.points,
     forever: !!u.forever,
     isAdmin: isAdminEmail(env, u.email),
-    hasPassword: !!u.has_password,
     unlocks: u.unlocks || 0,
     favs: u.favs || 0,
     sessions: u.sessions || 0,
@@ -4086,7 +4085,6 @@ async function adminListUsers(env, url) {
   const [rows, summary] = await Promise.all([
     env.DB.prepare(
       `SELECT u.id, u.email, u.points, u.forever, u.created_at, u.updated_at,
-         CASE WHEN u.password_hash IS NOT NULL AND u.password_hash != '' THEN 1 ELSE 0 END AS has_password,
          (SELECT COUNT(*) FROM unlocks x WHERE x.user_id = u.id) AS unlocks,
          (SELECT COUNT(*) FROM favorites f WHERE f.user_id = u.id) AS favs,
          (SELECT COUNT(*) FROM sessions s WHERE s.user_id = u.id AND s.expires_at > ?) AS sessions,
@@ -4100,7 +4098,6 @@ async function adminListUsers(env, url) {
       `SELECT
          (SELECT COUNT(*) FROM users) AS total,
          (SELECT COUNT(*) FROM users WHERE forever = 1) AS forever,
-         (SELECT COUNT(*) FROM users WHERE password_hash IS NOT NULL AND password_hash != '') AS has_password,
          (SELECT COUNT(DISTINCT user_id) FROM orders WHERE status = 'paid') AS paid_users,
          (SELECT COALESCE(SUM(price_cents), 0) FROM orders WHERE status = 'paid') AS paid_cents`,
     ).first(),
@@ -4111,7 +4108,6 @@ async function adminListUsers(env, url) {
     summary: {
       total: s.total || 0,
       forever: s.forever || 0,
-      hasPassword: s.has_password || 0,
       paidUsers: s.paid_users || 0,
       paidAmount: Number(s.paid_cents || 0) / 100,
     },
