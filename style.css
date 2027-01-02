@@ -174,11 +174,7 @@ body.nav-open .menu-btn span:nth-child(3){transform:translateY(-5.8px) rotate(-4
 /* Hero */
 .hero{position:relative;margin-top:28px;padding:64px 32px 48px;border-radius:var(--radius-xl);background:radial-gradient(900px 420px at 78% -10%,rgba(249,115,22,.34),transparent 60%),radial-gradient(700px 380px at 8% 115%,rgba(99,102,241,.22),transparent 62%),#0b0d12;color:#fff;text-align:center;overflow:hidden;isolation:isolate}
 .hero::before{content:"";position:absolute;inset:0;z-index:-1;background-image:linear-gradient(rgba(255,255,255,.045) 1px,transparent 1px),linear-gradient(90deg,rgba(255,255,255,.045) 1px,transparent 1px);background-size:52px 52px;mask-image:radial-gradient(ellipse at center,#000 20%,transparent 78%);-webkit-mask-image:radial-gradient(ellipse at center,#000 20%,transparent 78%)}
-.eyebrow{display:inline-flex;align-items:center;gap:8px;padding:6px 14px;border-radius:999px;border:1px solid rgba(255,255,255,.14);background:rgba(255,255,255,.07);font-size:12px;font-weight:600;letter-spacing:.04em;color:#f7f7fa;backdrop-filter:blur(8px)}
-.eyebrow .dot{width:6px;height:6px;border-radius:50%;background:var(--brand);box-shadow:0 0 0 4px rgba(249,115,22,.22)}
-.eyebrow.small{color:var(--brand-dark);background:var(--brand-soft);border-color:#ffe0c4}
-.eyebrow.small .dot{box-shadow:0 0 0 4px rgba(249,115,22,.14)}
-.hero h1{font-size:clamp(34px,5.4vw,58px);line-height:1.14;letter-spacing:-.04em;margin:22px auto 16px;max-width:860px;font-weight:800}
+.hero h1{font-size:clamp(34px,5.4vw,58px);line-height:1.14;letter-spacing:-.04em;margin:0 auto 16px;max-width:860px;font-weight:800}
 .hero h1 .grad{display:inline-block;background:linear-gradient(100deg,#ffb37b,#f97316 55%,#ffd7b5);-webkit-background-clip:text;background-clip:text;color:transparent}
 .hero-sub{max-width:640px;margin:0 auto;color:rgba(255,255,255,.68);font-size:16px;line-height:1.75}
 .hero-search{display:flex;align-items:center;gap:8px;max-width:620px;margin:30px auto 24px;padding:7px 7px 7px 18px;background:#fff;border-radius:999px;box-shadow:0 18px 50px rgba(0,0,0,.35);color:var(--ink)}
@@ -492,7 +488,7 @@ body.nav-open .menu-btn span:nth-child(3){transform:translateY(-5.8px) rotate(-4
 .doc-back:hover{color:var(--ink)}
 .doc-back .ico{width:14px;height:14px;transform:rotate(180deg)}
 .doc-head{padding:0 4px 22px}
-.doc-head h1{margin:14px 0 10px;font-size:clamp(26px,3.4vw,36px);letter-spacing:-.03em;line-height:1.25}
+.doc-head h1{margin:0 0 10px;font-size:clamp(26px,3.4vw,36px);letter-spacing:-.03em;line-height:1.25}
 .doc-meta{margin:0 0 8px;color:var(--ink-2);font-size:14px;line-height:1.75}
 .doc-updated{margin:0;color:var(--muted);font-size:12.5px}
 .doc-body{background:#fff;border:1px solid var(--line);border-radius:22px;padding:12px 34px 20px;box-shadow:var(--shadow-xs)}
@@ -943,7 +939,6 @@ tbody tr:hover td{background:#fcfcfd}
   .user-email{display:none}
   .user-chip{padding:4px 10px 4px 4px}
   .hero{margin-top:14px;padding:28px 16px 22px;border-radius:20px}
-  .eyebrow{font-size:11.5px;padding:5px 12px}
   .hero h1{font-size:28px;line-height:1.28;margin:14px auto 10px;letter-spacing:-.03em}
   .hero-sub{font-size:13px;line-height:1.7;max-width:330px}
   .hero-search{padding:5px 5px 5px 14px;margin:18px auto 14px;gap:6px}
@@ -1134,9 +1129,7 @@ tbody tr:hover td{background:#fcfcfd}
 .nav-tag{margin-left:5px;padding:1px 6px;border-radius:999px;font-size:10px;font-weight:700;line-height:1.6;color:#b45309;background:var(--brand-soft);vertical-align:1px}
 .nav a.active .nav-tag{background:#fff}
 .rp-head{margin:32px 0 18px;align-items:flex-start}
-.rp-head .eyebrow{display:inline-flex;align-items:center;gap:6px}
-.rp-head .eyebrow .ico{width:13px;height:13px}
-.rp-head h1{margin:8px 0 6px;font-size:clamp(26px,3.4vw,34px);line-height:1.2}
+.rp-head h1{margin:0 0 6px;font-size:clamp(26px,3.4vw,34px);line-height:1.2}
 .rp-layout{display:grid;grid-template-columns:286px minmax(0,1fr);gap:18px;align-items:start}
 .rp-side{background:#fff;border:1px solid var(--line);border-radius:var(--radius-lg);padding:16px;display:flex;flex-direction:column;gap:12px;min-width:0;box-shadow:var(--shadow-xs)}
 .rp-side-head{display:flex;align-items:center;justify-content:space-between;gap:10px}
@@ -1443,7 +1436,6 @@ input.cr-reason-input:focus{border-color:var(--brand);box-shadow:0 0 0 4px rgba(
 /* 支付宝付款页（一人付） */
 .pay-wrap{display:flex;justify-content:center;padding:30px 0 60px}
 .pay-card{width:100%;max-width:520px;padding:34px 32px 26px;border:1px solid var(--line);border-radius:24px;background:#fff;box-shadow:var(--shadow-sm);text-align:center}
-.pay-card .eyebrow{margin-bottom:12px}
 .pay-card h1{margin:0 0 10px;font-size:24px;font-weight:800;color:var(--ink);line-height:1.3}
 .pay-price{margin:0 0 18px;font-size:15px;color:var(--ink-2)}
 .pay-price strong{font-size:34px;font-weight:800;color:var(--ink);letter-spacing:-.02em}

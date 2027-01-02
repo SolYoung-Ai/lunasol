@@ -829,7 +829,6 @@ function home() {
   $("#app").innerHTML = `
   ${promoBannerHtml()}
   <section class="hero">
-    <span class="eyebrow">设计师 AI 工作台 · ${totalCat} 个创作场景</span>
     <h1>选一套模板，就能做出<span class="grad">能上架的图</span></h1>
     <p class="hero-sub">电商主图、详情页、海报、包装与社媒图……AI 提示词模板已按场景配好，解锁即用，中英文一键复制。</p>
     <form class="hero-search" onsubmit="return heroSearch(event)">
@@ -977,7 +976,6 @@ function pricingPage() {
   const u = state.user;
   $("#app").innerHTML = `
   <div class="page-head center">
-    <span class="eyebrow small">定价</span>
     <h1>简单透明的价格</h1>
     <p>不同模板按所含图片与提示词数量分别定价，积分解锁；永久订阅一次解锁全站。</p>
     ${
@@ -1030,7 +1028,6 @@ function category(id, q, sort, tagParam) {
   $("#app").innerHTML = `
   <div class="page-head">
     <div>
-      <span class="eyebrow small">模板库</span>
       <h1>${esc(title)}</h1>
       <p>共 ${ts.length} 个模板${kw ? `，搜索「${esc(q)}」` : ""}${tagSummary}</p>
     </div>
@@ -2913,7 +2910,6 @@ function payPageHtml(o) {
   const back = `<a class="btn btn-ghost" href="/me">查看我的权益</a>`;
   if (o.status === "paid") {
     return `<section class="pay-card pay-done">
-      <span class="eyebrow small">支付成功</span>
       <h1>付款已完成</h1>
       <p class="pay-price"><strong>${esc(o.name)}</strong></p>
       <p class="pay-sub">订单号 ${esc(o.id)} · ${esc(o.time || "")}</p>
@@ -2922,7 +2918,6 @@ function payPageHtml(o) {
   }
   if (o.status === "refunded" || o.status === "closed") {
     return `<section class="pay-card">
-      <span class="eyebrow small">订单状态</span>
       <h1>${o.status === "refunded" ? "订单已退款" : "订单已关闭"}</h1>
       <p class="pay-sub">订单号 ${esc(o.id)}，如有疑问请联系客服。</p>
       <div class="pay-actions"><a class="btn btn-primary" href="/pricing">返回定价</a>${back}</div>
@@ -2936,7 +2931,6 @@ function payPageHtml(o) {
     : "";
   const meta = o.points ? `到账 ${o.points} 积分` : o.forever ? "永久解锁全站提示词" : "";
   return `<section class="pay-card">
-    <span class="eyebrow small">支付宝付款</span>
     <h1>${esc(o.name)}</h1>
     <p class="pay-price"><strong>¥${esc(String(o.price))}</strong>${meta ? ` <span class="pay-sub">${esc(meta)}</span>` : ""}</p>
     ${qr}
@@ -3202,7 +3196,7 @@ function renderAdmin() {
   const userCount = (userSummary && userSummary.total) || users.length;
   $("#app").innerHTML = `
   <div class="page-head admin-head">
-    <div><span class="eyebrow small">Admin Console</span><h1>管理后台</h1><p>管理员 ${esc(
+    <div><h1>管理后台</h1><p>管理员 ${esc(
       state.user.email,
     )} · 模板发布、注册用户、分类与订单管理</p></div>
     <div class="admin-head-actions">
@@ -5448,7 +5442,6 @@ function aboutPage() {
   $("#app").innerHTML = `<article class="doc-page">
     <a class="doc-back" href="/">${ico("chev")} 返回首页</a>
     <header class="doc-head">
-      <span class="eyebrow small">${esc(doc.eyebrow)}</span>
       <h1>${esc(doc.title)}</h1>
       <p class="doc-meta">${esc(doc.intro)}</p>
     </header>
@@ -5521,7 +5514,6 @@ function legalPage(key) {
   $("#app").innerHTML = `<article class="doc-page">
     <a class="doc-back" href="/">${ico("chev")} 返回首页</a>
     <header class="doc-head">
-      <span class="eyebrow small">${esc(doc.eyebrow)}</span>
       <h1>${esc(doc.title)}</h1>
       <p class="doc-meta">${esc(doc.intro)}</p>
       <p class="doc-updated">最后更新与生效日期：2026 年 12 月 29 日</p>
@@ -6129,7 +6121,6 @@ function rpRender() {
   root.innerHTML = `<section class="rp-page">
     <div class="page-head rp-head">
       <div>
-        ${state.token ? `<span class="eyebrow small">AI 精准替换</span>` : `<span class="eyebrow small">登录后使用</span>`}
         <h1>提示词替换器</h1>
         <p>把你的产品信息存一次，任何来源的提示词粘贴进来，AI 自动找出产品信息换成你的；新建产品时还能上传产品图，AI 自动填写产品信息。</p>
       </div>
@@ -7124,7 +7115,6 @@ function renderAdvJoin(data) {
   $("#app").innerHTML = `<section class="adv-page">
     <div class="page-head adv-hero">
       <div>
-        <span class="eyebrow small">Advocate Program</span>
         <h1>共创计划</h1>
         <p class="adv-lead">分享 LunaSol，赚取 <b>50%</b> 返佣。加入共创计划获取专属邀请链接与邀请码，被邀请用户注册并付费后，每笔订单实付金额的 50% 归你；每月月底支付宝结算。</p>
       </div>
@@ -7613,7 +7603,6 @@ function creatorPage(keepDraft = false) {
   $("#app").innerHTML = `<section class="cr-page">
     <div class="page-head cr-head">
       <div>
-        <span class="eyebrow small">上传模板</span>
         <h1>投稿得积分</h1>
         <p>把你验证过的整组模板提交上来，审核通过即可获得 50–100 积分，积分可直接用来解锁站内模板。</p>
       </div>
