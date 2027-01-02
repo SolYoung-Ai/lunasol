@@ -254,17 +254,22 @@ body.nav-open .menu-btn span:nth-child(3){transform:translateY(-5.8px) rotate(-4
 /* 首页：效果对比区（原图 → 出图） */
 .effect-compare{padding:26px 26px 18px;border-radius:var(--radius-lg);background:linear-gradient(160deg,#fff 0%,#fffaf5 100%);border:1px solid #ffe7d1;box-shadow:var(--shadow-sm)}
 .effect-compare .section-head{margin-bottom:16px}
-.ec-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:18px}
+/* 三列等宽：详情页卡片在第一列，产品精修 / 主图两卡在右侧。卡片内高度按 3:4 自然展开，三张卡顶部对齐 */
+.ec-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:18px;align-items:start}
 .ec-card{display:flex;flex-direction:column;background:#fff;border:1px solid var(--line);border-radius:16px;padding:12px 12px 10px;min-width:0}
 .ec-head{display:flex;align-items:center;gap:6px;min-width:0;margin-bottom:10px}
 .ec-cat{flex:0 0 auto;padding:2px 8px;border-radius:999px;background:var(--brand-soft);color:var(--brand-dark);font-size:11px;font-weight:700}
 .ec-head strong{flex:1 1 auto;min-width:0;font-size:13px;font-weight:700;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .ec-more{flex:0 0 auto;display:inline-flex;align-items:center;gap:2px;font-size:12px;font-weight:600;color:var(--brand-dark);white-space:nowrap}
 .ec-more .ico{width:13px;height:13px}
-.ec-stage{display:flex;align-items:stretch;gap:6px}
+.ec-stage{display:flex;align-items:stretch;gap:8px}
 .ec-shot{position:relative;flex:1 1 0;min-width:0;border-radius:12px;overflow:hidden;background:#f3f4f6;aspect-ratio:3/4}
 .ec-shot img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;display:block}
-.ec-before img{object-fit:contain;background:#111}
+/* 悬停查看：默认顶部对齐，鼠标移入/聚焦时平滑滑到底部，展示整张图 */
+.ec-shot-hover img{transition:object-position 2.2s ease}
+.ec-shot-hover:hover img,.ec-shot-hover:focus-visible img{object-position:bottom center}
+.ec-before-hover img{object-position:top center}
+.ec-before-hover:hover img{object-position:bottom center}
 .ec-tag{position:absolute;left:7px;top:7px;z-index:2;padding:2px 7px;border-radius:999px;background:rgba(11,13,18,.68);color:#fff;font-size:10.5px;font-weight:700;backdrop-filter:blur(4px)}
 .ec-tag-after{background:linear-gradient(135deg,#fb923c,#ea580c)}
 .ec-arrow{flex:0 0 auto;align-self:center;display:inline-flex;align-items:center;justify-content:center;color:var(--brand-dark)}
@@ -273,20 +278,22 @@ body.nav-open .menu-btn span:nth-child(3){transform:translateY(-5.8px) rotate(-4
 .ec-thumb{flex:1 1 0;min-width:0;height:46px;padding:0;border:1.5px solid transparent;border-radius:9px;overflow:hidden;background:#f3f4f6;cursor:pointer;transition:border-color .16s}
 .ec-thumb img{width:100%;height:100%;object-fit:cover;display:block}
 .ec-thumb.on{border-color:var(--brand)}
-/* 详情页整组长图卡片：桌面三列时出图区更高，与左右两张 3:4 卡片视觉平衡 */
-@media(min-width:981px){
-  .ec-card-detail .ec-shot{aspect-ratio:unset;height:270px}
-}
-/* 详情页整组长图：出图以“长图悬停下滑”方式预览（与站内长图封面一致的交互） */
-.ec-card-tall .ec-shot.ec-after{overflow:hidden}
-.ec-card-tall .ec-shot.ec-after .ec-after-img{height:auto;min-height:100%;object-fit:cover;object-position:top center;transition:object-position 2.2s ease, transform 2.2s ease}
-.ec-card-tall .ec-shot.ec-after:hover .ec-after-img{object-position:bottom center;transform:scale(1.01)}
-.ec-tall-hint{position:absolute;right:6px;bottom:6px;z-index:2;padding:2px 7px;border-radius:999px;background:rgba(11,13,18,.62);color:#fff;font-size:10px;font-weight:600;letter-spacing:.02em;backdrop-filter:blur(4px)}
+.ec-tall-hint{position:absolute;right:6px;bottom:6px;z-index:2;padding:2px 7px;border-radius:999px;background:rgba(11,13,18,.62);color:#fff;font-size:10px;font-weight:600;letter-spacing:.02em;backdrop-filter:blur(4px);pointer-events:none}
+/* 详情页卡片（3:4 并排）：左侧原图 3:4、中间箭头、右侧出图 3:4；整组长图模式在 3:4 容器内上下滚动 */
+.ec-card-detail .ec-thumbs{display:grid;grid-template-columns:repeat(10,minmax(0,1fr));gap:3px}
+.ec-card-detail .ec-thumb{height:auto;aspect-ratio:1/1}
+.ec-strip{position:relative;flex:1 1 100%;min-width:0;width:100%;aspect-ratio:3/4;border-radius:12px;overflow:hidden;background:#f3f4f6}
+.ec-strip-scroll{overflow-y:auto;-webkit-overflow-scrolling:touch;overscroll-behavior:contain;scrollbar-width:thin;outline:none}
+.ec-strip-scroll:focus-visible{box-shadow:0 0 0 2px var(--brand)}
+/* 长图高度按 3:4 容器宽度的 13 倍给足（360px 宽整图比例约 13:1），保证可上下滚动看完整组 */
+.ec-strip-img{display:block;width:100%;height:auto;min-height:calc(var(--ec-strip-w, 321px) * 13)}
 .ec-label{margin:7px 0 0;font-size:11.5px;color:var(--muted);line-height:1.5;min-height:18px}
+.ec-label.is-empty{display:none}
 .ec-note{margin:12px 0 0;font-size:11.5px;color:#9aa0ab;text-align:center}
 @media(max-width:980px){
   .ec-grid{grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
   .ec-card:nth-child(3){grid-column:1/-1}
+  .ec-card-detail .ec-thumbs{grid-template-columns:repeat(10,minmax(0,1fr))}
 }
 @media(max-width:640px){
   .effect-compare{padding:18px 14px 14px}

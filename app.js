@@ -675,36 +675,59 @@ function effectCompareItems() {
 function effectCompareHtml() {
   const groups = effectCompareItems();
   if (!groups.length) return "";
+  const isDetailT = (t) => /详情/.test(String(t.catName || "")) || String(t.cat || "") === "detail";
+  const detailIdx = groups.findIndex(({ t }) => isDetailT(t));
   const cards = groups
     .map(({ t, items }, gi) => {
       const first = items[0];
+      const isDetail = isDetailT(t);
+      const before = esc(mediaUrl(first.before));
+      const tall = !!first.tall;
+      const beforeHover = !!first.beforeHover;
+      const strip = !!first.strip;
+      const labelRaw = (Array.isArray(first.label) ? first.label.join(" ") : String(first.label || "")).trim().replace(/^0(\d) · 韩系清冷精华详情页（共 9 段）$/, "第 $1 段").replace(/^整组长图 · 放在框内上下滚动查看整组 9 段$/, "整组长图 · 可在框内上下滚动查看");
+      let preview = "";
+      if (strip) {
+        preview = `<div class="ec-strip ec-strip-scroll" role="region" aria-label="整组详情页长图" tabindex="0"><img class="ec-strip-img" src="${esc(mediaUrl(first.after))}" alt="整组详情页长图" loading="lazy" decoding="async" draggable="false"><span class="ec-tall-hint">在框内上下滚动看整组</span></div>`;
+      } else if (tall) {
+        preview = `<div class="ec-shot ec-after ec-shot-hover">
+          <img class="ec-after-img" src="${esc(mediaUrl(first.after))}" alt="用这组提示词生成的效果图" loading="lazy" decoding="async" draggable="false">
+          <span class="ec-tag ec-tag-after">出图</span>
+          <span class="ec-tall-hint">鼠标移上去上下查看整张长图</span>
+        </div>`;
+      } else {
+        preview = `<div class="ec-shot ec-after"><img class="ec-after-img" src="${esc(mediaUrl(first.after))}" alt="用这组提示词生成的效果图" loading="lazy" decoding="async" draggable="false"><span class="ec-tag ec-tag-after">出图</span></div>`;
+      }
+      const beforeShot = strip
+        ? ""
+        : `<div class="ec-shot ec-before ec-shot-hover${beforeHover ? " ec-before-hover" : ""}">
+            <img class="ec-before-img" src="${before}" alt="产品原图" loading="lazy" decoding="async" draggable="false">
+            <span class="ec-tag">原图</span>
+            ${beforeHover ? `<span class="ec-tall-hint">鼠标移上去上下查看</span>` : ""}
+          </div>`;
+      const arrowHtml = `<span class="ec-arrow" aria-hidden="true">${ico("arrow")}</span>`;
       const thumbs = items
         .map(
           (it, i) =>
-            `<button type="button" class="ec-thumb${i === 0 ? " on" : ""}" data-ec-after="${esc(mediaUrl(it.after))}" data-ec-label="${esc(it.label || "")}" aria-label="查看第 ${i + 1} 组出图" onclick="ecPick(this)"><img src="${esc(mediaUrl(it.after))}" alt="" loading="lazy" decoding="async" draggable="false"></button>`,
+            `<button type="button" class="ec-thumb${i === 0 ? " on" : ""}" data-ec-idx="${i}" data-ec-after="${esc(mediaUrl(it.after))}" data-ec-before="${esc(mediaUrl(it.before))}" data-ec-label="${esc(Array.isArray(it.label) ? it.label.join(" ") : it.label || "")}" data-ec-tall="${it.tall ? "1" : ""}" data-ec-strip="${it.strip ? "1" : ""}" data-ec-bhover="${it.beforeHover ? "1" : ""}" aria-label="查看第 ${i + 1} 组出图" aria-pressed="${i === 0 ? "true" : "false"}" onclick="ecPick(this)"><img src="${esc(mediaUrl(it.after))}" alt="" loading="lazy" decoding="async" draggable="false"></button>`,
         )
         .join("");
-      const tallAfter = items.some((x) => {
-        const a = String(x.after || "");
-        return /detail-after-thumb|detail-after/.test(a);
-      });
-      return `<article class="ec-card${gi === 0 ? " ec-card-detail" : ""}${tallAfter ? " ec-card-tall" : ""}" data-ec-group="${gi}">
-        <a class="ec-head" href="/template?id=${encodeURIComponent(t.id)}">
+      const single = items.length === 1;
+      const head = `<a class="ec-head" href="/template?id=${encodeURIComponent(t.id)}">
           <span class="ec-cat">${esc(t.catName || "")}</span>
           <strong>${esc(t.title)}</strong>
           <span class="ec-more">查看模板 ${ico("arrow")}</span>
-        </a>
-        <div class="ec-stage">
-          <div class="ec-shot ec-before"><img src="${esc(mediaUrl(first.before))}" alt="产品原图" loading="lazy" decoding="async" draggable="false"><span class="ec-tag">原图</span></div>
-          <span class="ec-arrow" aria-hidden="true">${ico("arrow")}</span>
-          <div class="ec-shot ec-after${tallAfter ? " ec-after-tall" : ""}"><img class="ec-after-img" src="${esc(mediaUrl(first.after))}" alt="用这组提示词生成的效果图" loading="lazy" decoding="async" draggable="false"><span class="ec-tag ec-tag-after">出图</span>${tallAfter ? `<span class="ec-tall-hint">整组长图 · 悬停下滑</span>` : ""}</div>
-        </div>
-        ${items.length > 1 ? `<div class="ec-thumbs" role="group" aria-label="更多出图">${thumbs}</div>` : ""}
-        <p class="ec-label">${esc(first.label || "")}</p>
+        </a>`;
+      const thumbsHtml = single ? "" : `<div class="ec-thumbs" role="group" aria-label="更多出图">${thumbs}</div>`;
+      return `<article class="ec-card${isDetail ? " ec-card-detail" : ""}${tall ? " ec-card-tall" : ""}${strip ? " ec-card-strip" : ""}" data-ec-group="${gi}">
+        ${head}
+        <div class="ec-stage">${beforeShot}${arrowHtml}${preview}</div>
+        ${thumbsHtml}
+        <p class="ec-label${labelRaw ? "" : " is-empty"}">${esc(labelRaw)}</p>
       </article>`;
     })
     .join("");
-  return `<section class="section effect-compare" aria-label="换成你的产品也能出图">
+  return `<section class="section effect-compare${detailIdx >= 0 ? " ec-layout-detail" : ""}" aria-label="换成你的产品也能出图">
     <div class="section-head"><div><h2>换成你的产品，一样出片</h2><p>左边是随手拍的产品原图，右边是用模板提示词生成的效果图</p></div></div>
     <div class="ec-grid">${cards}</div>
     <p class="ec-note">* 示例为真实使用效果；实际效果会因 AI 工具、模型与提示词微调略有差异。</p>
@@ -713,12 +736,88 @@ function effectCompareHtml() {
 function ecPick(btn) {
   const card = btn.closest(".ec-card");
   if (!card) return;
+  const idx = Number(btn.dataset.ecIdx || 0);
+  // 详情页卡片：图与文字在网格中，切换时重建该卡片的预览与说明
+  if (card.classList.contains("ec-card-detail")) {
+    const thumbs = [...card.querySelectorAll(".ec-thumb")];
+    thumbs.forEach((x) => {
+      const on = x === btn;
+      x.classList.toggle("on", on);
+      x.setAttribute("aria-pressed", on ? "true" : "false");
+    });
+    ecRenderCard(card, btn, idx);
+    return;
+  }
+  // 其他卡片：只切换出图与说明
   const after = card.querySelector(".ec-after-img");
+  const beforeImg = card.querySelector(".ec-before-img");
   const label = card.querySelector(".ec-label");
   const thumbs = card.querySelectorAll(".ec-thumb");
-  for (let i = 0; i < thumbs.length; i++) thumbs[i].classList.toggle("on", thumbs[i] === btn);
+  for (let i = 0; i < thumbs.length; i++) {
+    const on = thumbs[i] === btn;
+    thumbs[i].classList.toggle("on", on);
+    thumbs[i].setAttribute("aria-pressed", on ? "true" : "false");
+  }
   if (after && btn.dataset.ecAfter) after.src = btn.dataset.ecAfter;
-  if (label) label.textContent = btn.dataset.ecLabel || "";
+  if (beforeImg && btn.dataset.ecBefore) beforeImg.src = btn.dataset.ecBefore;
+  if (label) {
+    const t = (btn.dataset.ecLabel || "").trim().replace(/^0(\d) · 韩系清冷精华详情页（共 9 段）$/, "第 $1 段").replace(/^整组长图 · 放在框内上下滚动查看整组 9 段$/, "整组长图 · 可在框内上下滚动查看");
+    label.textContent = t;
+    label.classList.toggle("is-empty", !t);
+  }
+  const stripWrap = card.querySelector(".ec-strip-img");
+  if (stripWrap && btn.dataset.ecAfter) stripWrap.src = btn.dataset.ecAfter;
+  // 切换长图悬停状态
+  card.classList.toggle("ec-card-tall", !!btn.dataset.ecTall);
+  card.classList.toggle("ec-card-strip", !!btn.dataset.ecStrip);
+}
+// 长图滚动容器：按容器宽度设置图片高度（整图比例约 360:4694 ≈ 13:1）确保可滚动
+function ecSizeStrip(card) {
+  const box = card && card.querySelector(".ec-strip-scroll");
+  const img = box && box.querySelector(".ec-strip-img");
+  if (!box || !img) return;
+  const w = box.clientWidth || 320;
+  img.style.height = Math.round(w * (4694 / 360)) + "px";
+}
+// 详情页卡片：按当前选中的缩略图重建「原图 / 出图区 / 说明」
+function ecRenderCard(card, btn, idx) {
+  const after = btn.dataset.ecAfter || "";
+  const before = btn.dataset.ecBefore || "";
+  const isStrip = !!btn.dataset.ecStrip;
+  const isTall = !!btn.dataset.ecTall || isStrip;
+  const labelText = (btn.dataset.ecLabel || "").trim().replace(/^0(\d) · 韩系清冷精华详情页（共 9 段）$/, "第 $1 段").replace(/^整组长图 · 放在框内上下滚动查看整组 9 段$/, "整组长图 · 可在框内上下滚动查看");
+  card.classList.toggle("ec-card-strip", isStrip);
+  card.classList.toggle("ec-card-tall", isTall);
+  let stage = card.querySelector(".ec-stage");
+  const beforeHover = !!btn.dataset.ecBhover;
+  const beforeHtml = `<div class="ec-shot ec-before ec-shot-hover${beforeHover ? " ec-before-hover" : ""}">
+        <img class="ec-before-img" src="${esc(before)}" alt="产品原图" loading="lazy" decoding="async" draggable="false">
+        <span class="ec-tag">原图</span>
+        ${beforeHover ? `<span class="ec-tall-hint">鼠标移上去上下查看</span>` : ""}
+      </div>`;
+  const arrowHtml = `<span class="ec-arrow" aria-hidden="true">${ico("arrow")}</span>`;
+  const afterHtml = isStrip
+    ? `<div class="ec-strip ec-strip-scroll" role="region" aria-label="整组详情页长图" tabindex="0"><img class="ec-strip-img" src="${esc(after)}" alt="整组详情页长图" loading="lazy" decoding="async" draggable="false"><span class="ec-tall-hint">在框内上下滚动看整组</span></div>`
+    : `<div class="ec-shot ec-after ec-shot-hover">
+        <img class="ec-after-img" src="${esc(after)}" alt="用这组提示词生成的效果图" loading="lazy" decoding="async" draggable="false">
+        <span class="ec-tag ec-tag-after">出图</span>
+        ${isTall ? `<span class="ec-tall-hint">鼠标移上去上下查看整张长图</span>` : ""}
+      </div>`;
+  // 整组长图模式：原图/箭头不显示，长图铺满卡片（3:4 容器内滚动）
+  const html = isStrip ? afterHtml : beforeHtml + arrowHtml + afterHtml;
+  if (!stage) {
+    stage = document.createElement("div");
+    stage.className = "ec-stage";
+    const thumbs = card.querySelector(".ec-thumbs");
+    card.insertBefore(stage, thumbs || card.querySelector(".ec-label"));
+  }
+  stage.innerHTML = html;
+  ecSizeStrip(card);
+  const label = card.querySelector(".ec-label");
+  if (label) {
+    label.textContent = labelText;
+    label.classList.toggle("is-empty", !labelText);
+  }
 }
 function home() {
   setTitle("");
