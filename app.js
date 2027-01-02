@@ -6133,6 +6133,10 @@ function rpRender() {
         </div>
         <div class="rp-products" id="rp-products">${rpProductListHtml()}</div>
         <div class="rp-cloud" id="rp-cloud">${rpCloudHtml()}</div>
+        <div class="rp-hist" id="rp-hist">
+          <div class="rp-side-head"><h2>${ico("clock")} 历史记录</h2><button type="button" class="rp-linkbtn" onclick="rpOpenHistory()">查看全部</button></div>
+          <div class="rp-hist-list" id="rp-hist-list">${rpHistListHtml()}</div>
+        </div>
       </aside>
       <div class="rp-main">
         <div class="rp-card">
@@ -6364,6 +6368,7 @@ async function rpAiRun() {
     if (res.quota) r.aiQuota = res.quota;
     rpPaintResult();
     rpPaintAiHint();
+    rpLoadHistory(true);
     if (res.charged) {
       toast(`AI 精准替换完成，已扣 ${res.charged} 积分`, "ok");
       api("/api/me")
@@ -6491,6 +6496,218 @@ function rpCommit() {
   rpStoreLocal();
   rpRender();
   rpSyncCloud();
+}
+/* ---------------- 替换器历史记录：查看、复用、复制、删除 ---------------- */
+function rpHistS() {
+  const r = rpS();
+  if (!r.hist) r.hist = { list: [], loaded: false, loading: false, err: "", openId: "", item: null, itemLoading: false, open: false };
+  return r.hist;
+}
+function rpHistTime(ts) {
+  const d = new Date(Number(ts) || 0);
+  if (isNaN(d.getTime())) return "";
+  const p = (n) => String(n).padStart(2, "0");
+  return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}`;
+}
+function rpHistCountHtml() {
+  const h = rpHistS();
+  return h.loaded && h.list.length ? `<span class="rp-hist-count">${h.list.length >= 50 ? "50+" : h.list.length}</span>` : "";
+}
+function rpPaintHistCount() {
+  const el = $("#rp-hist-count");
+  if (el) el.innerHTML = rpHistCountHtml();
+}
+async function rpLoadHistory(force) {
+  const h = rpHistS();
+  if (!state.token || !state.user) {
+    h.list = [];
+    h.loaded = false;
+    rpPaintHistCount();
+    if (h.open) rpPaintHistModal();
+    return;
+  }
+  if (h.loading) return;
+  if (h.loaded && !force) return;
+  h.loading = true;
+  h.err = "";
+  try {
+    const res = await api("/api/replacer/history");
+    h.list = Array.isArray(res && res.items) ? res.items : [];
+    h.loaded = true;
+  } catch (e) {
+    h.err = (e && e.message) || "加载失败";
+  }
+  h.loading = false;
+  rpPaintHistCount();
+  if (h.open) rpPaintHistModal();
+  else if (currentRoute().head === "replace" && $("#rp-hist-list")) rpPaintHistList();
+}
+function rpHistListHtml() {
+  const h = rpHistS();
+  if (!state.token) {
+    return `<div class="rp-hist-empty"><p>登录后可查看你的替换历史，按账号云端保存，换设备也能看到。</p><a class="btn btn-primary btn-sm" href="${esc(loginHref("/replace"))}">${ico("user")} 登录 / 注册</a></div>`;
+  }
+  if (h.loading && !h.loaded) return `<div class="rp-hist-empty"><span class="spinner"></span><p>正在加载历史记录…</p></div>`;
+  if (h.err && !h.list.length) {
+    return `<div class="rp-hist-empty"><p>历史记录加载失败：${esc(h.err)}</p><button type="button" class="btn btn-ghost btn-sm" onclick="rpLoadHistory(true)">重试</button></div>`;
+  }
+  if (!h.list.length) {
+    return `<div class="rp-hist-empty"><p>还没有历史记录。用「AI 精准替换」成功后，这里会自动保存你输入和替换后的提示词。</p></div>`;
+  }
+  return `<ul class="rp-hist-list">${h.list
+    .map((it) => {
+      const vs = it.changes && it.changes.length ? `${it.changes.length} 处替换` : "已替换";
+      return `<li class="rp-hist-item">
+        <button type="button" class="rp-hist-open" onclick="rpHistOpen('${esc(it.id)}')">
+          <span class="rp-hist-title">${esc(it.productName || "未命名产品")}</span>
+          <span class="rp-hist-meta">${esc(rpHistTime(it.createdAt))} · ${vs}</span>
+          <span class="rp-hist-snip">${esc(it.inputPrompt || "")}</span>
+        </button>
+        <button type="button" class="rp-mini" aria-label="删除这条历史记录" onclick="rpHistDelete('${esc(it.id)}', event)">${ico("trash")}</button>
+      </li>`;
+    })
+    .join("")}</ul>
+    <p class="rp-hist-foot">仅保留最近 100 条，仅你自己可见。</p>`;
+}
+function rpPaintHistList() {
+  const box = $("#rp-hist-list");
+  if (box) box.innerHTML = rpHistListHtml();
+}
+function rpHistModalHtml() {
+  const h = rpHistS();
+  const it = h.item;
+  let body;
+  if (!h.openId) body = rpHistListHtml();
+  else if (h.itemLoading) body = `<div class="rp-hist-empty"><span class="spinner"></span><p>正在加载…</p></div>`;
+  else if (!it) body = `<div class="rp-hist-empty"><p>这条历史记录不存在或已删除。</p><button type="button" class="btn btn-ghost btn-sm" onclick="rpHistBack()">返回列表</button></div>`;
+  else {
+    const chg = (it.changes || []).length
+      ? `<div class="rp-fields rp-ai-changes"><p class="rp-fields-title">当时 AI 替换了 ${it.changes.length} 处：</p><div class="rp-ai-chg-list">${it.changes
+          .map((c) => `<span class="rp-ai-chg"><b>${esc(c.field || "信息")}</b><span class="rp-ai-from">${esc(c.from || "")}</span>${ico("arrow")}<em>${esc(c.to || "")}</em></span>`)
+          .join("")}</div></div>`
+      : "";
+    body = `<div class="rp-hist-detail-meta">${esc(rpHistTime(it.createdAt))} · 产品：${esc(it.productName || "未命名")}</div>
+      ${chg}
+      <div class="rp-hist-block"><div class="rp-hist-block-head"><strong>替换前的提示词</strong><button type="button" class="rp-linkbtn" onclick="rpHistCopy('in')">${ico("copy")} 复制</button></div><pre class="rp-hist-pre" id="rp-hist-in">${esc(it.inputPrompt || "")}</pre></div>
+      <div class="rp-hist-block"><div class="rp-hist-block-head"><strong>替换后的提示词</strong><button type="button" class="rp-linkbtn" onclick="rpHistCopy('out')">${ico("copy")} 复制</button></div><pre class="rp-hist-pre rp-hist-pre-out" id="rp-hist-out">${esc(it.outputPrompt || "")}</pre></div>`;
+  }
+  return `<div class="rp-modal rp-hist-modal" id="rp-modal" role="presentation" onclick="if(event.target===this)rpHistClose()">
+    <div class="rp-modal-card rp-hist-card" role="dialog" aria-modal="true" aria-label="替换历史记录">
+      <div class="rp-modal-head">
+        <h3>${h.openId ? `<button type="button" class="rp-hist-back" onclick="rpHistBack()" aria-label="返回历史列表">${ico("chev")}</button>` : ""}${ico("clock")} 替换历史记录</h3>
+        <button type="button" class="rp-mini" aria-label="关闭" onclick="rpHistClose()">${ico("close")}</button>
+      </div>
+      <div class="rp-modal-body">${body}</div>
+      ${
+        h.openId && it
+          ? `<div class="rp-modal-foot"><button type="button" class="btn btn-primary btn-sm" onclick="rpHistReuse()">${ico("edit")} 载入到替换器</button><span class="rp-modal-gap"></span><button type="button" class="btn btn-ghost btn-sm" onclick="rpHistCopy('out')">${ico("copy")} 复制替换后</button></div>`
+          : ""
+      }
+    </div>
+  </div>`;
+}
+function rpPaintHistModal() {
+  const old = $("#rp-modal");
+  if (old && old.classList.contains("rp-hist-modal")) old.remove();
+  const wrap = document.createElement("div");
+  wrap.innerHTML = rpHistModalHtml();
+  const node = wrap.firstElementChild;
+  if (node) document.body.appendChild(node);
+}
+function rpOpenHistory() {
+  if (!state.token) {
+    toast("登录后可查看历史记录", "warn");
+    location.href = loginHref("/replace");
+    return;
+  }
+  const h = rpHistS();
+  h.open = true;
+  h.openId = "";
+  h.item = null;
+  rpPaintHistModal();
+  rpLoadHistory(true);
+}
+function rpHistClose() {
+  const h = rpHistS();
+  h.open = false;
+  h.openId = "";
+  h.item = null;
+  rpPaintHistCount();
+  const el = $("#rp-modal");
+  if (el && el.classList.contains("rp-hist-modal")) el.remove();
+}
+function rpHistBack() {
+  const h = rpHistS();
+  h.openId = "";
+  h.item = null;
+  rpPaintHistModal();
+}
+async function rpHistOpen(id) {
+  const h = rpHistS();
+  h.openId = id;
+  h.item = null;
+  h.itemLoading = true;
+  rpPaintHistModal();
+  try {
+    const res = await api("/api/replacer/history?id=" + encodeURIComponent(id));
+    if (rpHistS().openId !== id) return;
+    h.item = (res && res.item) || null;
+  } catch (e) {
+    if (rpHistS().openId !== id) return;
+    h.item = null;
+    toast((e && e.message) || "加载失败", "err");
+  }
+  h.itemLoading = false;
+  if (h.openId === id) rpPaintHistModal();
+}
+function rpHistCopy(which) {
+  const h = rpHistS();
+  const it = h.item;
+  if (!it) return;
+  const text = which === "in" ? it.inputPrompt : it.outputPrompt;
+  copyToClipboard(text || "", () => toast(which === "in" ? "已复制替换前的提示词" : "已复制替换后的提示词", "ok"));
+}
+function rpHistReuse() {
+  const h = rpHistS();
+  const it = h.item;
+  if (!it) return;
+  const r = rpS();
+  const p = r.products.find((x) => x.name === it.productName);
+  if (p) r.activeId = p.id;
+  r.prompt = String(it.outputPrompt || it.inputPrompt || "");
+  r.source = `来自历史记录 · ${rpHistTime(it.createdAt)}`;
+  r.result = { segs: [{ text: r.prompt, hit: false }], missing: [], used: [], unknownEmpty: 0, ai: true };
+  r.aiChanges = Array.isArray(it.changes) ? it.changes : [];
+  r.aiSource = "history";
+  r.fields = [];
+  r.values = {};
+  r.tokens = null;
+  r.editing = false;
+  r.overrides = {};
+  r.rules = [];
+  rpStoreLocal();
+  rpHistClose();
+  rpRender();
+  toast("已载入到替换器，可以继续编辑或复制", "ok");
+}
+async function rpHistDelete(id, ev) {
+  if (ev && ev.stopPropagation) ev.stopPropagation();
+  if (!confirm("删除这条历史记录？删除后不可恢复。")) return;
+  const h = rpHistS();
+  try {
+    await api("/api/replacer/history/" + encodeURIComponent(id), { method: "DELETE" });
+    h.list = h.list.filter((x) => x.id !== id);
+    if (h.openId === id) {
+      h.openId = "";
+      h.item = null;
+    }
+    rpPaintHistCount();
+    rpPaintHistModal();
+    rpPaintHistList();
+    toast("已删除", "ok");
+  } catch (e) {
+    toast((e && e.message) || "删除失败，请稍后重试", "err");
+  }
 }
 /* ---------------- 产品信息 AI 识别：上传正面 / 侧面 / 背面图，自动填写产品档案 ---------------- */
 const RP_VISION_SIDES = ["正面", "侧面", "背面"];
@@ -6900,6 +7117,7 @@ async function replacePage(q) {
   rpRender();
   if (tplId) rpLoadTemplatePrompt(tplId, Number((q && q.get("i")) || 0));
   if (state.user && state.token) rpCloudSync();
+  if (state.user && state.token) rpLoadHistory();
   rpLoadQuota();
 }
 

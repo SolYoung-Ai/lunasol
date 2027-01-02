@@ -151,6 +151,9 @@ export async function handleRequest(request, env) {
     if (path === "/api/replacer/ai/quota" && method === "GET") return json(await replacerAiQuota(request, env));
     if (path === "/api/replacer/ai" && method === "POST") return json(await handleReplacerAi(request, env));
     if (path === "/api/replacer/product-ai" && method === "POST") return json(await handleProductAi(request, env));
+    if (path === "/api/replacer/history" && method === "GET") return json(await handleGetHistory(request, env));
+    if (path === "/api/replacer/history" && method === "POST") return json(await handlePostHistory(request, env), 201);
+    if (path.startsWith("/api/replacer/history/") && method === "DELETE") return json(await handleDeleteHistory(request, env, decodeURIComponent(path.slice("/api/replacer/history/".length))));
 
     // ---- 投稿：设计师提交模板、审核通过发积分 ----
     if (path === "/api/creator/upload" && method === "POST") return json(await creatorUploadMedia(request, env), 201);
@@ -975,6 +978,100 @@ async function handlePutProducts(request, env) {
   return { products: (fresh.results || []).map(productView) };
 }
 
+/* ---------------- 替换器：历史记录（登录用户云端保存） ---------------- */
+const HISTORY_MAX_KEEP = 100;
+const HISTORY_LIST_LIMIT = 50;
+const HISTORY_PROMPT_MAX = 12000;
+const HISTORY_CHANGES_MAX = 60;
+function historyView(row, withBody) {
+  let changes = [];
+  try {
+    const parsed = JSON.parse((row && row.changes) || "[]");
+    if (Array.isArray(parsed)) changes = parsed;
+  } catch {
+    changes = [];
+  }
+  const base = {
+    id: row.id,
+    productName: row.product_name || "",
+    inputPrompt: row.input_prompt || "",
+    outputPrompt: row.output_prompt || "",
+    changes,
+    createdAt: row.created_at,
+  };
+  if (!withBody) {
+    base.inputPrompt = base.inputPrompt.slice(0, 160);
+    base.outputPrompt = "";
+  }
+  return base;
+}
+function normalizeHistoryChanges(input) {
+  const out = [];
+  if (!Array.isArray(input)) return out;
+  for (const c of input.slice(0, HISTORY_CHANGES_MAX)) {
+    if (!c || typeof c !== "object") continue;
+    const field = String(c.field == null ? "" : c.field).slice(0, 40);
+    const from = String(c.from == null ? "" : c.from).slice(0, 200);
+    const to = String(c.to == null ? "" : c.to).slice(0, 200);
+    if (!field && !from && !to) continue;
+    out.push({ field, from, to });
+  }
+  return out;
+}
+export async function handleGetHistory(request, env) {
+  const { user } = await requireAuth(request, env);
+  const url = new URL(request.url);
+  const id = String(url.searchParams.get("id") || "").trim();
+  if (id) {
+    const row = await env.DB.prepare("SELECT * FROM replacer_history WHERE id = ? AND user_id = ?").bind(id, user.id).first();
+    if (!row) throw new HttpError(404, "这条历史记录不存在或已删除");
+    return { item: historyView(row, true) };
+  }
+  const rows = await env.DB.prepare("SELECT * FROM replacer_history WHERE user_id = ? ORDER BY created_at DESC, id DESC LIMIT ?")
+    .bind(user.id, HISTORY_LIST_LIMIT)
+    .all();
+  return { items: (rows.results || []).map((r) => historyView(r, false)) };
+}
+async function insertHistory(env, userId, body) {
+  const input = String(body.inputPrompt == null ? "" : body.inputPrompt).replace(/\r\n/g, "\n").trim();
+  const output = String(body.outputPrompt == null ? "" : body.outputPrompt).replace(/\r\n/g, "\n").trim();
+  if (!input || !output) throw new HttpError(400, "历史记录内容不完整");
+  if (input.length > HISTORY_PROMPT_MAX || output.length > HISTORY_PROMPT_MAX) throw new HttpError(400, "提示词过长，无法保存历史记录");
+  const productName = String(body.productName == null ? "" : body.productName).trim().slice(0, 60);
+  const changes = normalizeHistoryChanges(body.changes);
+  const now = Date.now();
+  const id = "h_" + now.toString(36) + Math.random().toString(36).slice(2, 10);
+  await env.DB.prepare(
+    "INSERT INTO replacer_history (id, user_id, product_name, input_prompt, output_prompt, changes, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)",
+  )
+    .bind(id, userId, productName, input, output, JSON.stringify(changes), now)
+    .run();
+  // 超出保留条数的旧记录自动清理
+  try {
+    await env.DB.prepare(
+      "DELETE FROM replacer_history WHERE user_id = ? AND id NOT IN (SELECT id FROM replacer_history WHERE user_id = ? ORDER BY created_at DESC, id DESC LIMIT ?)",
+    )
+      .bind(userId, userId, HISTORY_MAX_KEEP)
+      .run();
+  } catch {
+    /* 清理失败不影响本次保存 */
+  }
+  return { id, productName, inputPrompt: input, outputPrompt: output, changes, createdAt: now };
+}
+export async function handlePostHistory(request, env) {
+  const { user } = await requireAuth(request, env);
+  const body = await readJson(request);
+  return { item: await insertHistory(env, user.id, body) };
+}
+export async function handleDeleteHistory(request, env, id) {
+  const { user } = await requireAuth(request, env);
+  const delId = String(id || "").trim();
+  if (!delId) throw new HttpError(400, "缺少记录标识");
+  const res = await env.DB.prepare("DELETE FROM replacer_history WHERE id = ? AND user_id = ?").bind(delId, user.id).run();
+  if (!(res && res.meta && Number(res.meta.changes || 0) > 0)) throw new HttpError(404, "这条历史记录不存在或已删除");
+  return { ok: true };
+}
+
 /* ---------------- 投稿：设计师提交模板，审核通过获得积分 ---------------- */
 
 const CREATOR_MAX_ITEMS = 30;
@@ -1688,6 +1785,14 @@ export async function handleReplacerAi(request, env) {
   }
   // AI 成功：免费次数用完后扣积分（先扣费成功才返回结果）
   const paid = await gate.charge();
+  // 扣费成功后再保存历史记录（失败不影响本次替换结果）
+  let historyId = "";
+  try {
+    const saved = await insertHistory(env, user.id, { inputPrompt: prompt, outputPrompt: ai.prompt, productName: product.name, changes: ai.changes });
+    historyId = saved.id;
+  } catch {
+    historyId = "";
+  }
   return {
     prompt: ai.prompt,
     changes: ai.changes,
@@ -1696,6 +1801,7 @@ export async function handleReplacerAi(request, env) {
     charged: paid.charged,
     channel: paid.channel,
     quota: await aiUsagePayload(env, quotaCtx),
+    historyId,
   };
 }
 
