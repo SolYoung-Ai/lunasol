@@ -34,6 +34,7 @@ const ICONS = {
   mail: '<rect x="3" y="5" width="18" height="14" rx="3"/><path d="m4 7 8 6 8-6"/>',
   shield: '<path d="M12 3 5 6v5c0 4.4 3 8 7 10 4-2 7-5.6 7-10V6l-7-3z"/><path d="m9 12 2 2 4-4"/>',
   logout: '<path d="M10 5H6a2 2 0 0 0-2 2v10a2 2 0 0 0 2 2h4"/><path d="M15 8l4 4-4 4"/><path d="M19 12H9"/>',
+  book: '<path d="M4 5.5A2.5 2.5 0 0 1 6.5 3H20v15H6.5A2.5 2.5 0 0 0 4 20.5z"/><path d="M4 20.5A2.5 2.5 0 0 1 6.5 18H20v3H6.5A2.5 2.5 0 0 1 4 20.5z"/>',
   clock: '<circle cx="12" cy="12" r="8.5"/><path d="M12 7.5V12l3 2"/>',
   coin: '<circle cx="12" cy="12" r="8.5"/><path d="M12 7.5v9M9.5 10.2c0-1 1.1-1.8 2.5-1.8s2.5.8 2.5 1.8-1 1.6-2.5 1.8-2.5.8-2.5 1.8 1.1 1.8 2.5 1.8 2.5-.8 2.5-1.8"/>',
   coins: '<circle cx="12" cy="12" r="8"/><path d="M10 8.3 12 10.7l2-2.4"/><path d="M10 11.7h4M10 14.2h4"/><path d="M12 10.7v4.6"/>',
@@ -6124,6 +6125,7 @@ function rpRender() {
         <h1>提示词替换器</h1>
         <p>把你的产品信息存一次，任何来源的提示词粘贴进来，AI 自动找出产品信息换成你的；新建产品时还能上传产品图，AI 自动填写产品信息。</p>
       </div>
+      <button type="button" class="btn btn-ghost btn-sm rp-tut-btn" onclick="rpOpenTutorial()">${ico("book")} 使用教程</button>
     </div>
     <div class="rp-layout">
       <aside class="rp-side">
@@ -6497,6 +6499,81 @@ function rpCommit() {
   rpRender();
   rpSyncCloud();
 }
+/* ---------------- 替换器使用教程（弹窗） ---------------- */
+function rpTutModalHtml() {
+  return `<div class="rp-modal rp-tut-modal" id="rp-modal" role="presentation" onclick="if(event.target===this)rpTutClose()">
+    <div class="rp-modal-card rp-tut-card" role="dialog" aria-modal="true" aria-label="替换器使用教程">
+      <div class="rp-modal-head">
+        <h3>${ico("book")} 替换器使用教程</h3>
+        <button type="button" class="rp-mini" aria-label="关闭" onclick="rpTutClose()">${ico("close")}</button>
+      </div>
+      <div class="rp-modal-body rp-tut-body">
+        <p class="rp-tut-lead">第一次用？四步就能把任何来源的提示词换成你产品的版本。整个流程不需要自己改提示词，也不用懂 AI。</p>
+        <ol class="rp-tut-steps">
+          <li class="rp-tut-step">
+            <span class="rp-tut-no">1</span>
+            <div class="rp-tut-main">
+              <strong>新建产品，上传产品图自动填</strong>
+              <p>点击左侧「＋ 新建」，上传产品包装或产品的<em>正面、侧面、背面</em>照片（最多 3 张），点「AI 自动识别产品信息」，AI 会把产品名、品牌、规格、成分、配料、产地等自动填好，你再核对修改。识别免费、不扣积分。</p>
+              <p class="rp-tut-tip">${ico("info")} 没有产品图也可以手动填写产品名、品牌、规格等字段，填得越全，替换越准。</p>
+            </div>
+          </li>
+          <li class="rp-tut-step">
+            <span class="rp-tut-no">2</span>
+            <div class="rp-tut-main">
+              <strong>粘贴你的提示词</strong>
+              <p>把模板里复制出来的提示词，或者任何来源的提示词整段粘贴到右侧「粘贴提示词」框里。有没有 <code>[产品名]</code>、<code>[品牌]</code> 这类占位符都可以。</p>
+            </div>
+          </li>
+          <li class="rp-tut-step">
+            <span class="rp-tut-no">3</span>
+            <div class="rp-tut-main">
+              <strong>选择产品，点「AI 精准替换」</strong>
+              <p>在左侧选中要用的产品（输入框下方会显示「当前使用产品：xxx」，可点「清空」重来），然后点橙色按钮「AI 精准替换」。AI 会找出提示词里的旧品牌、旧产品名、规格、卖点等信息，换成你产品档案里的内容。</p>
+              <p class="rp-tut-tip">${ico("sparkle")} 每天免费 3 次，超出后 5 积分/次；AI 不会改写画面描述、风格、构图等其余文字。</p>
+            </div>
+          </li>
+          <li class="rp-tut-step">
+            <span class="rp-tut-no">4</span>
+            <div class="rp-tut-main">
+              <strong>核对结果，复制去 AI 出图</strong>
+              <p>替换结果里<em>橙色高亮</em>的是被替换的部分。点「编辑结果」或直接在结果框里修改，确认品牌名、规格等无误后点「复制结果」，粘贴到你常用的 AI 出图工具里生成图片。</p>
+            </div>
+          </li>
+        </ol>
+        <div class="rp-tut-extra">
+          <h4>${ico("clock")} 历史记录</h4>
+          <p>每次 AI 替换成功后都会自动保存到左侧「历史记录」，按账号云端同步，换设备也能看到。点「查看全部」可以查看替换前后的完整提示词、复制结果，或「载入到替换器」继续修改。</p>
+          <h4>${ico("info")} 常见问题</h4>
+          <ul>
+            <li><strong>提示词里没识别到我的产品？</strong> 检查左侧是否选中了正确的产品；也可以在产品的「关键词替换」里写 <code>旧词=你的词</code> 兜底。</li>
+            <li><strong>AI 漏改或改错了？</strong> 可以直接在结果框里手动改，改动会随「复制结果」一起带走。</li>
+            <li><strong>换电脑还能用吗？</strong> 登录同一账号即可，产品档案和历史记录都会自动同步。</li>
+          </ul>
+        </div>
+      </div>
+      <div class="rp-modal-foot">
+        <span class="rp-modal-gap"></span>
+        <button type="button" class="btn btn-primary" onclick="rpTutClose()">知道了，开始使用</button>
+      </div>
+    </div>
+  </div>`;
+}
+function rpOpenTutorial() {
+  rpCloseTutNode();
+  const wrap = document.createElement("div");
+  wrap.innerHTML = rpTutModalHtml();
+  const node = wrap.firstElementChild;
+  if (node) document.body.appendChild(node);
+}
+function rpCloseTutNode() {
+  const el = $("#rp-modal");
+  if (el && el.classList.contains("rp-tut-modal")) el.remove();
+}
+function rpTutClose() {
+  rpCloseTutNode();
+}
+
 /* ---------------- 替换器历史记录：查看、复用、复制、删除 ---------------- */
 function rpHistS() {
   const r = rpS();
@@ -6615,6 +6692,7 @@ function rpPaintHistModal() {
   if (node) document.body.appendChild(node);
 }
 function rpOpenHistory() {
+  rpCloseTutNode();
   if (!state.token) {
     toast("登录后可查看历史记录", "warn");
     location.href = loginHref("/replace");
@@ -6907,6 +6985,7 @@ async function rpVisionRecognize() {
 }
 
 function rpEditProduct(id) {
+  rpCloseTutNode();
   const r = rpS();
   if (!state.token) {
     toast("请先登录后再保存产品档案", "warn");

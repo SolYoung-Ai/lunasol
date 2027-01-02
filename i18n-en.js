@@ -536,6 +536,12 @@ window.LS_I18N_EN = {
   "AI 精准替换暂未开启，请稍后再试。": "AI Smart Replace is not available yet. Please try again later.",
   "你已享有不限次数的 AI 精准替换。": "You have unlimited AI Smart Replace.",
   /* 替换器历史记录 */
+  /* 替换器使用教程 */
+  "使用教程": "How to Use",
+  "替换器使用教程": "Replacer Tutorial",
+  "知道了，开始使用": "Got it — Let's Go",
+  "第一次用？四步就能把任何来源的提示词换成你产品的版本。整个流程不需要自己改提示词，也不用懂 AI。": "New here? Four steps turn any prompt into a version for your own product. No prompt editing or AI expertise needed.",
+  "新建产品，上传产品图自动填": "Create a product — auto-fill from product photos",
   "历史记录": "History",
   "替换历史记录": "Replacement History",
   "还没有历史记录。用「AI 精准替换」成功后，这里会自动保存你输入和替换后的提示词。": "No history yet. After an AI Smart Replace succeeds, your input and replaced prompts are saved here automatically.",
