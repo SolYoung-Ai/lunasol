@@ -747,8 +747,9 @@ function home() {
     }
     <div class="hero-steps" aria-label="使用步骤">
       <span><b>1</b>选模板</span><i>${ico("chev")}</i>
-      <span><b>2</b>复制提示词</span><i>${ico("chev")}</i>
-      <span><b>3</b>在 AI 里直接出图</span>
+      <span><b>2</b>替换成自己的产品</span><i>${ico("chev")}</i>
+      <span><b>3</b>复制提示词</span><i>${ico("chev")}</i>
+      <span><b>4</b>在 AI 里直接出图</span>
     </div>
     <div class="hero-points">
       <span>${ico("check")} ${totalTpl} 个模板持续更新</span>
