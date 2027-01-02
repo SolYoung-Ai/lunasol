@@ -58,7 +58,7 @@ window.LS_I18N_EN = {
 
   /* 首页 */
   "使用步骤": "How it works",
-  "选场景": "Pick a scenario",
+  "选模板": "Pick a template",
   "复制提示词": "Copy the prompt",
   "在 AI 里直接出图": "Generate in your AI tool",
   "场景化模板，选好直接用": "Ready-made templates by scenario",

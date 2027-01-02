@@ -678,7 +678,7 @@ function home() {
         : ""
     }
     <div class="hero-steps" aria-label="使用步骤">
-      <span><b>1</b>选场景</span><i>${ico("chev")}</i>
+      <span><b>1</b>选模板</span><i>${ico("chev")}</i>
       <span><b>2</b>复制提示词</span><i>${ico("chev")}</i>
       <span><b>3</b>在 AI 里直接出图</span>
     </div>
