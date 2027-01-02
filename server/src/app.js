@@ -866,7 +866,7 @@ async function loadMe(env, userId, opts = {}) {
     unlocked: (unlocks.results || []).map((r) => r.template_id),
     favs: (favs.results || []).map((r) => r.template_id),
     orders: orderRows.map(orderView),
-    // 共创计划身份（未加入为 null）：个人中心展示等级徽章与入口
+    // 共创计划身份（未加入为 null）：个人中心展示徽章与入口
     advocate: adv ? { code: adv.code, level: adv.level, levelName: advocateLevelOf(adv.level).name, status: adv.status } : null,
   };
   return attachOpcpayState(env, userId, me);
@@ -2499,7 +2499,7 @@ async function refreshOpcpayOrder(env, o) {
           env.DB.prepare("UPDATE orders SET status = 'paid', paid_at = ?, updated_at = ? WHERE id = ? AND status = 'pending'").bind(now, now, o.id),
           env.DB.prepare("UPDATE users SET forever = 1, updated_at = ? WHERE id = ? AND forever = 0").bind(now, user.id),
         ]);
-        // 共创计划推广返佣：订单支付成功后按推广者当前等级记一笔佣金（幂等）
+        // 共创计划推广返佣：订单支付成功后按统一 50% 记一笔佣金（幂等）
         await recordAdvocateCommission(env, { ...o, status: "paid", paid_at: now });
       }
     } else {
@@ -2788,17 +2788,26 @@ async function adminUpdateRedeemCode(request, env, idParam) {
 
 /* ---------------- 共创计划（Advocate Program）：邀请返佣 ---------------- */
 
+// 共创计划统一单一档位：50% 返佣（不再区分 30% / 40% 等级；level 字段保留为 1 兼容旧数据）
+const ADVOCATE_RATE = 50;
 const ADVOCATE_LEVELS = [
-  { level: 1, key: "explorer", name: "Explorer", rate: 30, threshold: 0, benefits: ["专属邀请链接 + 邀请码", "基础数据看板", "标准分享素材"] },
-  { level: 2, key: "koc", name: "KOC", rate: 40, threshold: 10, benefits: ["KOC 徽章标识", "详细转化报表", "可生成定制分享海报", "优先试用新提示词模板"] },
-  { level: 3, key: "kol", name: "KOL", rate: 50, threshold: 30, benefits: ["KOL 高亮徽章", "全站共创榜单展示", "可申请上架自有提示词模板叠加模板分成", "高级专属素材包"] },
+  {
+    level: 1,
+    key: "partner",
+    name: "共创伙伴",
+    rate: 50,
+    threshold: 0,
+    benefits: ["专属邀请链接 + 邀请码（6 位）", "50% 返佣（订单实付金额）", "专属数据看板与佣金/结算明细"],
+  },
 ];
+// 入驻表单可选的推广渠道（多选）；「其他」时填写补充说明
+const ADVOCATE_CHANNEL_OPTIONS = ["小红书", "抖音", "视频号", "微信公众号", "B 站", "微博", "知乎", "微信群 / 朋友圈", "电商商家 / 社群", "其他"];
+const ADVOCATE_AUDIENCE_OPTIONS = ["1 万以下", "1–5 万", "5–10 万", "10–50 万", "50 万以上", "不确定"];
 const ADVOCATE_CODE_ALPHABET = "ABCDEFGHJKMNPQRSTUVWXYZ23456789";
 const ADVOCATE_CODE_RE = /^[A-Z0-9]{4,12}$/;
 
 function advocateLevelOf(level) {
-  const n = Number(level) || 1;
-  return ADVOCATE_LEVELS.find((x) => x.level === n) || ADVOCATE_LEVELS[0];
+  return ADVOCATE_LEVELS[0]; // 单一档位：一律 50%
 }
 function advocateLevelsView() {
   return ADVOCATE_LEVELS.map((x) => ({ ...x, benefits: [...x.benefits] }));
@@ -2840,20 +2849,12 @@ async function advocateEffectiveCount(env, profileId) {
     .first();
   return Number((r && r.n) || 0);
 }
-// 达标自动升级、只升不降（等级永久保留）；返回最新等级
-async function syncAdvocateLevel(env, profile, effectiveOpt) {
-  const effective = effectiveOpt != null ? effectiveOpt : await advocateEffectiveCount(env, profile.id);
-  let target = 1;
-  for (const l of ADVOCATE_LEVELS) if (effective >= l.threshold) target = l.level;
-  const cur = Number(profile.level || 1);
-  if (target > cur) {
-    await env.DB.prepare("UPDATE advocate_profiles SET level = ?, updated_at = ? WHERE id = ? AND level < ?").bind(target, Date.now(), profile.id, target).run();
-    return target;
-  }
-  return cur;
+// 统一 50% 档位后不再有等级升降：保留函数以兼容旧调用（仅返回 1）
+async function syncAdvocateLevel(env, profile) {
+  return 1;
 }
 
-// 订单支付成功后记一笔返佣：按分享者当时等级对应比例（30% / 40% / 50%）、订单实付金额计算；同一订单只记一次
+// 订单支付成功后记一笔返佣：按统一 50% 比例、订单实付金额计算；同一订单只记一次
 async function recordAdvocateCommission(env, order) {
   if (!order || order.status !== "paid" || !order.id || !order.user_id) return;
   const ref = await env.DB.prepare(
@@ -2865,20 +2866,16 @@ async function recordAdvocateCommission(env, order) {
     .first();
   // 被邀请人未绑定邀请人，或邀请人已被冻结/取消资格：不产生新佣金
   if (!ref || ref.status !== "active") return;
-  const level = advocateLevelOf(ref.level);
   const orderAmount = Math.max(0, Number(order.price_cents) || 0);
-  const amount = Math.floor((orderAmount * level.rate) / 100);
+  const amount = Math.floor((orderAmount * ADVOCATE_RATE) / 100);
   if (amount <= 0) return;
   const paidAt = Number(order.paid_at) || Date.now();
   await env.DB.prepare(
     `INSERT OR IGNORE INTO advocate_commissions (inviter_id, buyer_id, order_id, kind, order_name, order_amount, rate, amount, status, created_at, updated_at)
      VALUES (?, ?, ?, 'order', ?, ?, ?, ?, 'pending', ?, ?)`,
   )
-    .bind(ref.inviter_id, order.user_id, order.id, String(order.name || ""), orderAmount, level.rate, amount, paidAt, Date.now())
+    .bind(ref.inviter_id, order.user_id, order.id, String(order.name || ""), orderAmount, ADVOCATE_RATE, amount, paidAt, Date.now())
     .run();
-  // 成交后即时检查升级门槛
-  const profile = await env.DB.prepare("SELECT id, level FROM advocate_profiles WHERE id = ?").bind(ref.inviter_id).first();
-  if (profile) await syncAdvocateLevel(env, profile);
 }
 
 // 订单退款：待结算佣金作废；已结算佣金生成负向扣回（在下期结算时冲抵）
@@ -2917,43 +2914,79 @@ function validateAdvocateFields(body) {
   if (contactPhone && !/^[0-9+\-\s()]{5,20}$/.test(contactPhone)) throw new HttpError(400, "手机号格式不正确");
   const contactWechat = cleanProductText(b.contactWechat, 40);
   if (!contactPhone && !contactWechat) throw new HttpError(400, "手机号和微信号至少填写一项，便于结算联系");
-  const channel = cleanProductText(b.channel, 200);
+  // 推广渠道（多选数组），兼容旧的单个 channel 字符串
+  let channels = [];
+  if (Array.isArray(b.channels)) channels = b.channels;
+  else if (typeof b.channels === "string" && b.channels.trim()) {
+    try {
+      const parsed = JSON.parse(b.channels);
+      channels = Array.isArray(parsed) ? parsed : [];
+    } catch {
+      channels = [b.channels];
+    }
+  }
+  channels = Array.from(new Set(channels.map((x) => cleanProductText(x, 20)).filter(Boolean))).slice(0, 12);
+  for (const c of channels) {
+    if (!ADVOCATE_CHANNEL_OPTIONS.includes(c)) throw new HttpError(400, "推广渠道选项不正确");
+  }
+  if (!channels.length) throw new HttpError(400, "请选择至少一个推广渠道");
+  const audienceSize = cleanProductText(b.audienceSize, 20);
+  if (!ADVOCATE_AUDIENCE_OPTIONS.includes(audienceSize)) throw new HttpError(400, "请选择粉丝 / 私域量级");
+  const platformAccount = cleanProductText(b.platformAccount, 200);
+  if (!platformAccount) throw new HttpError(400, "请填写主要平台账号或主页链接");
+  const promoStyle = cleanProductText(b.promoStyle, 200);
+  if (!promoStyle) throw new HttpError(400, "请填写你的推广方式");
+  const channelOther = cleanProductText(b.channelOther, 200);
+  if (channels.includes("其他") && !channelOther) throw new HttpError(400, "选择「其他」渠道时请补充说明");
+  const bio = cleanProductText(b.bio, 300);
+  const channel = channels.join("、");
   const alipayAccount = cleanProductText(b.alipayAccount, 60);
   if (alipayAccount.length < 2) throw new HttpError(400, "请填写支付宝账号");
   const alipayName = cleanProductText(b.alipayName, 30);
   if (!alipayName) throw new HttpError(400, "请填写支付宝收款人姓名");
   const qrRaw = b.alipayQr == null ? "" : String(b.alipayQr).trim();
   const alipayQr = qrRaw ? validateImageUrl(qrRaw, "收款二维码") : "";
-  return { realName, contactEmail, contactPhone, contactWechat, channel, alipayAccount, alipayName, alipayQr };
+  return { realName, contactEmail, contactPhone, contactWechat, channel, channels, audienceSize, platformAccount, promoStyle, channelOther, bio, alipayAccount, alipayName, alipayQr };
 }
 
+function parseJsonArray(raw) {
+  try {
+    const arr = JSON.parse(raw || "[]");
+    return Array.isArray(arr) ? arr.filter(Boolean).map(String) : [];
+  } catch {
+    return [];
+  }
+}
 function advocateProfileView(p) {
-  const lv = advocateLevelOf(p.level);
-  const next = ADVOCATE_LEVELS.find((x) => x.level === lv.level + 1) || null;
   return {
     id: p.id,
     code: p.code,
-    level: lv.level,
-    key: lv.key,
-    levelName: lv.name,
-    rate: lv.rate,
+    level: 1,
+    key: ADVOCATE_LEVELS[0].key,
+    levelName: ADVOCATE_LEVELS[0].name,
+    rate: ADVOCATE_RATE,
     status: p.status,
     realName: p.real_name || "",
     contactEmail: p.contact_email || "",
     contactPhone: p.contact_phone || "",
     contactWechat: p.contact_wechat || "",
     channel: p.channel || "",
+    channels: parseJsonArray(p.channels),
+    audienceSize: p.audience_size || "",
+    platformAccount: p.platform_account || "",
+    promoStyle: p.promo_style || "",
+    channelOther: p.channel_other || "",
+    bio: p.bio || "",
     alipayAccount: p.alipay_account || "",
     alipayName: p.alipay_name || "",
     alipayQr: p.alipay_qr || "",
     joinedAt: p.joined_at,
-    nextLevel: next ? { level: next.level, name: next.name, rate: next.rate, threshold: next.threshold } : null,
   };
 }
 
 async function loadAdvocatePayload(env, userId) {
   const profile = await env.DB.prepare("SELECT * FROM advocate_profiles WHERE user_id = ?").bind(userId).first();
-  if (!profile) return { joined: false, levels: advocateLevelsView() };
+  if (!profile) return { joined: false, levels: advocateLevelsView(), options: { channels: [...ADVOCATE_CHANNEL_OPTIONS], audiences: [...ADVOCATE_AUDIENCE_OPTIONS] } };
   if (profile.status === "active") profile.level = await syncAdvocateLevel(env, profile);
   const [referralsRes, commissionsRes, settlementsRes, cnt, sums] = await Promise.all([
     env.DB.prepare(
@@ -2990,6 +3023,7 @@ async function loadAdvocatePayload(env, userId) {
   return {
     joined: true,
     levels: advocateLevelsView(),
+    options: { channels: [...ADVOCATE_CHANNEL_OPTIONS], audiences: [...ADVOCATE_AUDIENCE_OPTIONS] },
     profile: advocateProfileView(profile),
     stats: {
       invited: Number((cnt && cnt.invited) || 0),
@@ -3048,10 +3082,29 @@ async function advocateJoin(request, env) {
   const now = Date.now();
   const code = await generateAdvocateCode(env);
   await env.DB.prepare(
-    `INSERT INTO advocate_profiles (user_id, code, level, status, real_name, contact_email, contact_phone, contact_wechat, channel, alipay_account, alipay_name, alipay_qr, joined_at, updated_at)
-     VALUES (?, ?, 1, 'active', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+    `INSERT INTO advocate_profiles (user_id, code, level, status, real_name, contact_email, contact_phone, contact_wechat, channel, channels, audience_size, platform_account, promo_style, channel_other, bio, alipay_account, alipay_name, alipay_qr, joined_at, updated_at)
+     VALUES (?, ?, 1, 'active', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
   )
-    .bind(user.id, code, f.realName, f.contactEmail, f.contactPhone, f.contactWechat, f.channel, f.alipayAccount, f.alipayName, f.alipayQr, now, now)
+    .bind(
+      user.id,
+      code,
+      f.realName,
+      f.contactEmail,
+      f.contactPhone,
+      f.contactWechat,
+      f.channel,
+      JSON.stringify(f.channels),
+      f.audienceSize,
+      f.platformAccount,
+      f.promoStyle,
+      f.channelOther,
+      f.bio,
+      f.alipayAccount,
+      f.alipayName,
+      f.alipayQr,
+      now,
+      now,
+    )
     .run();
   return await loadAdvocatePayload(env, user.id);
 }
@@ -3063,10 +3116,28 @@ async function advocateUpdate(request, env) {
   const body = await readJson(request);
   const f = validateAdvocateFields(body);
   await env.DB.prepare(
-    `UPDATE advocate_profiles SET real_name = ?, contact_email = ?, contact_phone = ?, contact_wechat = ?, channel = ?,
+    `UPDATE advocate_profiles SET real_name = ?, contact_email = ?, contact_phone = ?, contact_wechat = ?, channel = ?, channels = ?,
+       audience_size = ?, platform_account = ?, promo_style = ?, channel_other = ?, bio = ?,
        alipay_account = ?, alipay_name = ?, alipay_qr = ?, updated_at = ? WHERE id = ?`,
   )
-    .bind(f.realName, f.contactEmail, f.contactPhone, f.contactWechat, f.channel, f.alipayAccount, f.alipayName, f.alipayQr, Date.now(), profile.id)
+    .bind(
+      f.realName,
+      f.contactEmail,
+      f.contactPhone,
+      f.contactWechat,
+      f.channel,
+      JSON.stringify(f.channels),
+      f.audienceSize,
+      f.platformAccount,
+      f.promoStyle,
+      f.channelOther,
+      f.bio,
+      f.alipayAccount,
+      f.alipayName,
+      f.alipayQr,
+      Date.now(),
+      profile.id,
+    )
     .run();
   return await loadAdvocatePayload(env, user.id);
 }
@@ -3113,6 +3184,12 @@ async function adminListAdvocates(env) {
       contactPhone: p.contact_phone || "",
       contactWechat: p.contact_wechat || "",
       channel: p.channel || "",
+      channels: parseJsonArray(p.channels),
+      audienceSize: p.audience_size || "",
+      platformAccount: p.platform_account || "",
+      promoStyle: p.promo_style || "",
+      channelOther: p.channel_other || "",
+      bio: p.bio || "",
       alipayAccount: p.alipay_account || "",
       alipayName: p.alipay_name || "",
       alipayQr: p.alipay_qr || "",
@@ -3176,12 +3253,6 @@ async function adminUpdateAdvocate(request, env, idParam) {
   const body = await readJson(request);
   const sets = [];
   const vals = [];
-  if (body.level !== undefined) {
-    const lv = Number(body.level);
-    if (![1, 2, 3].includes(lv)) throw new HttpError(400, "等级不正确");
-    sets.push("level = ?");
-    vals.push(lv);
-  }
   if (body.status !== undefined) {
     if (!["active", "frozen", "revoked"].includes(body.status)) throw new HttpError(400, "状态不正确");
     sets.push("status = ?");
@@ -3190,6 +3261,29 @@ async function adminUpdateAdvocate(request, env, idParam) {
   if (body.adminNote !== undefined) {
     sets.push("admin_note = ?");
     vals.push(cleanProductText(body.adminNote, 500));
+  }
+  // 管理员可直接修正推广渠道 / 量级 / 账号 / 推广方式 / 说明
+  if (body.channels !== undefined) {
+    const list = Array.isArray(body.channels) ? body.channels : [];
+    const clean = Array.from(new Set(list.map((x) => cleanProductText(x, 20)).filter(Boolean))).slice(0, 12);
+    for (const c of clean) if (!ADVOCATE_CHANNEL_OPTIONS.includes(c)) throw new HttpError(400, "推广渠道选项不正确");
+    if (!clean.length) throw new HttpError(400, "请选择至少一个推广渠道");
+    sets.push("channels = ?", "channel = ?");
+    vals.push(JSON.stringify(clean), clean.join("、"));
+  }
+  for (const [key, col, max, label] of [
+    ["audienceSize", "audience_size", 20, "粉丝 / 私域量级"],
+    ["platformAccount", "platform_account", 200, "主要平台账号或主页链接"],
+    ["promoStyle", "promo_style", 200, "推广方式"],
+    ["channelOther", "channel_other", 200, "其他渠道说明"],
+    ["bio", "bio", 300, "补充说明"],
+  ]) {
+    if (body[key] !== undefined) {
+      const v = cleanProductText(body[key], max);
+      if (key === "audienceSize" && v && !ADVOCATE_AUDIENCE_OPTIONS.includes(v)) throw new HttpError(400, "粉丝 / 私域量级选项不正确");
+      sets.push(col + " = ?");
+      vals.push(v);
+    }
   }
   if (!sets.length) throw new HttpError(400, "没有需要更新的内容");
   sets.push("updated_at = ?");
@@ -4034,4 +4128,4 @@ async function uploadAvatar(request, env) {
   return { avatar: url, url, size: bytes.byteLength, type: kind.mime, user: await loadMe(env, user.id) };
 }
 
-export const __test = { PLANS, allowedOrigin, adminUploadMedia, creatorItemsFromBody, creatorSubmissionView, creatorContactFromBody, creatorPointsFromBody, CREATOR_POINTS_MIN, CREATOR_POINTS_MAX, validateTemplateBody, validatePlatformFields, platformPresetView, ADVOCATE_LEVELS, advocateLevelOf, validateAdvocateFields, recordAdvocateCommission, clawbackAdvocateCommission, syncAdvocateLevel, advocateMonthRangeMs, defaultSettlementMonth, normalizeRedeemCode, formatRedeemCode };
+export const __test = { PLANS, allowedOrigin, adminUploadMedia, creatorItemsFromBody, creatorSubmissionView, creatorContactFromBody, creatorPointsFromBody, CREATOR_POINTS_MIN, CREATOR_POINTS_MAX, validateTemplateBody, validatePlatformFields, platformPresetView, ADVOCATE_LEVELS, ADVOCATE_RATE, ADVOCATE_CHANNEL_OPTIONS, ADVOCATE_AUDIENCE_OPTIONS, advocateLevelOf, validateAdvocateFields, recordAdvocateCommission, clawbackAdvocateCommission, syncAdvocateLevel, advocateMonthRangeMs, defaultSettlementMonth, normalizeRedeemCode, formatRedeemCode };

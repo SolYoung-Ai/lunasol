@@ -209,7 +209,7 @@ test("写操作兼容 POST：后台推广者权限/备注、共创资料保存�
   const u = seedUser(env, { email: "adv@test.local" });
   const joined = await call(env, "POST", "/api/advocate/join", {
     token: u.token,
-    body: { realName: "李四", contactEmail: "adv@test.local", contactWechat: "wx1", alipayAccount: "li@alipay.com", alipayName: "李四" },
+    body: { realName: "李四", contactEmail: "adv@test.local", contactWechat: "wx1", channels: ["小红书"], audienceSize: "1–5 万", platformAccount: "@lisi", promoStyle: "图文种草", alipayAccount: "li@alipay.com", alipayName: "李四" },
   });
   assert.equal(joined.status, 201);
   const pid = joined.data.profile.id;
@@ -217,22 +217,23 @@ test("写操作兼容 POST：后台推广者权限/备注、共创资料保存�
   // 用户端保存资料用 POST
   let r = await call(env, "POST", "/api/advocate", {
     token: u.token,
-    body: { realName: "李四", contactEmail: "adv@test.local", contactWechat: "wx1", alipayAccount: "new@alipay.com", alipayName: "李四" },
+    body: { realName: "李四", contactEmail: "adv@test.local", contactWechat: "wx1", channels: ["小红书", "抖音"], audienceSize: "5–10 万", platformAccount: "@lisi2", promoStyle: "图文 + 短视频", alipayAccount: "new@alipay.com", alipayName: "李四" },
   });
   assert.equal(r.status, 200);
   assert.equal(r.data.profile.alipayAccount, "new@alipay.com");
 
   // 后台调整等级/状态/备注用 POST（PATCH 仍可用）
-  r = await call(env, "POST", `/api/admin/advocates/${pid}`, { token: admin.token, body: { level: 2, adminNote: "POST 修改" } });
+  r = await call(env, "POST", `/api/admin/advocates/${pid}`, { token: admin.token, body: { channels: ["抖音", "B 站"], adminNote: "POST 修改" } });
   assert.equal(r.status, 200);
-  assert.equal(db.prepare("SELECT level, admin_note FROM advocate_profiles WHERE id = ?").get(pid).level, 2);
+  assert.equal(db.prepare("SELECT admin_note, channel FROM advocate_profiles WHERE id = ?").get(pid).admin_note, "POST 修改");
+  assert.equal(db.prepare("SELECT channel FROM advocate_profiles WHERE id = ?").get(pid).channel, "抖音、B 站");
   r = await call(env, "POST", `/api/admin/advocates/${pid}`, { token: admin.token, body: { status: "frozen" } });
   assert.equal(r.status, 200);
   assert.equal(db.prepare("SELECT status FROM advocate_profiles WHERE id = ?").get(pid).status, "frozen");
   r = await call(env, "PATCH", `/api/admin/advocates/${pid}`, { token: admin.token, body: { status: "active" } });
   assert.equal(r.status, 200);
   // 未登录仍 401
-  assert.equal((await call(env, "POST", `/api/admin/advocates/${pid}`, { body: { level: 1 } })).status, 401);
+  assert.equal((await call(env, "POST", `/api/admin/advocates/${pid}`, { body: { status: "frozen" } })).status, 401);
 });
 
 test("共创计划：加入校验、生成邀请码、重复加入与邀请码查询", async () => {
@@ -242,36 +243,49 @@ test("共创计划：加入校验、生成邀请码、重复加入与邀请码�
   let r = await call(env, "GET", "/api/advocate", { token: u.token });
   assert.equal(r.status, 200);
   assert.equal(r.data.joined, false);
-  assert.deepEqual(r.data.levels.map((x) => [x.level, x.name, x.rate, x.threshold]), [
-    [1, "Explorer", 30, 0],
-    [2, "KOC", 40, 10],
-    [3, "KOL", 50, 30],
-  ]);
+  // 单一 50% 档位
+  assert.deepEqual(r.data.levels.map((x) => [x.level, x.name, x.rate, x.threshold]), [[1, "共创伙伴", 50, 0]]);
+  assert.ok(r.data.options.channels.includes("小红书"));
+  assert.ok(r.data.options.audiences.includes("1–5 万"));
 
-  const base = { realName: "张三", contactEmail: "adv@test.local", contactPhone: "13800000000", alipayAccount: "zhang@alipay.com", alipayName: "张三" };
+  const base = { realName: "张三", contactEmail: "adv@test.local", contactPhone: "13800000000", channels: ["小红书"], audienceSize: "1–5 万", platformAccount: "@zhangsan", promoStyle: "图文种草", alipayAccount: "zhang@alipay.com", alipayName: "张三" };
+  // 入驻表单必填：渠道、量级、账号、推广方式
+  assert.equal((await call(env, "POST", "/api/advocate/join", { token: u.token, body: { ...base, channels: [] } })).status, 400);
+  assert.equal((await call(env, "POST", "/api/advocate/join", { token: u.token, body: { ...base, channels: ["不存在的渠道"] } })).status, 400);
+  assert.equal((await call(env, "POST", "/api/advocate/join", { token: u.token, body: { ...base, audienceSize: "" } })).status, 400);
+  assert.equal((await call(env, "POST", "/api/advocate/join", { token: u.token, body: { ...base, platformAccount: "" } })).status, 400);
+  assert.equal((await call(env, "POST", "/api/advocate/join", { token: u.token, body: { ...base, promoStyle: "" } })).status, 400);
+  assert.equal((await call(env, "POST", "/api/advocate/join", { token: u.token, body: { ...base, channels: ["其他"], channelOther: "" } })).status, 400);
   // 缺姓名 / 联系方式全空 / 邮箱错误 / 支付宝账号缺失
   assert.equal((await call(env, "POST", "/api/advocate/join", { token: u.token, body: { ...base, realName: "" } })).status, 400);
   assert.equal((await call(env, "POST", "/api/advocate/join", { token: u.token, body: { ...base, contactPhone: "", contactWechat: "" } })).status, 400);
   assert.equal((await call(env, "POST", "/api/advocate/join", { token: u.token, body: { ...base, contactEmail: "bad" } })).status, 400);
   assert.equal((await call(env, "POST", "/api/advocate/join", { token: u.token, body: { ...base, alipayAccount: "" } })).status, 400);
 
-  r = await call(env, "POST", "/api/advocate/join", { token: u.token, body: { ...base, contactWechat: "wx_abc", channel: "小红书" } });
+  r = await call(env, "POST", "/api/advocate/join", { token: u.token, body: { ...base, contactWechat: "wx_abc", channels: ["小红书", "微信群 / 朋友圈"] } });
   assert.equal(r.status, 201);
   assert.equal(r.data.joined, true);
   const code = r.data.profile.code;
   assert.match(code, /^[A-Z2-9]{6}$/);
   assert.equal(r.data.profile.level, 1);
-  assert.equal(r.data.profile.rate, 30);
+  assert.equal(r.data.profile.rate, 50);
+  assert.equal(r.data.profile.levelName, "共创伙伴");
+  assert.deepEqual(r.data.profile.channels, ["小红书", "微信群 / 朋友圈"]);
+  assert.equal(r.data.profile.audienceSize, "1–5 万");
+  assert.equal(r.data.profile.platformAccount, "@zhangsan");
+  assert.equal(r.data.profile.promoStyle, "图文种草");
   assert.equal(r.data.profile.status, "active");
   assert.deepEqual(r.data.stats, { invited: 0, effective: 0, pendingCents: 0, settledCents: 0 });
 
   // 重复加入 409
   assert.equal((await call(env, "POST", "/api/advocate/join", { token: u.token, body: base })).status, 409);
   // 修改收款信息
-  r = await call(env, "PATCH", "/api/advocate", { token: u.token, body: { ...base, alipayAccount: "new@alipay.com", alipayQr: "/api/media/covers/2026/12/x.png" } });
+  r = await call(env, "PATCH", "/api/advocate", { token: u.token, body: { ...base, channels: ["抖音"], audienceSize: "10–50 万", platformAccount: "@new", promoStyle: "短视频混剪", alipayAccount: "new@alipay.com", alipayQr: "/api/media/covers/2026/12/x.png" } });
   assert.equal(r.status, 200);
   assert.equal(r.data.profile.alipayAccount, "new@alipay.com");
   assert.equal(r.data.profile.alipayQr, "/api/media/covers/2026/12/x.png");
+  assert.deepEqual(r.data.profile.channels, ["抖音"]);
+  assert.equal(r.data.profile.audienceSize, "10–50 万");
   // 邀请码查询（公开）
   assert.deepEqual((await call(env, "GET", "/api/advocate/code?code=" + code)).data, { valid: true, code });
   assert.deepEqual((await call(env, "GET", "/api/advocate/code?code=ZZZZZZ")).data, { valid: false, code: "ZZZZZZ" });
@@ -322,7 +336,7 @@ test("注册绑定邀请码：新账号永久归属；无效/自己的邀请码�
   assert.equal(r.status, 400);
 });
 
-test("佣金：邀请用户支付成功按当前等级比例记佣（30%），幂等不重复，冻结不记", async () => {
+test("佣金：邀请用户支付成功按统一 50% 记佣，幂等不重复，冻结不记", async () => {
   const { env, db } = makeEnv();
   mock = installOpcpayMock();
   const inviter = seedUser(env, { email: "inviter@test.local" });
@@ -339,7 +353,7 @@ test("佣金：邀请用户支付成功按当前等级比例记佣（30%），�
   assert.equal(o.data.status, "pending");
   assert.equal(db.prepare("SELECT COUNT(*) AS n FROM advocate_commissions").get().n, 0);
 
-  // PAID → 记佣 1000 分 * 30% = 300 分
+  // PAID → 记佣 1000 分 * 50% = 500 分
   db.prepare("UPDATE orders SET tx_fetched_at = 0 WHERE id = ?").run(orderId);
   mock.state.tx = async () => ({ status: "PAID", trade_no: "T1", checked_at: "2026-12-29T05:00:00Z" });
   o = await call(env, "GET", "/api/orders/" + orderId, { token: buyer.token });
@@ -348,9 +362,9 @@ test("佣金：邀请用户支付成功按当前等级比例记佣（30%），�
   assert.ok(c);
   assert.equal(c.inviter_id, pid);
   assert.equal(c.buyer_id, buyer.id);
-  assert.equal(c.rate, 30);
+  assert.equal(c.rate, 50);
   assert.equal(c.order_amount, 1000);
-  assert.equal(c.amount, 300);
+  assert.equal(c.amount, 500);
   assert.equal(c.status, "pending");
 
   // 重复调用记录函数：幂等
@@ -361,7 +375,7 @@ test("佣金：邀请用户支付成功按当前等级比例记佣（30%），�
   let d = await call(env, "GET", "/api/advocate", { token: inviter.token });
   assert.equal(d.data.stats.invited, 1);
   assert.equal(d.data.stats.effective, 1);
-  assert.equal(d.data.stats.pendingCents, 300);
+  assert.equal(d.data.stats.pendingCents, 500);
   assert.equal(d.data.commissions.length, 1);
   assert.equal(d.data.commissions[0].buyer, "b***@test.local");
   assert.equal(d.data.referrals[0].effective, true);
@@ -375,14 +389,13 @@ test("佣金：邀请用户支付成功按当前等级比例记佣（30%），�
   // 冻结账号看板仍可查看已产生佣金
   d = await call(env, "GET", "/api/advocate", { token: inviter.token });
   assert.equal(d.data.profile.status, "frozen");
-  assert.equal(d.data.stats.pendingCents, 300);
+  assert.equal(d.data.stats.pendingCents, 500);
 });
 
-test("等级：有效成交 ≥10 升 KOC（40%）、≥30 升 KOL（50%）且只升不降；后续订单按新等级记佣", async () => {
+test("单一档位：有效成交再多也始终 50%，不产生 30% / 40% 等级；syncAdvocateLevel 恒为 1", async () => {
   const { env, db } = makeEnv();
   const inviter = seedUser(env, { email: "inv@test.local" });
   const pid = seedProfile(env, inviter.id, { code: "LVL234", email: "inv@test.local" });
-
   let seq = 0;
   const addEffective = async (count) => {
     const now = Date.now();
@@ -392,42 +405,13 @@ test("等级：有效成交 ≥10 升 KOC（40%）、≥30 升 KOL（50%）且�
       db.prepare("INSERT INTO advocate_referrals (inviter_id, invited_user_id, code, created_at) VALUES (?, ?, 'LVL234', ?)").run(pid, u.id, now);
       const od = seedPaidOrder(env, u.id, { id: "LV" + tag });
       await __test.recordAdvocateCommission(env, od);
-      assert.equal(od.status, "paid");
     }
   };
-  await addEffective(9);
-  let p = db.prepare("SELECT level FROM advocate_profiles WHERE id = ?").get(pid);
-  assert.equal(p.level, 1);
-  // 第 10 个有效成交 → 升 L2
-  await addEffective(1);
-  p = db.prepare("SELECT level FROM advocate_profiles WHERE id = ?").get(pid);
-  assert.equal(p.level, 2);
-  // L2 后的新订单按 40% 记佣：1000 * 40% = 400
-  const buyer = seedUser(env, { email: "l2buyer@test.local" });
-  db.prepare("INSERT INTO advocate_referrals (inviter_id, invited_user_id, code, created_at) VALUES (?, ?, 'LVL234', ?)").run(pid, buyer.id, Date.now());
-  const o2 = seedPaidOrder(env, buyer.id, { id: "LVL2ORD" });
-  await __test.recordAdvocateCommission(env, o2);
-  const c2 = db.prepare("SELECT * FROM advocate_commissions WHERE order_id = 'LVL2ORD'").get();
-  assert.equal(c2.rate, 40);
-  assert.equal(c2.amount, 400);
-
-  // 补到 30 个有效成交 → 升 L3，新订单 50%
-  await addEffective(19);
-  p = db.prepare("SELECT level FROM advocate_profiles WHERE id = ?").get(pid);
-  assert.equal(p.level, 3);
-  const buyer3 = seedUser(env, { email: "l3buyer@test.local" });
-  db.prepare("INSERT INTO advocate_referrals (inviter_id, invited_user_id, code, created_at) VALUES (?, ?, 'LVL234', ?)").run(pid, buyer3.id, Date.now());
-  const o3 = seedPaidOrder(env, buyer3.id, { id: "LVL3ORD" });
-  await __test.recordAdvocateCommission(env, o3);
-  const c3 = db.prepare("SELECT * FROM advocate_commissions WHERE order_id = 'LVL3ORD'").get();
-  assert.equal(c3.rate, 50);
-  assert.equal(c3.amount, 500);
-
-  // 订单退款导致有效成交减少：等级不降级
-  db.prepare("UPDATE orders SET status = 'refunded' WHERE id = 'LVL3ORD'").run();
-  const lvAfter = await __test.syncAdvocateLevel(env, db.prepare("SELECT id, level FROM advocate_profiles WHERE id = ?").get(pid));
-  assert.equal(lvAfter, 3);
-  assert.equal(db.prepare("SELECT level FROM advocate_profiles WHERE id = ?").get(pid).level, 3);
+  await addEffective(30);
+  assert.equal(db.prepare("SELECT level FROM advocate_profiles WHERE id = ?").get(pid).level, 1);
+  assert.equal(await __test.syncAdvocateLevel(env, { id: pid, level: 1 }), 1);
+  const rates = db.prepare("SELECT DISTINCT rate FROM advocate_commissions WHERE inviter_id = ?").all(pid).map((r) => r.rate);
+  assert.deepEqual(rates, [50]);
 });
 
 test("退款扣回：待结算佣金作废；已结算订单退款生成负向记录在下期冲抵", async () => {
@@ -453,11 +437,11 @@ test("退款扣回：待结算佣金作废；已结算订单退款生成负向�
   await __test.clawbackAdvocateCommission(env, o2.id); // 幂等
   const cbs = db.prepare("SELECT * FROM advocate_commissions WHERE kind = 'clawback' AND inviter_id = ?").all(pid);
   assert.equal(cbs.length, 1);
-  assert.equal(cbs[0].amount, -300);
+  assert.equal(cbs[0].amount, -500);
   assert.equal(cbs[0].status, "pending");
-  // 看板待结算含扣回 -300，有效成交不含已退款订单的用户
+  // 看板待结算含扣回 -500，有效成交不含已退款订单的用户
   const d = await call(env, "GET", "/api/advocate", { token: inviter.token });
-  assert.equal(d.data.stats.pendingCents, -300);
+  assert.equal(d.data.stats.pendingCents, -500);
   assert.equal(d.data.stats.effective, 0);
 });
 
@@ -494,7 +478,7 @@ test("月结：默认上月、生成结算单只结正常账户该月佣金、�
   // 冻结账户无新佣金（record 时会跳过）→ 手工给 B 补一条历史 pending 佣金，验证冻结不结算
   db.prepare(
     `INSERT INTO advocate_commissions (inviter_id, buyer_id, order_id, kind, order_name, order_amount, rate, amount, status, created_at, updated_at)
-     VALUES (?, ?, 'B_HIST', 'order', '历史积分包', 1000, 30, 300, 'pending', ?, ?)`,
+     VALUES (?, ?, 'B_HIST', 'order', '历史积分包', 1000, 50, 500, 'pending', ?, ?)`,
   ).run(pb, buyerB.id, novMid, novMid);
 
   // 默认结算月份 = 上一个月
@@ -513,14 +497,14 @@ test("月结：默认上月、生成结算单只结正常账户该月佣金、�
   const rowA = r.data.advocates.find((x) => x.id === pa);
   assert.equal(rowA.stats.invited, 1);
   assert.equal(rowA.stats.effective, 1);
-  assert.equal(rowA.stats.pendingCents, 300 + 8970); // 10元*30% + 299元*30%
+  assert.equal(rowA.stats.pendingCents, 500 + 14950); // 10元*50% + 299元*50%
   assert.equal(rowA.alipayAccount, "alipay@test");
 
-  // 结算列表 2026-11：A 应结 9270，B 冻结也显示待结但不会被生成
+  // 结算列表 2026-11：A 应结 15450，B 冻结也显示待结但不会被生成
   r = await call(env, "GET", "/api/admin/advocate/settlements?month=2026-11", { token: adminToken });
   assert.equal(r.status, 200);
   const itemA = r.data.items.find((x) => x.advocateId === pa);
-  assert.equal(itemA.pendingCents, 9270);
+  assert.equal(itemA.pendingCents, 15450);
   assert.equal(itemA.pendingCount, 2);
   assert.equal(itemA.settlement, null);
   assert.ok(r.data.items.find((x) => x.advocateId === pb));
@@ -532,7 +516,7 @@ test("月结：默认上月、生成结算单只结正常账户该月佣金、�
   assert.equal(r.data.created, 1);
   assert.equal(db.prepare("SELECT COUNT(*) AS n FROM advocate_settlements WHERE month = '2026-11'").get().n, 1);
   const st = db.prepare("SELECT * FROM advocate_settlements WHERE inviter_id = ? AND month = '2026-11'").get(pa);
-  assert.equal(st.amount, 9270);
+  assert.equal(st.amount, 15450);
   assert.equal(st.order_count, 2);
   assert.equal(st.status, "pending");
   // 对应佣金标记 settled 且关联结算单
@@ -553,10 +537,10 @@ test("月结：默认上月、生成结算单只结正常账户该月佣金、�
   assert.equal(st2.status, "paid");
   assert.equal(st2.note, "支付宝已转账");
   assert.ok(st2.paid_at > 0);
-  // 推广者看板：已结算 9270，待结算 0
+  // 推广者看板：已结算 15450，待结算 0
   let d = await call(env, "GET", "/api/advocate", { token: ua.token });
   assert.equal(d.data.stats.pendingCents, 0);
-  assert.equal(d.data.stats.settledCents, 9270);
+  assert.equal(d.data.stats.settledCents, 15450);
   assert.equal(d.data.settlements.length, 1);
   assert.equal(d.data.settlements[0].status, "paid");
   assert.equal(d.data.settlements[0].month, "2026-11");
@@ -578,13 +562,13 @@ test("月结：默认上月、生成结算单只结正常账户该月佣金、�
   assert.equal((await call(env, "GET", "/api/admin/advocate/commissions", { token: ua.token })).status, 403);
 });
 
-test("后台调整：等级/状态/备注可改，非法值拒绝；等级徽章随 /api/me 返回", async () => {
+test("后台调整：状态/备注/推广资料可改，非法值拒绝；共创身份随 /api/me 返回", async () => {
   const { env, db } = makeEnv();
   const admin = seedUser(env, { email: "admin@test.local" });
   const u = seedUser(env, { email: "adv@test.local" });
   const p = await call(env, "POST", "/api/advocate/join", {
     token: u.token,
-    body: { realName: "李四", contactEmail: "adv@test.local", contactWechat: "wx1", alipayAccount: "li@alipay.com", alipayName: "李四" },
+    body: { realName: "李四", contactEmail: "adv@test.local", contactWechat: "wx1", channels: ["小红书"], audienceSize: "1–5 万", platformAccount: "@lisi", promoStyle: "图文种草", alipayAccount: "li@alipay.com", alipayName: "李四" },
   });
   assert.equal(p.status, 201);
   const pid = p.data.profile.id;
@@ -593,20 +577,31 @@ test("后台调整：等级/状态/备注可改，非法值拒绝；等级徽章
   const me = await call(env, "GET", "/api/me", { token: u.token });
   assert.equal(me.status, 200);
   assert.equal(me.data.user.advocate.code, p.data.profile.code);
-  assert.equal(me.data.user.advocate.levelName, "Explorer");
+  assert.equal(me.data.user.advocate.levelName, "共创伙伴");
 
+  // 已无等级调整：传 level 不再生效（无此字段 → 没有需要更新的内容 400）；非法状态/渠道/量级 400；不存在的推广者 404
   assert.equal((await call(env, "PATCH", `/api/admin/advocates/${pid}`, { token: admin.token, body: { level: 9 } })).status, 400);
   assert.equal((await call(env, "PATCH", `/api/admin/advocates/${pid}`, { token: admin.token, body: { status: "bad" } })).status, 400);
-  assert.equal((await call(env, "PATCH", "/api/admin/advocates/99999", { token: admin.token, body: { level: 2 } })).status, 404);
-  let r = await call(env, "PATCH", `/api/admin/advocates/${pid}`, { token: admin.token, body: { level: 3, adminNote: "人工复核通过" } });
+  assert.equal((await call(env, "PATCH", `/api/admin/advocates/${pid}`, { token: admin.token, body: { channels: ["不存在"] } })).status, 400);
+  assert.equal((await call(env, "PATCH", `/api/admin/advocates/${pid}`, { token: admin.token, body: { audienceSize: "很多" } })).status, 400);
+  assert.equal((await call(env, "PATCH", "/api/admin/advocates/99999", { token: admin.token, body: { status: "frozen" } })).status, 404);
+  // 后台修改推广资料与备注
+  let r = await call(env, "PATCH", `/api/admin/advocates/${pid}`, {
+    token: admin.token,
+    body: { channels: ["抖音", "视频号"], audienceSize: "10–50 万", platformAccount: "@lisi_dy", promoStyle: "短视频测评", channelOther: "", bio: "主营美妆好物", adminNote: "人工复核通过" },
+  });
   assert.equal(r.status, 200);
   let row = db.prepare("SELECT * FROM advocate_profiles WHERE id = ?").get(pid);
-  assert.equal(row.level, 3);
+  assert.equal(row.channel, "抖音、视频号");
+  assert.equal(row.audience_size, "10–50 万");
+  assert.equal(row.platform_account, "@lisi_dy");
+  assert.equal(row.promo_style, "短视频测评");
+  assert.equal(row.bio, "主营美妆好物");
   assert.equal(row.admin_note, "人工复核通过");
-  // 手动调回 1 后，看板读取时若有效成交不足不会自动升回
-  db.prepare("UPDATE advocate_profiles SET level = 1 WHERE id = ?").run(pid);
+  // 看板始终 50%
   const dash = await call(env, "GET", "/api/advocate", { token: u.token });
-  assert.equal(dash.data.profile.level, 1);
+  assert.equal(dash.data.profile.rate, 50);
+  assert.deepEqual(dash.data.profile.channels, ["抖音", "视频号"]);
   // 冻结
   r = await call(env, "PATCH", `/api/admin/advocates/${pid}`, { token: admin.token, body: { status: "frozen" } });
   assert.equal(r.status, 200);
@@ -625,19 +620,19 @@ test("跨月遗留的退款负向扣回：选后续月份结算时一并冲抵�
     Date.now() - 100 * 86400000,
   );
 
-  // 历史遗留：较早月份一笔已结算佣金退款后产生的负向扣回 -300，一直 pending 未冲抵
+  // 历史遗留：较早月份一笔已结算佣金退款后产生的负向扣回 -500，一直 pending 未冲抵
   const oldTs = Date.now() - 60 * 86400000;
   db.prepare(
     `INSERT INTO advocate_commissions (inviter_id, buyer_id, order_id, kind, order_name, order_amount, rate, amount, status, note, created_at, updated_at)
-     VALUES (?, ?, NULL, 'clawback', '退款扣回 · 入门积分包', 1000, 30, -300, 'pending', 'clawback:OLD1', ?, ?)`,
+     VALUES (?, ?, NULL, 'clawback', '退款扣回 · 入门积分包', 1000, 50, -500, 'pending', 'clawback:OLD1', ?, ?)`,
   ).run(pa, buyer.id, oldTs, oldTs);
 
-  // 2026-12 两笔订单佣金：+300 与 +8970；净额 = -300 + 300 + 8970 = 8970
+  // 2026-12 两笔订单佣金：+500 与 +14950；净额 = -500 + 500 + 14950 = 14950
   const [start12] = __test.advocateMonthRangeMs("2026-12");
   const decMid = start12 + 10 * 86400000;
   const o1 = seedPaidOrder(env, buyer.id, { id: "D1", priceCents: 1000, paidAt: decMid });
   await __test.recordAdvocateCommission(env, o1);
-  // 仅 +300 与 -300 相抵为 0：不生成结算单，负项继续保留等待后续冲抵
+  // 仅 +500 与 -500 相抵为 0：不生成结算单，负项继续保留等待后续冲抵
   let r = await call(env, "POST", "/api/admin/advocate/settlements", { token: adminToken, body: { month: "2026-12" } });
   assert.equal(r.status, 200);
   assert.equal(r.data.created, 0);
@@ -649,13 +644,13 @@ test("跨月遗留的退款负向扣回：选后续月份结算时一并冲抵�
   // 预览：跨月负项计入待结净额
   r = await call(env, "GET", "/api/admin/advocate/settlements?month=2026-12", { token: adminToken });
   const item = r.data.items.find((x) => x.advocateId === pa);
-  assert.equal(item.pendingCents, 8970);
+  assert.equal(item.pendingCents, 14950);
 
   // 生成 2026-12 结算单：跨月负项与两笔订单佣金一起结清
   r = await call(env, "POST", "/api/admin/advocate/settlements", { token: adminToken, body: { month: "2026-12" } });
   assert.equal(r.data.created, 1);
   const st = db.prepare("SELECT * FROM advocate_settlements WHERE inviter_id = ? AND month = '2026-12'").get(pa);
-  assert.equal(st.amount, 8970);
+  assert.equal(st.amount, 14950);
   assert.equal(st.order_count, 2);
   const cl = db.prepare("SELECT * FROM advocate_commissions WHERE kind = 'clawback' AND inviter_id = ?").get(pa);
   assert.equal(cl.status, "settled");

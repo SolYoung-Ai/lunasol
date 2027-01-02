@@ -361,6 +361,8 @@ window.LS_I18N_EN = {
   "查看方案": "View Plans",
   "账户信息": "Account Info",
   "共创计划": "Advocate Program",
+  "分享 LunaSol，赚取 50% 返佣。": "Share LunaSol and earn a 50% commission.",
+  "返回我的共创": "Back to my program",
   "去逛模板": "Browse Templates",
   "我的收藏": "My Favorites",
   "还没有收藏": "No favorites yet",

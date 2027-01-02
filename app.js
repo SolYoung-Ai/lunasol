@@ -3472,9 +3472,7 @@ function advSettleHtml() {
       const pay = `<strong>${esc(it.alipayName || "—")}</strong><div class="rp-head-hint">${esc(it.alipayAccount || "未填支付宝")}</div>${
         it.alipayQr ? `<a class="adv-admin-qr" href="${esc(mediaUrl(it.alipayQr))}" target="_blank" rel="noopener">查看收款码</a>` : ""
       }`;
-      const who = `<strong>${esc(it.realName || it.nickname || it.email)}</strong><div class="rp-head-hint">${esc(it.email)} · ${esc(it.code)} · L${it.level} ${esc(
-        it.levelName,
-      )} ${it.rate}%</div>`;
+      const who = `<strong>${esc(it.realName || it.nickname || it.email)}</strong><div class="rp-head-hint">${esc(it.email)} · ${esc(it.code)} · ${esc(it.levelName || "共创伙伴")} ${it.rate || 50}%</div>`;
       return `<tr>
       <td data-label="推广者">${who}</td>
       <td data-label="支付宝收款">${pay}</td>
@@ -3498,19 +3496,22 @@ function advAdminCardHtml(a) {
     ? `<a class="adv-admin-qr" href="${esc(mediaUrl(a.alipayQr))}" target="_blank" rel="noopener">查看收款码</a>`
     : '<span class="rp-head-hint">未上传收款码</span>';
   const contact =
-    [a.contactPhone ? `手机 ${a.contactPhone}` : "", a.contactWechat ? `微信 ${a.contactWechat}` : "", a.channel ? `渠道 ${a.channel}` : ""].filter(Boolean).join(" · ") || "—";
+    [a.contactPhone ? `手机 ${a.contactPhone}` : "", a.contactWechat ? `微信 ${a.contactWechat}` : ""].filter(Boolean).join(" · ") || "—";
+  const chanText = (Array.isArray(a.channels) && a.channels.length ? a.channels : [a.channel]).filter(Boolean).join("、") || "—";
+  const promoBits = [
+    a.audienceSize ? `量级：${a.audienceSize}` : "",
+    a.platformAccount ? `账号：${a.platformAccount}` : "",
+    a.promoStyle ? `方式：${a.promoStyle}` : "",
+    a.channelOther ? `其他渠道：${a.channelOther}` : "",
+    a.bio ? `说明：${a.bio}` : "",
+  ].filter(Boolean);
   return `<div class="adv-admin-item">
     <div class="adv-admin-item-head">
       <div>
-        <strong>${esc(a.realName || a.nickname || a.email)}</strong> ${advBadgeHtml({ level: a.level, levelName: a.levelName })}
+        <strong>${esc(a.realName || a.nickname || a.email)}</strong> ${advBadgeHtml(a)}
         <span class="rp-head-hint">${esc(a.email)} · 邀请码 ${esc(a.code)} · 加入于 ${esc(fmtDateTime(a.joinedAt))}</span>
       </div>
       <div class="adv-admin-item-ops">
-        <select aria-label="调整等级" onchange="adminAdvSetLevel(${a.id}, this.value)">
-          ${[1, 2, 3]
-            .map((lv) => `<option value="${lv}" ${a.level === lv ? "selected" : ""}>L${lv} ${lv === 1 ? "Explorer" : lv === 2 ? "KOC" : "KOL"}</option>`)
-            .join("")}
-        </select>
         ${
           a.status === "revoked"
             ? `<button class="btn btn-ghost btn-xs" type="button" onclick="adminAdvSetStatus(${a.id}, 'active')">恢复资格</button>`
@@ -3528,14 +3529,64 @@ function advAdminCardHtml(a) {
         st.pendingCents,
       )}</strong> · 已结算 <strong>${advMoney(st.settledCents)}</strong></p></div>
       <div><span>联系方式</span><p>${esc(a.contactEmail || a.email)} · ${esc(contact)}</p></div>
+      <div><span>推广渠道</span><p>${esc(chanText)}</p></div>
+      <div><span>推广情况</span><p>${esc(promoBits.join(" · ") || "—")}</p></div>
       <div><span>支付宝收款</span><p>${esc(a.alipayName || "—")} · ${esc(a.alipayAccount || "未填写")} ${qr}</p></div>
-      <div><span>等级与状态</span><p>L${a.level} ${esc(a.levelName)} · 返佣 ${a.rate}% · ${badge}</p></div>
+      <div><span>档位与状态</span><p>${esc(a.levelName || "共创伙伴")} · 返佣 ${esc(a.rate || 50)}% · ${badge}</p></div>
+    </div>
+    <div class="adv-admin-edit">
+      <button class="btn btn-ghost btn-xs" type="button" onclick="adminAdvToggleEdit(${a.id})">${ico("edit")} 修改推广资料</button>
+      <div class="adv-admin-edit-panel" id="adv-edit-${a.id}" hidden>
+        <div class="adv-admin-edit-grid">
+          <div class="adv-admin-edit-chips" id="adv-edit-ch-${a.id}">${ADV_DEFAULT_CHANNELS.map(
+            (c) => `<label class="adv-chip"><input type="checkbox" value="${esc(c)}" ${chanText.split("、").includes(c) ? "checked" : ""}><span>${esc(c)}</span></label>`,
+          ).join("")}</div>
+          <label class="field"><span>粉丝 / 私域量级</span><select id="adv-edit-aud-${a.id}"><option value="">未填写</option>${ADV_DEFAULT_AUDIENCES.map(
+            (x) => `<option value="${esc(x)}" ${a.audienceSize === x ? "selected" : ""}>${esc(x)}</option>`,
+          ).join("")}</select></label>
+          <label class="field"><span>主要平台账号或主页链接</span><input id="adv-edit-plat-${a.id}" maxlength="200" value="${esc(a.platformAccount || "")}"></label>
+          <label class="field"><span>推广方式</span><input id="adv-edit-style-${a.id}" maxlength="200" value="${esc(a.promoStyle || "")}"></label>
+          <label class="field"><span>其他渠道说明</span><input id="adv-edit-other-${a.id}" maxlength="200" value="${esc(a.channelOther || "")}"></label>
+          <label class="field adv-admin-edit-bio"><span>补充说明</span><input id="adv-edit-bio-${a.id}" maxlength="300" value="${esc(a.bio || "")}"></label>
+        </div>
+        <div class="adv-admin-edit-ops">
+          <button class="btn btn-primary btn-xs" type="button" onclick="adminAdvSaveProfile(${a.id})">保存资料</button>
+          <button class="btn btn-ghost btn-xs" type="button" onclick="adminAdvToggleEdit(${a.id})">收起</button>
+        </div>
+      </div>
     </div>
     <div class="adv-admin-note">
       <input id="adv-note-${a.id}" maxlength="500" placeholder="管理员备注（如风控、打款说明）" value="${esc(a.adminNote || "")}">
       <button class="btn btn-ghost btn-xs" type="button" onclick="adminAdvSaveNote(${a.id})">保存备注</button>
     </div>
   </div>`;
+}
+function adminAdvToggleEdit(id) {
+  const el = document.getElementById("adv-edit-" + id);
+  if (el) el.hidden = !el.hidden;
+}
+async function adminAdvSaveProfile(id) {
+  const chips = Array.from(document.querySelectorAll(`#adv-edit-ch-${id} input:checked`)).map((x) => x.value);
+  const val = (k) => {
+    const el = document.getElementById("adv-edit-" + k + "-" + id);
+    return el ? String(el.value || "").trim() : "";
+  };
+  if (!chips.length) return toast("请至少选择一个推广渠道", "warn");
+  const body = {
+    channels: chips,
+    audienceSize: val("aud"),
+    platformAccount: val("plat"),
+    promoStyle: val("style"),
+    channelOther: val("other"),
+    bio: val("bio"),
+  };
+  try {
+    await api(`/api/admin/advocates/${id}`, { method: "POST", body });
+    toast("推广资料已保存", "ok");
+    await adminReloadAdv();
+  } catch (e) {
+    toast(e.message, "err");
+  }
 }
 function advAdminHtml() {
   const a = state.admin;
@@ -3566,7 +3617,7 @@ function advAdminHtml() {
     .join("");
   return `<div class="admin-panel">
       <div class="panel-head">
-        <div><h3>共创计划</h3><p>共 ${list.length} 位推广者 · 佣金按订单支付时等级比例计算 · 每月底结算上月佣金</p></div>
+        <div><h3>共创计划</h3><p>共 ${list.length} 位共创伙伴 · 统一 50% 返佣 · 每月底结算上月佣金</p></div>
       </div>
       <div class="stat-grid admin-stats adv-admin-stats">
         <div class="stat-card"><div class="stat-top"><span>推广者</span><i class="stat-ico">${ico("share")}</i></div><strong>${s.total || 0}</strong><small>正常 ${s.active || 0} 位</small></div>
@@ -3587,8 +3638,8 @@ function advAdminHtml() {
       <div id="adv-settle-box">${advSettleHtml()}</div>
     </section>
     <section class="admin-panel adv-admin-sec">
-      <div class="panel-head"><div><h3>推广者</h3><p>等级、状态与收款信息；冻结/取消期间不产生新佣金且不结算</p></div></div>
-      ${list.length ? `<div class="adv-admin-list">${list.map(advAdminCardHtml).join("")}</div>` : emptyState("coins", "还没有推广者", "用户在个人中心「共创计划」提交入驻后会显示在这里")}
+      <div class="panel-head"><div><h3>推广者</h3><p>统一 50% 档位 · 入驻资料、推广情况、状态与收款信息；冻结/取消期间不产生新佣金且不结算</p></div></div>
+      ${list.length ? `<div class="adv-admin-list">${list.map(advAdminCardHtml).join("")}</div>` : emptyState("coins", "还没有推广者", "用户在「共创计划」页面填写推广资料与收款信息并开通后会显示在这里")}
     </section>
     <section class="admin-panel adv-admin-sec">
       <div class="panel-head"><div><h3>佣金明细</h3><p>最近 ${comms.length} 条返佣记录（含退款作废与扣回）</p></div></div>
@@ -3689,9 +3740,6 @@ async function adminAdvPatch(id, body, okMsg) {
   } catch (e) {
     toast(e.message, "err");
   }
-}
-function adminAdvSetLevel(id, level) {
-  adminAdvPatch(id, { level: Number(level) }, "等级已调整");
 }
 function adminAdvSetStatus(id, status) {
   const cur = ((state.admin && state.admin.advocates) || []).find((x) => x.id === id);
@@ -5032,7 +5080,7 @@ const LEGAL_PAGES = {
           "替换器产品档案：你在「替换器」中填写的产品名称、品牌、规格、核心卖点、成分配料、产地等产品信息。替换器需登录后使用，这些信息保存到你的账号用于跨设备同步；只有在你主动点击「AI 精准替换」时，提示词与产品字段才会发送至本平台服务器并转交第三方模型服务商处理（见第四条）；不点击时提示词不会上传。",
           "产品图片（AI 识别）：你在新建或编辑产品时主动上传的产品包装或产品正面、侧面、背面照片，仅用于「产品信息 AI 识别」并返回识别出的产品文字信息；图片在本机压缩后发送至本平台服务器并转交第三方视觉模型服务商处理，不保存于我们的服务器或数据库，也不会用于其他用途，你可在提交前自行移除或不上传。",
           "投稿信息：你在「上传模板」页提交的模板标题、分类、比例、标签、补充说明、图片、中英文提示词，联系方式，审核状态及积分发放记录。",
-          "共创计划信息：你申请加入共创计划时提交的真实姓名、联系邮箱、手机号、微信号、推广渠道、支付宝账号与收款人姓名、收款二维码，以及邀请关系、邀请注册记录、佣金明细、月度结算与打款记录、管理员备注。向推广者展示邀请记录时，我们仅展示被邀请用户的昵称或脱敏邮箱。",
+          "共创计划信息：你申请加入共创计划时提交的真实姓名、联系邮箱、手机号、微信号、推广渠道（可多选）、粉丝或私域量级、主要平台账号或主页链接、推广方式、其他渠道说明、补充说明、支付宝账号与收款人姓名、收款二维码，以及邀请关系、邀请注册记录、佣金明细、月度结算与打款记录、管理员备注。向推广者展示邀请记录时，我们仅展示被邀请用户的昵称或脱敏邮箱；推广资料仅用于资格审核、运营沟通与风控，不公开展示。",
           "兑换码与 AI 使用记录：兑换码兑换所用的账号、时间与类型；AI 精准替换与产品信息 AI 识别的每日使用次数（按账号统计）、积分扣除记录，用于计次、计费与防止滥用；AI 接口的请求 IP 地址用于接口频率限制与安全风控。",
           "本地存储：登录会话令牌（ls_token）、模板目录缓存、平台偏好、待支付订单信息、替换器产品信息草稿、语言偏好，以及通过邀请链接访问时记录的邀请码（lunasol_ref_v1，保留 60 天）保存在你浏览器的 localStorage 中，用于保持登录状态、加快页面加载与注册时自动带入邀请码；我们不使用第三方广告 Cookie 或跨站追踪脚本。",
           "我们不会收集你的支付宝账号、银行卡号、支付密码等支付敏感信息，支付过程由支付宝及一人付按其隐私政策处理。",
@@ -5306,14 +5354,14 @@ const LEGAL_PAGES = {
   "advocate-terms": {
     title: "共创计划推广协议",
     eyebrow: "Advocate Program",
-    intro: "欢迎加入 LunaSol 共创计划（Advocate Program）。提交加入申请或参与推广，即表示你已阅读并同意本协议全部内容。",
+    intro: "欢迎加入 LunaSol 共创计划（Advocate Program）。提交开通资料或参与推广，即表示你已阅读并同意本协议全部内容。",
     sections: [
       {
-        h: "一、计划说明与加入条件",
+        h: "一、计划说明与开通条件",
         ps: [
-          "共创计划是 LunaSol 的长期推广返佣机制：用户注册后填写资料与收款信息即可成为推广者（L1 Explorer），通过专属邀请码或邀请链接邀请新用户注册与付费，按有效订单获得对应比例的佣金。",
+          "共创计划是 LunaSol 的推广返佣机制：所有共创伙伴统一执行 50% 返佣比例（被邀请用户付费订单实付金额的 50%），不设 30% / 40% 等多档等级，也无有效成交人数门槛。",
           "你的专属邀请链接形式为 https://lunasol.work/你的邀请码（例如 https://lunasol.work/E86XMP），也可直接向对方提供 6 位邀请码；旧版带 ?ref= 参数的链接继续有效。",
-          "加入需为已注册账号，并如实填写姓名、联系邮箱、手机号或微信号（至少一项）、支付宝账号与收款人姓名；平台有权对资料异常或存在违规记录的申请进行审核、拒绝或要求补充材料。",
+          "开通需为已注册账号，并在共创计划页面如实填写：姓名、联系邮箱、手机号或微信号（至少一项）、推广渠道（小红书 / 抖音 / 视频号 / 公众号 / B 站 / 微博 / 知乎 / 微信群与朋友圈 / 电商商家与社群 / 其他）、粉丝或私域量级、主要平台账号或主页链接、推广方式、支付宝账号与收款人姓名等资料；平台有权对资料异常、信息不实或存在违规记录的申请进行审核、拒绝、暂停结算或取消资格。",
         ],
       },
       {
@@ -5327,18 +5375,18 @@ const LEGAL_PAGES = {
       {
         h: "三、有效成交与佣金计算",
         list: [
-          "有效成交用户：通过你的邀请码注册，并产生至少一笔已支付订单的用户；仅注册未付费不计入。订单后续发生退款、撤销或拒付的，该订单不再计入有效成交，但已按规则晋升的等级不因此降低。",
+          "有效成交用户：通过你的邀请码注册，并产生至少一笔已支付订单的用户；仅注册未付费不计入。订单后续发生退款、撤销或拒付的，该订单不再计入有效成交与佣金。",
           "佣金订单范围：被邀请用户的积分充值订单与永久订阅订单；佣金基数为订单实付金额。被邀请用户用积分解锁模板属于站内积分的正常消耗，不再重复计佣。",
-          "佣金比例按订单支付成功时你当前的等级执行：L1 Explorer 30%、L2 KOC 40%、L3 KOL 50%。订单对应的比例与金额在计佣时确定并记录。",
-          "同一笔订单只计算一次佣金；佣金按分计算并向下取整。",
+          "佣金统一按 50% 计算：佣金额 = 订单实付金额 × 50%，按分向下取整；所有共创伙伴比例一致，不随推广量、有效成交人数升降。",
+          "同一笔订单只计算一次佣金。",
         ],
       },
       {
-        h: "四、等级与升级",
+        h: "四、推广资料与信息更新",
         list: [
-          "开通即获得 L1 Explorer；累计有效成交用户 ≥ 10 人自动升级 L2 KOC；≥ 30 人自动升级 L3 KOL。",
-          "等级达标后自动升级并永久保留，不因后续有效成交减少而降级（违规处罚除外）。平台会对升级数据与有效成交进行复核，发现刷单、自邀等异常行为的，按本协议第七条冻结或取消资格。",
-          "各等级权益（徽章、数据看板、素材包、榜单展示、自有模板上架申请等）以共创计划页面展示为准，平台有权根据运营情况调整并提前公示。",
+          "你在开通时提交的推广渠道、量级、平台账号、推广方式等信息用于资格审核、运营沟通与风控参考；资料变化时请及时在共创计划页面修改。",
+          "平台有权对你提交的推广资料进行核验，包括要求补充渠道截图、账号后台数据等；拒绝配合或资料明显不实的，平台可暂停或取消共创计划资格。",
+          "平台对优秀推广案例、榜单或活动进行展示时，会以共创伙伴昵称或脱敏方式展示，不公开你的手机号、微信号、支付宝账号等联系方式与收款信息。",
         ],
       },
       {
@@ -5369,13 +5417,13 @@ const LEGAL_PAGES = {
       {
         h: "八、信息与隐私",
         ps: [
-          "你填写的联系方式、收款信息仅用于资格审核、结算打款与必要联系，不会公开展示；共创计划页面展示邀请记录时，对被邀请用户的信息进行脱敏处理。相关信息的收集与处理适用《隐私政策》。",
+          "你填写的联系方式、推广资料与收款信息仅用于资格审核、结算打款、运营沟通与必要联系，不会公开展示；共创计划页面展示邀请记录时，对被邀请用户的信息进行脱敏处理。相关信息的收集与处理适用《隐私政策》。",
         ],
       },
       {
         h: "九、协议变更与终止",
         list: [
-          "平台可根据运营情况调整佣金比例、等级门槛、结算规则或权益内容，调整前会在共创计划页面或站内公告中提前公示，公示期满后生效。",
+          "平台可根据运营情况调整佣金比例、结算规则或权益内容，调整前会在共创计划页面或站内公告中提前公示，公示期满后生效。",
           "你可在个人中心停止参与共创计划或申请退出；退出后不再产生新佣金，退出前已产生的待结算佣金按本协议结算（违规被取消资格的除外）。",
           "平台有权对严重违规、长期无有效推广行为或存在风险的账号暂停或终止共创计划资格，并保留追究相应责任的权利。因违规被取消资格的，整改后可联系客服申请恢复；平台核实后恢复资格的，自恢复之时起重新产生新佣金并参与结算，恢复前已作废或已扣回的佣金不予补发。",
         ],
@@ -6865,12 +6913,10 @@ async function replacePage(q) {
 }
 
 /* ---------------- 共创计划（Advocate Program）：邀请返佣 ---------------- */
-// 等级 L1 Explorer 30% / L2 KOC 40%（有效成交 ≥10）/ L3 KOL 50%（≥30）；比例与门槛以后端下发为准
+// 统一 50% 档位（共创伙伴）：所有推广者同一比例，无等级门槛
 function advBadgeHtml(a, big = false) {
   if (!a) return "";
-  const lv = Number(a.level) || 1;
-  const name = a.levelName || (lv === 3 ? "KOL" : lv === 2 ? "KOC" : "Explorer");
-  return `<span class="adv-badge adv-badge-${lv}${big ? " adv-badge-lg" : ""}">${ico("sparkle")} L${lv} · ${esc(name)}</span>`;
+  return `<span class="adv-badge${big ? " adv-badge-lg" : ""}">${ico("sparkle")} ${esc(a.levelName || "共创伙伴")}</span>`;
 }
 function advMoney(cents) {
   const n = Number(cents || 0) / 100;
@@ -6889,15 +6935,51 @@ function advCopyCode() {
   if (!p) return;
   copyToClipboard(p.code, () => toast("邀请码已复制", "ok"));
 }
-function advProfileFormHtml(p) {
+const ADV_DEFAULT_CHANNELS = ["小红书", "抖音", "视频号", "微信公众号", "B 站", "微博", "知乎", "微信群 / 朋友圈", "电商商家 / 社群", "其他"];
+const ADV_DEFAULT_AUDIENCES = ["1 万以下", "1–5 万", "5–10 万", "10–50 万", "50 万以上", "不确定"];
+function advOptionsHtml(data) {
+  const o = (data && data.options) || {};
+  return { channels: o.channels && o.channels.length ? o.channels : ADV_DEFAULT_CHANNELS, audiences: o.audiences && o.audiences.length ? o.audiences : ADV_DEFAULT_AUDIENCES };
+}
+// 将旧数据的单个 channel 字符串拆成数组回填
+function advChannelsOf(p) {
+  if (p && Array.isArray(p.channels) && p.channels.length) return p.channels;
+  const raw = String((p && p.channel) || "").trim();
+  if (!raw) return [];
+  return raw.split(/[、,，\/|]/).map((x) => x.trim()).filter(Boolean);
+}
+function advProfileFormHtml(p, opts) {
   p = p || {};
+  const opt = opts || { channels: ADV_DEFAULT_CHANNELS, audiences: ADV_DEFAULT_AUDIENCES };
+  const chosen = advChannelsOf(p);
   const qr = p.alipayQr || "";
+  const chanChips = opt.channels
+    .map(
+      (c) =>
+        `<label class="adv-chip"><input type="checkbox" name="adv-channel-cb" value="${esc(c)}" ${chosen.includes(c) ? "checked" : ""} onchange="advSyncChannelOther()"><span>${esc(c)}</span></label>`,
+    )
+    .join("");
+  const audOpts = opt.audiences
+    .map((x) => `<option value="${esc(x)}" ${p.audienceSize === x ? "selected" : ""}>${esc(x)}</option>`)
+    .join("");
+  const otherOn = chosen.includes("其他");
   return `<div class="cr-form adv-form">
+    <div class="span-2 cr-form-sep">基本信息 <small>用于资格审核与结算联系</small></div>
     <label class="field"><span>姓名 <em>*</em></span><input id="adv-name" maxlength="30" autocomplete="name" placeholder="怎么称呼你" value="${esc(p.realName || "")}"></label>
     <label class="field"><span>联系邮箱 <em>*</em></span><input id="adv-email" type="email" maxlength="100" autocomplete="email" placeholder="name@example.com" value="${esc(p.contactEmail || "")}"></label>
     <label class="field"><span>手机号 <small class="field-hint">或微信号至少填一项</small></span><input id="adv-phone" type="tel" maxlength="20" autocomplete="tel" placeholder="用于结算与审核联系" value="${esc(p.contactPhone || "")}"></label>
     <label class="field"><span>微信号</span><input id="adv-wechat" maxlength="40" placeholder="微信号" value="${esc(p.contactWechat || "")}"></label>
-    <label class="field span-2"><span>推广渠道 <small class="field-hint">选填 · 如小红书、抖音、微信社群</small></span><input id="adv-channel" maxlength="200" placeholder="你主要在哪里推广？" value="${esc(p.channel || "")}"></label>
+
+    <div class="span-2 cr-form-sep">推广情况 <small>让我们了解你会在哪里、以什么方式推广 LunaSol</small></div>
+    <div class="field span-2"><span>推广渠道 <em>*</em> <small class="field-hint">可多选</small></span>
+      <div class="adv-chips" id="adv-channels" role="group" aria-label="推广渠道">${chanChips}</div>
+    </div>
+    <label class="field span-2 adv-channel-other" id="adv-channel-other-wrap" ${otherOn ? "" : "hidden"}><span>其他渠道说明 <em>*</em></span><input id="adv-channel-other" maxlength="200" placeholder="请简单说明你的其他推广渠道" value="${esc(p.channelOther || "")}"></label>
+    <label class="field"><span>粉丝 / 私域量级 <em>*</em></span><select id="adv-audience" required><option value="">请选择</option>${audOpts}</select></label>
+    <label class="field"><span>主要平台账号或主页链接 <em>*</em></span><input id="adv-platform" maxlength="200" placeholder="如 @小红书昵称 / 主页链接" value="${esc(p.platformAccount || "")}"></label>
+    <label class="field span-2"><span>推广方式 <em>*</em></span><input id="adv-style" maxlength="200" placeholder="如 图文种草 / 短视频测评 / 社群分享 / 教程拆解" value="${esc(p.promoStyle || "")}"></label>
+    <label class="field span-2"><span>补充说明 <small class="field-hint">选填</small></span><textarea id="adv-bio" maxlength="300" rows="2" placeholder="你的受众是谁、擅长什么内容、过往是否有带货 / 推广经验等">${esc(p.bio || "")}</textarea></label>
+
     <div class="span-2 cr-form-sep">收款信息 <small>每月月底结算上月佣金，通过支付宝打款到以下账号</small></div>
     <label class="field"><span>支付宝账号 <em>*</em></span><input id="adv-alipay-account" maxlength="60" placeholder="手机号 / 邮箱 / 支付宝账号" value="${esc(p.alipayAccount || "")}"></label>
     <label class="field"><span>支付宝收款人姓名 <em>*</em></span><input id="adv-alipay-name" maxlength="30" placeholder="需与支付宝实名一致" value="${esc(p.alipayName || "")}"></label>
@@ -6918,6 +7000,15 @@ function advProfileFormHtml(p) {
     </div>
   </div>`;
 }
+function advSyncChannelOther() {
+  const wrap = document.getElementById("adv-channel-other-wrap");
+  if (!wrap) return;
+  const chosen = advReadChannels();
+  wrap.hidden = !chosen.includes("其他");
+}
+function advReadChannels() {
+  return Array.from(document.querySelectorAll('#adv-channels input[name="adv-channel-cb"]:checked')).map((el) => el.value);
+}
 function advReadForm() {
   const val = (id) => {
     const el = document.getElementById(id);
@@ -6928,7 +7019,12 @@ function advReadForm() {
     contactEmail: val("adv-email"),
     contactPhone: val("adv-phone"),
     contactWechat: val("adv-wechat"),
-    channel: val("adv-channel"),
+    channels: advReadChannels(),
+    audienceSize: val("adv-audience"),
+    platformAccount: val("adv-platform"),
+    promoStyle: val("adv-style"),
+    channelOther: val("adv-channel-other"),
+    bio: val("adv-bio"),
     alipayAccount: val("adv-alipay-account"),
     alipayName: val("adv-alipay-name"),
     alipayQr: val("adv-alipay-qr"),
@@ -6939,6 +7035,11 @@ function advValidateForm(f) {
   if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(f.contactEmail)) return "请填写正确的联系邮箱";
   if (!f.contactPhone && !f.contactWechat) return "手机号和微信号至少填写一项，便于结算联系";
   if (f.contactPhone && !/^[0-9+\-\s()]{5,20}$/.test(f.contactPhone)) return "手机号格式不正确";
+  if (!f.channels || !f.channels.length) return "请至少选择一个推广渠道";
+  if (f.channels.includes("其他") && !f.channelOther) return "选择「其他」渠道时请补充说明";
+  if (!f.audienceSize) return "请选择粉丝 / 私域量级";
+  if (!f.platformAccount) return "请填写主要平台账号或主页链接";
+  if (!f.promoStyle) return "请填写推广方式";
   if (f.alipayAccount.length < 2) return "请填写支付宝账号";
   if (!f.alipayName) return "请填写支付宝收款人姓名";
   return "";
@@ -6980,16 +7081,20 @@ async function advUploadQr(input) {
   }
 }
 function advLevelsHtml(levels) {
-  return `<div class="adv-levels">${(levels || [])
-    .map(
-      (lv) => `
-    <div class="adv-level-card${lv.level === 1 ? " is-entry" : ""}">
-      <div class="adv-level-top">${advBadgeHtml({ level: lv.level, levelName: lv.name })}<strong>${esc(lv.rate)}%</strong></div>
-      <div class="adv-level-req">${lv.threshold ? `累计有效成交 ≥ ${esc(lv.threshold)} 人` : "开通即自动获得"}</div>
+  // 统一 50% 档位：只渲染一张权益卡（不再有 30% / 40% / 50% 三档）
+  const lv = (levels && levels[0]) || { rate: 50, name: "共创伙伴", benefits: [] };
+  return `<div class="adv-levels adv-levels-single">
+    <div class="adv-level-card is-entry">
+      <div class="adv-level-top"><span class="adv-badge">${ico("sparkle")} ${esc(lv.name || "共创伙伴")}</span><strong>${esc(lv.rate)}%<small>返佣</small></strong></div>
+      <div class="adv-level-req">开通即享，无等级门槛、不设有效成交要求</div>
       <ul class="adv-level-benefits">${(lv.benefits || []).map((b) => `<li>${ico("check")} ${esc(b)}</li>`).join("")}</ul>
-    </div>`,
-    )
-    .join("")}</div>`;
+    </div>
+    <div class="adv-level-note">
+      <p><strong>50% 怎么算：</strong>被邀请用户每笔付费订单（积分充值、永久订阅）实付金额的 50%，按分向下取整。</p>
+      <p><strong>怎么结算：</strong>每月月底结算上一个月佣金，支付宝打款；订单退款对应佣金作废，已结算的在后续佣金中扣回。</p>
+      <p><strong>怎么加入：</strong>填写下方推广情况与收款信息并提交，即开通专属邀请码与数据看板。</p>
+    </div>
+  </div>`;
 }
 async function advocatePage() {
   const seq = ++state.routeSeq;
@@ -7015,33 +7120,34 @@ function renderAdvocatePage(data) {
 function renderAdvJoin(data) {
   setTitle("共创计划");
   const u = state.user || {};
+  const opt = advOptionsHtml(data);
   $("#app").innerHTML = `<section class="adv-page">
     <div class="page-head adv-hero">
       <div>
         <span class="eyebrow small"><span class="dot"></span>Advocate Program</span>
         <h1>共创计划</h1>
-        <p class="adv-lead">加入共创计划，获取你的专属邀请链接。被邀请用户完成付费，你将获得对应比例返佣。持续积累有效成交，升级 KOC、KOL，最高可拿到 50% 收益与专属权益。</p>
+        <p class="adv-lead">分享 LunaSol，赚取 <b>50%</b> 返佣。加入共创计划获取专属邀请链接与邀请码，被邀请用户注册并付费后，每笔订单实付金额的 50% 归你；每月月底支付宝结算。</p>
       </div>
     </div>
     ${advLevelsHtml(data.levels)}
     <div class="adv-join-grid">
       <section class="cr-card adv-form-card">
         <h2>${ico("share")} 加入共创计划</h2>
-        <p class="rp-head-hint">提交资料后立即开通 L1 Explorer，获得专属邀请链接与邀请码；资料和收款信息之后可随时修改。</p>
-        ${advProfileFormHtml({ realName: u.nickname || "", contactEmail: u.email || "" })}
+        <p class="rp-head-hint">填写推广情况与收款信息后立即开通「共创伙伴」档位（50% 返佣），提交后可在个人中心「共创计划」修改资料。</p>
+        ${advProfileFormHtml({ realName: u.nickname || "", contactEmail: u.email || "" }, opt)}
         <label class="cr-consent"><input type="checkbox" id="adv-agree"><span>我已阅读并同意 <a href="/advocate-terms" target="_blank" rel="noopener">《共创计划推广协议》</a>，保证真实推广、不刷单。</span></label>
-        <div class="adv-form-actions"><button id="adv-join-btn" class="btn btn-primary" type="button" onclick="advJoin()">${ico("check")} 提交并加入</button></div>
+        <div class="adv-form-actions"><button id="adv-join-btn" class="btn btn-primary" type="button" onclick="advJoin()">${ico("check")} 提交并开通</button></div>
       </section>
       <aside class="cr-card adv-rules">
         <h3>计划规则</h3>
         <ol>
-          <li><strong>有效成交用户</strong>：通过你的邀请码注册，并产生至少一笔付费订单；仅注册不计入。</li>
-          <li><strong>永久绑定</strong>：被邀请用户注册后永久归属你，后续充值、永久订阅均按你当前等级比例返佣。</li>
-          <li><strong>等级比例</strong>：L1 Explorer 30%、L2 KOC 40%（≥10 人）、L3 KOL 50%（≥30 人），达标自动升级、只升不降。</li>
+          <li><strong>统一 50% 返佣</strong>：所有共创伙伴同一档位，没有 30% / 40% 等级，也没有有效成交门槛。</li>
+          <li><strong>有效订单</strong>：被邀请用户通过你的邀请码注册并完成付费（积分包、永久订阅）；仅注册不计佣。</li>
+          <li><strong>永久绑定</strong>：被邀请用户在注册时绑定你，后续充值、永久订阅均按 50% 返佣。</li>
           <li><strong>月结打款</strong>：每月月底结算上一个月的佣金，通过支付宝打款到你填写的账号。</li>
-          <li><strong>退款扣回</strong>：订单退款对应佣金作废，已结算的在后续佣金中扣回；刷单、自邀等违规取消资格。</li>
+          <li><strong>退款与风控</strong>：订单退款对应佣金作废，已结算的在后续佣金中扣回；刷单、自邀等违规取消资格。</li>
         </ol>
-        <p class="rp-head-hint">佣金按付费订单实付金额计算（积分充值、永久订阅）；用积分解锁模板不再重复计佣。</p>
+        <p class="rp-head-hint">佣金按付费订单实付金额计算；用积分解锁模板属于站内积分消耗，不再重复计佣。</p>
       </aside>
     </div>
   </section>`;
@@ -7057,10 +7163,7 @@ function renderAdvDash(data) {
   const u = state.user || {};
   const p = data.profile || {};
   const st = data.stats || {};
-  const levels = data.levels || [];
-  const next = p.nextLevel;
-  const pct = next ? Math.max(0, Math.min(100, Math.round((Number(st.effective || 0) / next.threshold) * 100))) : 100;
-  const remain = next ? Math.max(0, next.threshold - Number(st.effective || 0)) : 0;
+  const opt = advOptionsHtml(data);
   const frozen = p.status === "frozen";
   const revoked = p.status === "revoked";
   const statusTip = frozen
@@ -7112,26 +7215,13 @@ function renderAdvDash(data) {
           <div class="profile-email-sub">邀请码 <strong>${esc(p.code)}</strong> · 加入于 ${esc(fmtDateTime(p.joinedAt))}${statusTip ? ` · ${frozen ? "佣金冻结" : "资格已取消"}` : ""}</div>
           <div class="profile-tags">
             ${statusTip ? `<span class="tag tag-warm">${frozen ? "佣金已冻结" : "资格已取消"}</span>` : '<span class="tag tag-success">计划进行中</span>'}
-            ${levels
-              .map(
-                (lv) =>
-                  `<span class="adv-lv-chip${Number(p.level) >= lv.level ? " on" : ""}" title="${esc(lv.threshold ? `累计有效成交 ≥ ${lv.threshold} 人` : "开通即获得")}">${esc(lv.name)} ${esc(lv.rate)}%</span>`,
-              )
-              .join("")}
+            <span class="adv-lv-chip on">统一 50% 返佣</span>
           </div>
         </div>
       </div>
-      <div class="adv-rate-box"><span>当前返佣比例</span><strong>${esc(p.rate)}%</strong><small>${esc(p.levelName)}</small></div>
+      <div class="adv-rate-box"><span>当前返佣比例</span><strong>${esc(p.rate || 50)}%</strong><small>${esc(p.levelName || "共创伙伴")}</small></div>
     </div>
     ${statusTip ? `<p class="notice adv-status-note">${esc(statusTip)}</p>` : ""}
-    <div class="adv-progress-card">
-      <div class="adv-progress-top">
-        <span>${next ? `距 ${esc(next.name)} 还需 <strong>${remain}</strong> 位有效成交（当前 ${esc(st.effective)} / ${esc(next.threshold)}）` : "已达最高等级 KOL，享受 50% 返佣比例"}</span>
-        <span class="adv-progress-pct">${pct}%</span>
-      </div>
-      <div class="adv-progress-bar"><i style="width:${pct}%"></i></div>
-      ${next ? `<p class="rp-head-hint">升级后，后续新订单将按 ${esc(next.rate)}% 返佣；等级永久保留、不降级。</p>` : ""}
-    </div>
     <div class="stat-grid adv-stats">
       <div class="stat-card"><div class="stat-top"><span>已邀请注册</span><i class="stat-ico">${ico("user")}</i></div><strong>${esc(st.invited)}</strong><small>通过你的邀请码注册</small></div>
       <div class="stat-card"><div class="stat-top"><span>有效成交用户</span><i class="stat-ico">${ico("check")}</i></div><strong>${esc(st.effective)}</strong><small>至少完成一笔付费订单</small></div>
@@ -7139,14 +7229,14 @@ function renderAdvDash(data) {
       <div class="stat-card"><div class="stat-top"><span>已结算佣金</span><i class="stat-ico">${ico("coin")}</i></div><strong>${advMoney(st.settledCents)}</strong><small>已生成结算单</small></div>
     </div>
     <section class="cr-card adv-invite-card">
-      <div class="adv-sec-head"><h2>${ico("share")} 我的专属邀请</h2><span class="rp-head-hint">被邀请用户注册时填写邀请码或打开你的链接，即可永久绑定</span></div>
+      <div class="adv-sec-head"><h2>${ico("share")} 我的专属邀请</h2><span class="rp-head-hint">被邀请用户注册时填写邀请码或打开你的链接即可永久绑定，每笔付费订单返佣 50%</span></div>
       <div class="adv-invite-grid">
         <div class="adv-invite-field"><label>邀请链接</label><div class="adv-copy-row"><input id="adv-link" readonly value="${esc(link)}" aria-label="专属邀请链接" onclick="this.select()"><button type="button" class="btn btn-primary" onclick="advCopyLink()">${ico("copy")} 复制链接</button></div></div>
         <div class="adv-invite-field"><label>邀请码</label><div class="adv-copy-row"><input id="adv-code" readonly value="${esc(p.code)}" aria-label="邀请码" onclick="this.select()"><button type="button" class="btn btn-ghost" onclick="advCopyCode()">${ico("copy")} 复制邀请码</button></div></div>
       </div>
     </section>
     <section class="cr-card">
-      <div class="adv-sec-head"><h2>${ico("coin")} 佣金明细</h2><span class="rp-head-hint">被邀请用户每笔付费订单的返佣；退款订单会作废或在次月扣回</span></div>
+      <div class="adv-sec-head"><h2>${ico("coin")} 佣金明细</h2><span class="rp-head-hint">每笔付费订单按实付金额 50% 返佣；退款订单会作废或在次月扣回</span></div>
       ${
         data.commissions && data.commissions.length
           ? `<div class="card-table"><div class="table-wrap"><table>
@@ -7176,8 +7266,8 @@ function renderAdvDash(data) {
       }
     </section>
     <section class="cr-card adv-profile-edit">
-      <div class="adv-sec-head"><h2>${ico("edit")} 收款与联系信息</h2><span class="rp-head-hint">收款信息用于每月支付宝打款，请保证账号与实名一致</span></div>
-      ${advProfileFormHtml(p)}
+      <div class="adv-sec-head"><h2>${ico("edit")} 推广资料与收款信息</h2><span class="rp-head-hint">推广渠道、量级等用于审核与运营参考；收款信息用于每月支付宝打款，请保证账号与实名一致</span></div>
+      ${advProfileFormHtml(p, opt)}
       <div class="adv-form-actions"><button id="adv-save-btn" class="btn btn-primary" type="button" onclick="advSaveProfile()">${ico("check")} 保存资料</button></div>
     </section>
   </section>`;
@@ -7201,13 +7291,13 @@ async function advJoin() {
     }
     renderAdvocatePage(data);
     scrollTo(0, 0);
-    toast("已加入共创计划，专属邀请码已生成", "ok");
+    toast("已开通共创计划（50% 返佣），专属邀请码已生成", "ok");
   } catch (e) {
     if (e.status === 401) return goLogin("/advocate");
     toast(e.message, "err");
     if (btn) {
       btn.disabled = false;
-      btn.innerHTML = `${ico("check")} 提交并加入`;
+      btn.innerHTML = `${ico("check")} 提交并开通`;
     }
   }
 }
