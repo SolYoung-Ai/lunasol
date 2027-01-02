@@ -568,7 +568,7 @@ function scheduleMasonry() {
   masonryRaf = requestAnimationFrame(layoutMasonry);
 }
 
-/* ---------------- 首页活动横条：注册 + 关注官方小红书，加客服微信领 100 积分兑换码 ---------------- */
+/* ---------------- 首页活动横条：注册 + 关注官方小红书，加微信领 100 积分兑换码 ---------------- */
 const PROMO_XHS_URL = "https://xhslink.com/o/AWLhvLaj5W1";
 const PROMO_KF_QR = "/assets/wechat-kf-qr.png";
 // 活动截止 2027-02-14 23:59:59（北京时间）；到期后横条自动隐藏，避免过期活动继续展示
@@ -578,15 +578,15 @@ function promoActive() {
 }
 function promoBannerHtml() {
   if (!promoActive()) return "";
-  return `<section class="promo-bar" aria-label="新年福利：注册并关注官方小红书，加客服微信领 100 积分兑换码">
+  return `<section class="promo-bar" aria-label="新年福利：注册并关注官方小红书，加微信领 100 积分兑换码">
     <span class="promo-tag">${ico("sparkle")} 新年福利</span>
     <div class="promo-copy">
-      <p class="promo-title">注册并关注官方小红书，加客服领 <b>100 积分兑换码</b></p>
+      <p class="promo-title">注册并关注官方小红书，加微信领 <b>100 积分兑换码</b></p>
       <p class="promo-sub">1月1日 – 2月14日 · 兑换码在「定价」页兑换</p>
     </div>
     <div class="promo-actions">
       <a class="promo-btn promo-btn-ghost" href="${PROMO_XHS_URL}" target="_blank" rel="noopener noreferrer"><img src="/assets/platforms/logo-xiaohongshu.png" alt="" width="16" height="16" loading="lazy" decoding="async">关注小红书</a>
-      <button class="promo-btn promo-btn-solid" type="button" onclick="openKfModal()">${ico("mail")} 加客服领码</button>
+      <button class="promo-btn promo-btn-solid" type="button" onclick="openKfModal()">${ico("mail")} 加微信领码</button>
     </div>
   </section>`;
 }
@@ -597,13 +597,13 @@ function openKfModal() {
   document.body.insertAdjacentHTML(
     "beforeend",
     `<div class="promo-modal" id="promo-kf-modal" role="presentation" onclick="if(event.target===this)kfCloseModal()">
-      <div class="kf-card" role="dialog" aria-modal="true" aria-label="添加官方客服微信领取 100 积分兑换码" tabindex="-1" onkeydown="if(event.key==='Escape')kfCloseModal()">
+      <div class="kf-card" role="dialog" aria-modal="true" aria-label="添加官方微信领取 100 积分兑换码" tabindex="-1" onkeydown="if(event.key==='Escape')kfCloseModal()">
         <button type="button" class="kf-close" aria-label="关闭" onclick="kfCloseModal()">${ico("close")}</button>
         <span class="kf-badge">${ico("sparkle")} 新年福利 · 1.1 – 2.14</span>
-        <h3>添加官方客服微信</h3>
-        <p class="kf-lead">扫码添加客服，领取 <b>100 积分兑换码</b></p>
-        <div class="kf-qr-box"><img class="kf-qr" src="${PROMO_KF_QR}" alt="LunaSol 官方客服微信二维码" width="656" height="656" decoding="async"></div>
-        <p class="kf-qr-tip">打开微信「扫一扫」添加官方客服</p>
+        <h3>添加官方微信</h3>
+        <p class="kf-lead">扫码添加微信，领取 <b>100 积分兑换码</b></p>
+        <div class="kf-qr-box"><img class="kf-qr" src="${PROMO_KF_QR}" alt="LunaSol 官方微信二维码" width="656" height="656" decoding="async"></div>
+        <p class="kf-qr-tip">打开微信「扫一扫」添加官方微信</p>
         <div class="kf-source" aria-label="添加好友时备注从哪里认识 LunaSol">
           <p class="kf-source-title">添加时备注从哪里认识 LunaSol：</p>
           <div class="kf-source-chips" role="group" aria-label="选择来源">
@@ -618,7 +618,7 @@ function openKfModal() {
         <ol class="kf-steps">
           <li><b>1</b><span>活动期间注册 LunaSol 账号</span></li>
           <li><b>2</b><span>关注 LunaSol 官方小红书</span></li>
-          <li><b>3</b><span>扫码添加客服，备注来源后领取 100 积分兑换码</span></li>
+          <li><b>3</b><span>扫码添加微信，备注来源后领取 100 积分兑换码</span></li>
         </ol>
         <div class="kf-actions">
           <a class="btn btn-ghost" href="${PROMO_XHS_URL}" target="_blank" rel="noopener noreferrer"><img src="/assets/platforms/logo-xiaohongshu.png" alt="" width="16" height="16" loading="lazy" decoding="async">关注小红书</a>
@@ -5019,7 +5019,7 @@ const LEGAL_PAGES = {
         ps: [
           "购买或解锁后，你获得模板内容的非独占、不可转让的使用许可，可用于本人或所在团队的设计工作及商业项目（包括为你的客户制作设计稿）。",
           "未经本平台书面许可，不得实施以下行为：转售、出租、分享账号，或转售、分享模板本身（含整组示例图、提示词全文与使用技巧）；批量抓取、爬取、下载站内内容；在公开渠道完整发布、建立镜像站、资源站，或用于搭建相同或类似的模板库、课程素材与数据集；其他侵害本平台或他人合法权益的行为。",
-          "违反上述约定的，本平台有权视情节采取警告、删除内容、限制功能、封禁账号等措施，已支付费用不予退还，并保留追究法律责任的权利。你对处理结果有异议的，可通过客服邮箱提起申诉。",
+          "违反上述约定的，本平台有权视情节采取警告、删除内容、限制功能、封禁账号等措施，已支付费用不予退还，并保留追究法律责任的权利。你对处理结果有异议的，可通过客服邮箱 solyoungwork@gmail.com 提起申诉。",
           "你不得利用本平台从事违法违规行为，包括但不限于生成或传播侵犯他人肖像、姓名、商标、著作权的内容，虚假宣传、伪造资质证件、仿冒品牌等；因你的使用行为产生的责任由你自行承担。",
           "「AI 精准替换」结果由第三方模型生成，可能存在遗漏、误替换或与原提示词不一致的情形，请在复制使用前逐项核对；因未核对替换结果而继续使用原品牌、原产品信息引发的侵权、合规或平台处罚风险，由使用者自行承担。",
         ],
@@ -5114,7 +5114,7 @@ const LEGAL_PAGES = {
       {
         h: "五、你的权利",
         ps: [
-          '你可以通过客服邮箱联系我们，行使以下权利：查询或复制你的个人信息；更正、补充不准确的信息；删除个人信息；撤回同意；注销账号。我们将在核实身份后 15 个工作日内处理。',
+          '你可以通过客服邮箱 solyoungwork@gmail.com 联系我们，行使以下权利：查询或复制你的个人信息；更正、补充不准确的信息；删除个人信息；撤回同意；注销账号。我们将在核实身份后 15 个工作日内处理。',
           '注销账号后，你的积分、解锁记录、永久会员权益及投稿内容将无法恢复；除法律法规另有规定或为处理争议所必需外，我们将删除或匿名化处理你的个人信息。撤回同意不影响此前基于你的同意已进行的处理。联系方式：<a href="mailto:solyoungwork@gmail.com">solyoungwork@gmail.com</a>。',
         ],
       },
@@ -5172,7 +5172,7 @@ const LEGAL_PAGES = {
       {
         h: "四、未成年人退款",
         ps: [
-          "未满 18 周岁的未成年人未经监护人同意进行的充值或购买，监护人可通过客服邮箱提交监护人身份证明、监护关系证明及订单信息（订单号、支付时间、支付宝交易号），我们核实后将按原支付路径退回相应款项。",
+          "未满 18 周岁的未成年人未经监护人同意进行的充值或购买，监护人可通过客服邮箱 solyoungwork@gmail.com 提交监护人身份证明、监护关系证明及订单信息（订单号、支付时间、支付宝交易号），我们核实后将按原支付路径退回相应款项。",
         ],
       },
       {
@@ -5280,7 +5280,7 @@ const LEGAL_PAGES = {
         list: [
           "我们有权对不符合规范或存在侵权风险的投稿不予展示、下架或删除，并视情节暂停你的投稿资格。",
           "如第三方按《知识产权保护与侵权投诉指引》对你投稿的内容进行有效投诉，我们可能先行下架并通知你；你可在收到通知后 7 个工作日内提交不侵权证明或授权文件进行申诉。",
-          "你可通过客服邮箱申请下架自己的投稿，我们在核实后 7 个工作日内停止展示；已发生的授权及已解锁/已购买用户的使用权不受影响。",
+          "你可通过客服邮箱 solyoungwork@gmail.com 申请下架自己的投稿，我们在核实后 7 个工作日内停止展示；已发生的授权及已解锁/已购买用户的使用权不受影响。",
         ],
       },
       {
