@@ -652,6 +652,74 @@ function kfPickSource(btn) {
   if (tip) tip.textContent = `${btn.dataset.src} + 你的昵称`;
 }
 
+/* ---------------- 首页「换个产品，真的能出图」效果对比区 ---------------- */
+// 数据来源：后台给模板录入「效果示例」effect = [{ before, after, label }]，首页取前 3 个有示例的模板
+function effectCompareItems() {
+  const ts = state.catalog.templates || [];
+  const out = [];
+  for (const t of ts) {
+    let list = [];
+    try {
+      list = typeof t.effect === "string" ? JSON.parse(t.effect || "[]") : t.effect || [];
+    } catch {
+      list = [];
+    }
+    if (!Array.isArray(list) || !list.length) continue;
+    const items = list.filter((x) => x && x.before && x.after);
+    if (!items.length) continue;
+    out.push({ t, items });
+    if (out.length >= 3) break;
+  }
+  return out;
+}
+function effectCompareHtml() {
+  const groups = effectCompareItems();
+  if (!groups.length) return "";
+  const cards = groups
+    .map(({ t, items }, gi) => {
+      const first = items[0];
+      const thumbs = items
+        .map(
+          (it, i) =>
+            `<button type="button" class="ec-thumb${i === 0 ? " on" : ""}" data-ec-after="${esc(mediaUrl(it.after))}" data-ec-label="${esc(it.label || "")}" aria-label="查看第 ${i + 1} 组出图" onclick="ecPick(this)"><img src="${esc(mediaUrl(it.after))}" alt="" loading="lazy" decoding="async" draggable="false"></button>`,
+        )
+        .join("");
+      const tallAfter = items.some((x) => {
+        const a = String(x.after || "");
+        return /detail-after-thumb|detail-after/.test(a);
+      });
+      return `<article class="ec-card${gi === 0 ? " ec-card-detail" : ""}${tallAfter ? " ec-card-tall" : ""}" data-ec-group="${gi}">
+        <a class="ec-head" href="/template?id=${encodeURIComponent(t.id)}">
+          <span class="ec-cat">${esc(t.catName || "")}</span>
+          <strong>${esc(t.title)}</strong>
+          <span class="ec-more">查看模板 ${ico("arrow")}</span>
+        </a>
+        <div class="ec-stage">
+          <div class="ec-shot ec-before"><img src="${esc(mediaUrl(first.before))}" alt="产品原图" loading="lazy" decoding="async" draggable="false"><span class="ec-tag">原图</span></div>
+          <span class="ec-arrow" aria-hidden="true">${ico("arrow")}</span>
+          <div class="ec-shot ec-after${tallAfter ? " ec-after-tall" : ""}"><img class="ec-after-img" src="${esc(mediaUrl(first.after))}" alt="用这组提示词生成的效果图" loading="lazy" decoding="async" draggable="false"><span class="ec-tag ec-tag-after">出图</span>${tallAfter ? `<span class="ec-tall-hint">整组长图 · 悬停下滑</span>` : ""}</div>
+        </div>
+        ${items.length > 1 ? `<div class="ec-thumbs" role="group" aria-label="更多出图">${thumbs}</div>` : ""}
+        <p class="ec-label">${esc(first.label || "")}</p>
+      </article>`;
+    })
+    .join("");
+  return `<section class="section effect-compare" aria-label="换成你的产品也能出图">
+    <div class="section-head"><div><h2>换成你的产品，一样出片</h2><p>左边是随手拍的产品原图，右边是用模板提示词生成的效果图</p></div></div>
+    <div class="ec-grid">${cards}</div>
+    <p class="ec-note">* 示例为真实使用效果；实际效果会因 AI 工具、模型与提示词微调略有差异。</p>
+  </section>`;
+}
+function ecPick(btn) {
+  const card = btn.closest(".ec-card");
+  if (!card) return;
+  const after = card.querySelector(".ec-after-img");
+  const label = card.querySelector(".ec-label");
+  const thumbs = card.querySelectorAll(".ec-thumb");
+  for (let i = 0; i < thumbs.length; i++) thumbs[i].classList.toggle("on", thumbs[i] === btn);
+  if (after && btn.dataset.ecAfter) after.src = btn.dataset.ecAfter;
+  if (label) label.textContent = btn.dataset.ecLabel || "";
+}
 function home() {
   setTitle("");
   state.routeSeq++;
@@ -689,6 +757,7 @@ function home() {
     </div>
   </section>
   ${aiMarqueeHtml()}
+  ${effectCompareHtml()}
   <section class="section">
     <div class="section-head"><div><h2>按场景找模板</h2><p>覆盖 ${totalCat} 个高频设计场景，快速定位所需提示词</p></div></div>
     ${cats("all")}
@@ -3778,12 +3847,40 @@ async function uploadItemFile(input) {
   }
 }
 
+// 效果示例：[{before, after, label}] ↔ 每行「原图|出图|说明」文本
+function tplEffectList(raw) {
+  try {
+    const arr = typeof raw === "string" ? JSON.parse(raw || "[]") : raw || [];
+    return Array.isArray(arr) ? arr.filter((x) => x && (x.before || x.after)) : [];
+  } catch {
+    return [];
+  }
+}
+function tplEffectText(raw) {
+  return tplEffectList(raw)
+    .map((x) => [x.before || "", x.after || "", x.label || ""].join("|"))
+    .join("\n");
+}
+function readTplEffect() {
+  const el = $("#t-effect");
+  if (!el) return [];
+  return String(el.value || "")
+    .split(/\r?\n/)
+    .map((line) => line.trim())
+    .filter(Boolean)
+    .map((line) => {
+      const [before = "", after = "", label = ""] = line.split("|").map((x) => x.trim());
+      return { before, after, label: label.slice(0, 60) };
+    })
+    .filter((x) => x.before || x.after);
+}
 function tplEditorHtml() {
   const a = state.admin;
   const editing = a.editingTpl ? a.templates.find((x) => x.id === a.editingTpl) : null;
   const draft = !editing ? a.tplDraft : null;
   const t = editing || draft || { points: 20, cat: a.categories[0] ? a.categories[0].id : "" };
   const tagVal = editing ? tagsOf(editing).join(", ") : draft && typeof draft.tagsRaw === "string" ? draft.tagsRaw : "";
+  const effectVal = editing ? tplEffectText(editing.effect) : draft && typeof draft.effectText === "string" ? draft.effectText : "";
   const catOpts = a.categories
     .map(
       (c) =>
@@ -3882,6 +3979,11 @@ function tplEditorHtml() {
         <span class="muted small">前台按此处顺序展示，可上移 / 下移调整；草稿会自动暂存</span>
       </div>
     </div>
+    <div class="editor-section">
+      <h4><span>04</span>效果示例<small class="field-hint">首页「换成你的产品，一样出片」区块取前 3 个有示例的模板展示，最多 4 组</small></h4>
+      <textarea id="t-effect" class="tpl-effect-input" rows="3" maxlength="4000" placeholder="每行一组：原图链接|出图链接|可选说明（如：Clarins 精华 → 9 段详情页）&#10;如：/assets/effect/detail-before.webp|/assets/effect/detail-after-cover.webp|原图拍的是雅漾精华">${esc(effectVal)}</textarea>
+      <p class="muted small">原图 = 用户随手拍的产品图；出图 = 用本模板提示词生成的效果图。图片链接可先用封面/提示词条目上传，再填到这里；左侧第一组原图会与右侧出图左右对比展示。</p>
+    </div>
     <div class="editor-actions">
       <button class="btn btn-primary btn-lg" type="submit" id="tpl-save-btn">${ico("check")} ${editing ? "保存修改" : "发布模板"}</button>
       ${!editing ? `<button type="button" class="btn btn-ghost btn-lg" id="tpl-save-next" onclick="saveTpl(event, true)">${ico("plus")} 发布并继续新建</button>` : ""}
@@ -3914,6 +4016,7 @@ function tplDraftValues() {
     ratio: val("#t-ratio"),
     points: val("#t-points"),
     cover: val("#t-cover"),
+    effectText: val("#t-effect"),
     items: typeof document !== "undefined" && $("#tpl-items") ? readTplItems() : [],
   };
 }
@@ -4571,6 +4674,7 @@ function cloneTpl() {
     ratio: t.ratio != null ? t.ratio : catRecommendedRatio(t.cat),
     points: t.points || 20,
     cover: t.cover || "",
+    effectText: tplEffectText(t.effect),
     items: Array.isArray(t.items) && t.items.length ? t.items.map((x) => ({ ...x })) : [blankTplItem()],
   };
   a.draftNote = `已复制「${t.title}」的内容，修改后发布为新模板`;
@@ -4605,6 +4709,7 @@ async function saveTpl(e, continueNext) {
     tags: $("#t-tags").value.trim(),
     points,
     cover: $("#t-cover").value.trim(),
+    effect: readTplEffect(),
     items,
   };
   if (!body.title) return toast("请填写模板标题", "err"), false;

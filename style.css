@@ -247,6 +247,54 @@ body.nav-open .menu-btn span:nth-child(3){transform:translateY(-5.8px) rotate(-4
 .card-tags .more{padding:2px 4px;background:transparent;color:#a1a5af}
 .card-foot{display:flex;justify-content:space-between;margin-top:auto;padding-top:8px;border-top:1px solid #f1f2f5;font-size:12px;color:#9a9eaa}
 
+/* 后台：效果示例输入 */
+.tpl-effect-input{width:100%;min-height:82px;padding:10px 12px;border:1px solid var(--line-strong);border-radius:11px;font:inherit;font-size:13px;line-height:1.7;color:var(--ink);background:#fff;resize:vertical;outline:none}
+.tpl-effect-input:focus{border-color:var(--brand);box-shadow:0 0 0 4px rgba(249,115,22,.12)}
+
+/* 首页：效果对比区（原图 → 出图） */
+.effect-compare{padding:26px 26px 18px;border-radius:var(--radius-lg);background:linear-gradient(160deg,#fff 0%,#fffaf5 100%);border:1px solid #ffe7d1;box-shadow:var(--shadow-sm)}
+.effect-compare .section-head{margin-bottom:16px}
+.ec-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:18px}
+.ec-card{display:flex;flex-direction:column;background:#fff;border:1px solid var(--line);border-radius:16px;padding:12px 12px 10px;min-width:0}
+.ec-head{display:flex;align-items:center;gap:6px;min-width:0;margin-bottom:10px}
+.ec-cat{flex:0 0 auto;padding:2px 8px;border-radius:999px;background:var(--brand-soft);color:var(--brand-dark);font-size:11px;font-weight:700}
+.ec-head strong{flex:1 1 auto;min-width:0;font-size:13px;font-weight:700;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.ec-more{flex:0 0 auto;display:inline-flex;align-items:center;gap:2px;font-size:12px;font-weight:600;color:var(--brand-dark);white-space:nowrap}
+.ec-more .ico{width:13px;height:13px}
+.ec-stage{display:flex;align-items:stretch;gap:6px}
+.ec-shot{position:relative;flex:1 1 0;min-width:0;border-radius:12px;overflow:hidden;background:#f3f4f6;aspect-ratio:3/4}
+.ec-shot img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;display:block}
+.ec-before img{object-fit:contain;background:#111}
+.ec-tag{position:absolute;left:7px;top:7px;z-index:2;padding:2px 7px;border-radius:999px;background:rgba(11,13,18,.68);color:#fff;font-size:10.5px;font-weight:700;backdrop-filter:blur(4px)}
+.ec-tag-after{background:linear-gradient(135deg,#fb923c,#ea580c)}
+.ec-arrow{flex:0 0 auto;align-self:center;display:inline-flex;align-items:center;justify-content:center;color:var(--brand-dark)}
+.ec-arrow .ico{width:16px;height:16px}
+.ec-thumbs{display:flex;gap:6px;margin-top:8px}
+.ec-thumb{flex:1 1 0;min-width:0;height:46px;padding:0;border:1.5px solid transparent;border-radius:9px;overflow:hidden;background:#f3f4f6;cursor:pointer;transition:border-color .16s}
+.ec-thumb img{width:100%;height:100%;object-fit:cover;display:block}
+.ec-thumb.on{border-color:var(--brand)}
+/* 详情页整组长图卡片：桌面三列时出图区更高，与左右两张 3:4 卡片视觉平衡 */
+@media(min-width:981px){
+  .ec-card-detail .ec-shot{aspect-ratio:unset;height:270px}
+}
+/* 详情页整组长图：出图以“长图悬停下滑”方式预览（与站内长图封面一致的交互） */
+.ec-card-tall .ec-shot.ec-after{overflow:hidden}
+.ec-card-tall .ec-shot.ec-after .ec-after-img{height:auto;min-height:100%;object-fit:cover;object-position:top center;transition:object-position 2.2s ease, transform 2.2s ease}
+.ec-card-tall .ec-shot.ec-after:hover .ec-after-img{object-position:bottom center;transform:scale(1.01)}
+.ec-tall-hint{position:absolute;right:6px;bottom:6px;z-index:2;padding:2px 7px;border-radius:999px;background:rgba(11,13,18,.62);color:#fff;font-size:10px;font-weight:600;letter-spacing:.02em;backdrop-filter:blur(4px)}
+.ec-label{margin:7px 0 0;font-size:11.5px;color:var(--muted);line-height:1.5;min-height:18px}
+.ec-note{margin:12px 0 0;font-size:11.5px;color:#9aa0ab;text-align:center}
+@media(max-width:980px){
+  .ec-grid{grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
+  .ec-card:nth-child(3){grid-column:1/-1}
+}
+@media(max-width:640px){
+  .effect-compare{padding:18px 14px 14px}
+  .ec-grid{grid-template-columns:1fr;gap:12px}
+  .ec-card:nth-child(3){grid-column:auto}
+  .ec-label{min-height:0}
+}
+
 /* Pricing */
 .pricing{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:18px;align-items:stretch}
 .plan{position:relative;display:flex;flex-direction:column;padding:26px 22px 22px;background:#fff;border:1px solid var(--line);border-radius:24px;transition:.2s}

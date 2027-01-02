@@ -343,7 +343,7 @@ async function getCatalog(env) {
   const [cats, tpls, itemImgs, plats] = await Promise.all([
     env.DB.prepare("SELECT id, name, icon, color FROM categories ORDER BY sort_order ASC, id ASC").all(),
     env.DB.prepare(
-      `SELECT t.id, t.cat, c.name AS catName, t.title, t.tool, t.ratio, t.tags, t.points, t.cover, t.cover_motion AS coverMotion, t.icon, t.color, t.created,
+      `SELECT t.id, t.cat, c.name AS catName, t.title, t.tool, t.ratio, t.tags, t.points, t.cover, t.cover_motion AS coverMotion, t.effect, t.icon, t.color, t.created,
          ${TPL_COUNT_COLUMNS}
        FROM templates t LEFT JOIN categories c ON c.id = t.cat
        ORDER BY unlock_count DESC, t.id DESC`,
@@ -410,7 +410,7 @@ async function getTemplate(request, env, idParam) {
   const id = Number(idParam);
   if (!Number.isInteger(id) || id <= 0) throw new HttpError(404, "模板不存在");
   const t = await env.DB.prepare(
-    `SELECT t.id, t.cat, t.title, t.tool, t.ratio, t.tags, t.points, t.cover, t.cover_motion AS coverMotion, t.icon, t.color,
+    `SELECT t.id, t.cat, t.title, t.tool, t.ratio, t.tags, t.points, t.cover, t.cover_motion AS coverMotion, t.effect, t.icon, t.color,
        t.prompt_zh, t.prompt_en, t.params, t.tips, t.created,
        c.name AS catName, c.icon AS catIcon, c.color AS catColor,
        ${TPL_COUNT_COLUMNS}
@@ -456,6 +456,7 @@ async function getTemplate(request, env, idParam) {
     tool: t.tool,
     ratio: t.ratio || "",
     coverMotion: t.coverMotion || "",
+    effect: t.effect || "[]",
     tags: parseTags(t.tags),
     points: Number(t.points) || 0,
     cover: t.cover,
@@ -3220,6 +3221,7 @@ function adminTemplateView(t, items = []) {
     tool: t.tool,
     ratio: t.ratio || "",
     coverMotion: t.cover_motion || "",
+    effect: t.effect || "[]",
     tags: parseTags(t.tags),
     points: Number(t.points) || 0,
     cover: t.cover || "",
@@ -3236,7 +3238,7 @@ function adminTemplateView(t, items = []) {
 async function adminListTemplates(env) {
   const [rows, itemRows] = await Promise.all([
     env.DB.prepare(
-      `SELECT t.id, t.cat, t.title, t.tool, t.ratio, t.tags, t.points, t.cover, t.cover_motion, t.icon, t.color,
+      `SELECT t.id, t.cat, t.title, t.tool, t.ratio, t.tags, t.points, t.cover, t.cover_motion, t.effect, t.icon, t.color,
          t.prompt_zh, t.prompt_en, t.params, t.tips, t.created, c.name AS catName,
          ${TPL_COUNT_COLUMNS}
        FROM templates t LEFT JOIN categories c ON c.id = t.cat
@@ -3257,7 +3259,7 @@ async function adminListTemplates(env) {
 async function fetchAdminTemplate(env, id) {
   const [t, itemRows] = await Promise.all([
     env.DB.prepare(
-      `SELECT t.id, t.cat, t.title, t.tool, t.ratio, t.tags, t.points, t.cover, t.cover_motion, t.icon, t.color,
+      `SELECT t.id, t.cat, t.title, t.tool, t.ratio, t.tags, t.points, t.cover, t.cover_motion, t.effect, t.icon, t.color,
          t.prompt_zh, t.prompt_en, t.params, t.tips, t.created, c.name AS catName,
          ${TPL_COUNT_COLUMNS}
        FROM templates t LEFT JOIN categories c ON c.id = t.cat WHERE t.id = ?`,
@@ -3325,6 +3327,28 @@ async function validateTemplateBody(env, body) {
     throw new HttpError(400, e.message);
   }
   const cover = validateImageUrl(field(body, "cover", 500, { label: "封面图" }), "封面图");
+  // 效果对比示例：[{ before: 原图, after: 出图, label?: 说明 }]，最多 4 组；为空则清空
+  let effect = [];
+  let effectFinal = null;
+  try {
+    const rawEff = body.effect === undefined ? undefined : typeof body.effect === "string" ? JSON.parse(body.effect || "[]") : body.effect;
+    if (rawEff !== undefined && rawEff !== null) {
+      if (!Array.isArray(rawEff)) throw new HttpError(400, "效果示例格式不正确");
+      effect = rawEff
+        .map((x) => ({
+          before: validateImageUrl(String((x && x.before) || "").trim(), "效果示例原图"),
+          after: validateImageUrl(String((x && x.after) || "").trim(), "效果示例出图"),
+          label: String((x && x.label) || "").trim().slice(0, 60),
+        }))
+        .filter((x) => x.before || x.after);
+      if (effect.length > 4) throw new HttpError(400, "效果示例最多 4 组");
+      if (effect.some((x) => !x.before || !x.after)) throw new HttpError(400, "效果示例需要同时包含原图和出图");
+      effectFinal = effect;
+    }
+  } catch (e) {
+    if (e instanceof HttpError) throw e;
+    throw new HttpError(400, "效果示例格式不正确");
+  }
 
   // 提示词条目：每张图对应 1 条提示词；兼容旧请求体（未传 items 时按单条处理）
   let rawItems;
@@ -3360,6 +3384,7 @@ async function validateTemplateBody(env, body) {
     tool,
     ratio,
     coverMotion,
+    effect: effectFinal === null ? null : JSON.stringify(effectFinal),
     tags: tagsToDb(tags),
     cover,
     icon,
@@ -3387,8 +3412,8 @@ async function adminCreateTemplate(request, env) {
   const now = Date.now();
   const created = new Date(now).toISOString().slice(0, 10);
   const res = await env.DB.prepare(
-    `INSERT INTO templates (cat, title, tool, ratio, tags, points, cover, cover_motion, icon, color, prompt_zh, prompt_en, params, tips, unlocks, favs, created, created_at, updated_at)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, 0, ?, ?, ?)`,
+    `INSERT INTO templates (cat, title, tool, ratio, tags, points, cover, cover_motion, effect, icon, color, prompt_zh, prompt_en, params, tips, unlocks, favs, created, created_at, updated_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, 0, ?, ?, ?)`,
   )
     .bind(
       v.cat,
@@ -3399,6 +3424,7 @@ async function adminCreateTemplate(request, env) {
       v.points,
       v.cover,
       v.coverMotion || "",
+      v.effect === null ? "[]" : v.effect,
       v.icon,
       v.color,
       v.promptZh,
@@ -3419,7 +3445,7 @@ async function adminCreateTemplate(request, env) {
 async function adminUpdateTemplate(request, env, idParam) {
   const id = Number(idParam);
   if (!Number.isInteger(id) || id <= 0) throw new HttpError(404, "模板不存在");
-  const existing = await env.DB.prepare("SELECT id, tool, ratio FROM templates WHERE id = ?").bind(id).first();
+  const existing = await env.DB.prepare("SELECT id, tool, ratio, effect FROM templates WHERE id = ?").bind(id).first();
   if (!existing) throw new HttpError(404, "模板不存在");
   const v = await validateTemplateBody(env, await readJson(request));
   const tool = v.tool === null ? existing.tool : v.tool;
@@ -3427,7 +3453,7 @@ async function adminUpdateTemplate(request, env, idParam) {
   const now = Date.now();
   await env.DB.batch([
     env.DB.prepare(
-      `UPDATE templates SET cat = ?, title = ?, tool = ?, ratio = ?, tags = ?, points = ?, cover = ?, cover_motion = ?, icon = ?, color = ?,
+      `UPDATE templates SET cat = ?, title = ?, tool = ?, ratio = ?, tags = ?, points = ?, cover = ?, cover_motion = ?, effect = ?, icon = ?, color = ?,
          prompt_zh = ?, prompt_en = ?, params = ?, tips = ?, updated_at = ? WHERE id = ?`,
     ).bind(
       v.cat,
@@ -3438,6 +3464,7 @@ async function adminUpdateTemplate(request, env, idParam) {
       v.points,
       v.cover,
       v.coverMotion || "",
+      v.effect || "[]",
       v.icon,
       v.color,
       v.promptZh,
