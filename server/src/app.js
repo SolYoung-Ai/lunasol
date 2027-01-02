@@ -2788,7 +2788,7 @@ async function adminUpdateRedeemCode(request, env, idParam) {
 
 /* ---------------- 共创计划（Advocate Program）：邀请返佣 ---------------- */
 
-// 共创计划统一单一档位：50% 返佣（不再区分 30% / 40% 等级；level 字段保留为 1 兼容旧数据）
+// 共创计划统一单一档位：50% 返佣（level 字段保留为 1 兼容旧数据）
 const ADVOCATE_RATE = 50;
 const ADVOCATE_LEVELS = [
   {

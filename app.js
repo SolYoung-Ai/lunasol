@@ -5359,7 +5359,7 @@ const LEGAL_PAGES = {
       {
         h: "一、计划说明与开通条件",
         ps: [
-          "共创计划是 LunaSol 的推广返佣机制：所有共创伙伴统一执行 50% 返佣比例（被邀请用户付费订单实付金额的 50%），不设 30% / 40% 等多档等级，也无有效成交人数门槛。",
+          "共创计划是 LunaSol 的推广返佣机制：所有共创伙伴统一执行 50% 返佣比例（被邀请用户付费订单实付金额的 50%），入驻即享同一档位。",
           "你的专属邀请链接形式为 https://lunasol.work/你的邀请码（例如 https://lunasol.work/E86XMP），也可直接向对方提供 6 位邀请码；旧版带 ?ref= 参数的链接继续有效。",
           "开通需为已注册账号，并在共创计划页面如实填写：姓名、联系邮箱、手机号或微信号（至少一项）、推广渠道（小红书 / 抖音 / 视频号 / 公众号 / B 站 / 微博 / 知乎 / 微信群与朋友圈 / 电商商家与社群 / 其他）、粉丝或私域量级、主要平台账号或主页链接、推广方式、支付宝账号与收款人姓名等资料；平台有权对资料异常、信息不实或存在违规记录的申请进行审核、拒绝、暂停结算或取消资格。",
         ],
@@ -6913,7 +6913,7 @@ async function replacePage(q) {
 }
 
 /* ---------------- 共创计划（Advocate Program）：邀请返佣 ---------------- */
-// 统一 50% 档位（共创伙伴）：所有推广者同一比例，无等级门槛
+// 统一 50% 档位（共创伙伴）：所有推广者同一比例
 function advBadgeHtml(a, big = false) {
   if (!a) return "";
   return `<span class="adv-badge${big ? " adv-badge-lg" : ""}">${ico("sparkle")} ${esc(a.levelName || "共创伙伴")}</span>`;
@@ -7081,12 +7081,12 @@ async function advUploadQr(input) {
   }
 }
 function advLevelsHtml(levels) {
-  // 统一 50% 档位：只渲染一张权益卡（不再有 30% / 40% / 50% 三档）
+  // 统一 50% 档位：只渲染一张权益卡
   const lv = (levels && levels[0]) || { rate: 50, name: "共创伙伴", benefits: [] };
   return `<div class="adv-levels adv-levels-single">
     <div class="adv-level-card is-entry">
       <div class="adv-level-top"><span class="adv-badge">${ico("sparkle")} ${esc(lv.name || "共创伙伴")}</span><strong>${esc(lv.rate)}%<small>返佣</small></strong></div>
-      <div class="adv-level-req">开通即享，无等级门槛、不设有效成交要求</div>
+      <div class="adv-level-req">开通即享，不设门槛</div>
       <ul class="adv-level-benefits">${(lv.benefits || []).map((b) => `<li>${ico("check")} ${esc(b)}</li>`).join("")}</ul>
     </div>
     <div class="adv-level-note">
@@ -7141,7 +7141,7 @@ function renderAdvJoin(data) {
       <aside class="cr-card adv-rules">
         <h3>计划规则</h3>
         <ol>
-          <li><strong>统一 50% 返佣</strong>：所有共创伙伴同一档位，没有 30% / 40% 等级，也没有有效成交门槛。</li>
+          <li><strong>统一 50% 返佣</strong>：所有共创伙伴同一档位，入驻即享，不设门槛。</li>
           <li><strong>有效订单</strong>：被邀请用户通过你的邀请码注册并完成付费（积分包、永久订阅）；仅注册不计佣。</li>
           <li><strong>永久绑定</strong>：被邀请用户在注册时绑定你，后续充值、永久订阅均按 50% 返佣。</li>
           <li><strong>月结打款</strong>：每月月底结算上一个月的佣金，通过支付宝打款到你填写的账号。</li>
