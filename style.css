@@ -1398,7 +1398,6 @@ tbody tr:hover td{background:#fcfcfd}
 }
 .cr-login-tip{display:flex;align-items:center;gap:14px;flex-wrap:wrap;justify-content:space-between;margin-bottom:14px}
 .cr-login-tip p{margin:0;font-size:13.5px;color:var(--ink-2)}
-.rp-create-link{flex:0 0 auto;white-space:nowrap}
 .rp-head{align-items:flex-start;gap:12px}
 
 /* 共创表单控件统一原生态样式（与全站 .rp-textarea 对齐） */

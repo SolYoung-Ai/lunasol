@@ -6070,7 +6070,7 @@ function rpCloudHtml() {
   if (r.cloud === "err") {
     return `<div class="rp-cloud-tip is-err">${ico("alert")}<span>云端同步失败，已保存在本机 <button type="button" class="rp-linkbtn" onclick="rpCloudSync()">重试</button></span></div>`;
   }
-  return `<div class="rp-cloud-tip is-ok">${ico("check")}<span>已同步到账号 ${esc(u.email)}，换设备登录即可看到</span></div>`;
+  return `<div class="rp-cloud-tip is-ok">${ico("check")}<span>已同步到账号 ${esc(u.email)}</span></div>`;
 }
 function rpRender() {
   const root = $("#app");
@@ -6085,7 +6085,6 @@ function rpRender() {
         <h1>提示词替换器</h1>
         <p>把你的产品信息存一次，任何来源的提示词粘贴进来，AI 自动找出产品信息换成你的；新建产品时还能上传产品图，AI 自动填写产品信息。</p>
       </div>
-      <a class="btn btn-ghost btn-sm rp-create-link" href="/create">有模板？投稿得积分 →</a>
     </div>
     <div class="rp-layout">
       <aside class="rp-side">

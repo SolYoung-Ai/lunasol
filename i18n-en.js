@@ -624,7 +624,7 @@ window.LS_I18N_EN_RULES = [
   [/^当前积分 (\d+) · 永久会员，解锁后永久可见$/, "Your balance: $1 credits · Lifetime Member · stays unlocked forever"],
   [/^当前积分 (\d+)，解锁后永久可见$/, "Your balance: $1 credits · stays unlocked forever"],
   [/^当前使用产品：(.+)$/, "Current product: $1"],
-  [/^已同步到账号 (.+)，换设备登录即可看到$/, "Synced to account $1. Sign in on any device to see it."],
+  [/^已同步到账号 (.+)$/, "Synced to account $1"],
   [/^已按 (.+) 要求改写下方提示词$/, "Prompts below adapted to $1 requirements"],
   [/^已复制 · (.+)版提示词$/, "Copied · $1 version"],
   [/^兑换成功，已到账 (\d+) 积分$/, "Redeemed — $1 credits added"],
