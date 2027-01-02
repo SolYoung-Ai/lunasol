@@ -7373,7 +7373,7 @@ function advLevelsHtml(levels) {
       <ul class="adv-level-benefits">${(lv.benefits || []).map((b) => `<li>${ico("check")} ${esc(b)}</li>`).join("")}</ul>
     </div>
     <div class="adv-level-note">
-      <p><strong>50% 怎么算：</strong>被邀请用户每笔付费订单（积分充值、永久订阅）实付金额的 50%，按分向下取整。</p>
+      <p><strong>怎么算佣金：</strong>被邀请用户每笔付费订单（积分充值、永久订阅）实付金额的 50%，按分向下取整。佣金来自平台收入的一部分，不影响好友购买的价格和权益。</p>
       <p><strong>怎么结算：</strong>每月月底结算上一个月佣金，支付宝打款；订单退款对应佣金作废，已结算的在后续佣金中扣回。</p>
       <p><strong>怎么加入：</strong>填写下方推广情况与收款信息并提交，即开通专属邀请码与数据看板。</p>
     </div>
@@ -7408,14 +7408,14 @@ function renderAdvJoin(data) {
     <div class="page-head adv-hero">
       <div>
         <h1>共创计划</h1>
-        <p class="adv-lead">分享 LunaSol，赚取 <b>50%</b> 返佣。加入共创计划获取专属邀请链接与邀请码，被邀请用户注册并付费后，每笔订单实付金额的 50% 归你；每月月底支付宝结算。</p>
+        <p class="adv-lead">分享 LunaSol，把好用的 AI 设计提示词推荐给更多人。加入后获得专属邀请链接与邀请码，好友通过你的链接注册并付费，你就能拿到推广佣金，每月结算。</p>
       </div>
     </div>
     ${advLevelsHtml(data.levels)}
     <div class="adv-join-grid">
       <section class="cr-card adv-form-card">
         <h2>${ico("share")} 加入共创计划</h2>
-        <p class="rp-head-hint">填写推广情况与收款信息后立即开通「共创伙伴」档位（50% 返佣），提交后可在个人中心「共创计划」修改资料。</p>
+        <p class="rp-head-hint">填写推广情况与收款信息后即可开通，提交后可在个人中心「共创计划」修改资料。</p>
         ${advProfileFormHtml({ realName: u.nickname || "", contactEmail: u.email || "" }, opt)}
         <label class="cr-consent"><input type="checkbox" id="adv-agree"><span>我已阅读并同意 <a href="/advocate-terms" target="_blank" rel="noopener">《共创计划推广协议》</a>，保证真实推广、不刷单。</span></label>
         <div class="adv-form-actions"><button id="adv-join-btn" class="btn btn-primary" type="button" onclick="advJoin()">${ico("check")} 提交并开通</button></div>
@@ -7423,9 +7423,9 @@ function renderAdvJoin(data) {
       <aside class="cr-card adv-rules">
         <h3>计划规则</h3>
         <ol>
-          <li><strong>统一 50% 返佣</strong>：所有共创伙伴同一档位，入驻即享，不设门槛。</li>
+          <li><strong>推广佣金</strong>：每笔订单实付金额的 50% 归你，所有共创伙伴同一比例，入驻即享，不设门槛。</li>
           <li><strong>有效订单</strong>：被邀请用户通过你的邀请码注册并完成付费（积分包、永久订阅）；仅注册不计佣。</li>
-          <li><strong>永久绑定</strong>：被邀请用户在注册时绑定你，后续充值、永久订阅均按 50% 返佣。</li>
+          <li><strong>永久绑定</strong>：被邀请用户在注册时绑定你，后续充值、永久订阅都计入佣金。</li>
           <li><strong>月结打款</strong>：每月月底结算上一个月的佣金，通过支付宝打款到你填写的账号。</li>
           <li><strong>退款与风控</strong>：订单退款对应佣金作废，已结算的在后续佣金中扣回；刷单、自邀等违规取消资格。</li>
         </ol>
